@@ -2334,14 +2334,19 @@ def format_result(res):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="PoE2 1.0 아이템 1차 유효옵·티어 감별 오버레이 (프로토타입)")
-    ap.add_argument("--rules", default=None, help="rules-draft.json 경로")
+    ap.add_argument("--rules", default=None, help="규칙 JSON 경로 (기본: rules-scoring.json 우선)")
     ap.add_argument("--stdin", action="store_true", help="표준입력의 아이템 텍스트를 판정해 출력")
     ap.add_argument("--text", default=None, help="이 문자열을 아이템 텍스트로 판정해 출력")
     ap.add_argument("--json", action="store_true", help="결과를 JSON으로 출력")
     ap.add_argument("--gui", action="store_true", help="Tkinter 클립보드 감시 GUI 실행")
     args = ap.parse_args(argv)
 
-    rules = Rules.load(args.rules)
+    rules_path = args.rules
+    if rules_path is None:
+        scoring_path = os.path.normpath(os.path.join(HERE, "..", "rules", "rules-scoring.json"))
+        if os.path.exists(scoring_path):
+            rules_path = scoring_path
+    rules = Rules.load(rules_path)
     if args.text is not None or args.stdin:
         text = args.text if args.text is not None else sys.stdin.read()
         res = grade_item(text, rules)
@@ -2350,11 +2355,6 @@ def main(argv=None):
         else:
             print(format_result(res))
         return 0
-    # 기본: GUI (점수제 룰셋 rules-scoring.json 이 있으면 우선 사용)
-    if args.rules is None:
-        scoring_path = os.path.normpath(os.path.join(HERE, "..", "rules", "rules-scoring.json"))
-        if os.path.exists(scoring_path):
-            rules = Rules.load(scoring_path)
     try:
         overlay = GraderOverlay(rules)
         overlay.run()
