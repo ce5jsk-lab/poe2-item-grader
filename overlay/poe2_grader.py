@@ -1101,6 +1101,11 @@ def apply_windows_overlay_styles(hwnd):
             if style is None:
                 continue
             set_long(t, WIN_GWL_EXSTYLE, int(style) | WIN_WS_EX_OVERLAY_MASK)
+            try:
+                # HWND_TOPMOST = -1, SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_FRAMECHANGED
+                user32.SetWindowPos(t, wintypes.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0020 | 0x0040)
+            except Exception:
+                pass
             ok = True
         return ok
     except Exception:
@@ -1134,6 +1139,8 @@ class GraderOverlay:
             self.last_text = text
             try:
                 res = grade_item(text, self.rules)
+                it = res.get("item") or {}
+                print("[%s] %s | %s" % (res.get("grade"), it.get("base") or it.get("name") or "?", (res.get("actions") or [""])[0]), flush=True)
                 self.show_result(res)
             except Exception as exc:  # noqa: BLE001
                 print("판정 오류:", exc, file=sys.stderr)
@@ -1156,14 +1163,9 @@ class GraderOverlay:
         }
         fg, bg = colors.get(res["grade"], ("#e0e0e0", "#202020"))
         top = tk.Toplevel(self.root)
+        top.withdraw()
         top.overrideredirect(True)
-        top.attributes("-topmost", True)
-        try:
-            top.attributes("-alpha", 0.94)
-        except Exception:
-            pass
         sw = top.winfo_screenwidth()
-        top.geometry("%dx%d+%d+%d" % (self.WIDTH, 10, sw - self.WIDTH - 12, 12))
         outer = tk.Frame(top, bg=bg, highlightbackground=fg, highlightthickness=2)
         outer.pack(fill="both", expand=True)
         head = tk.Frame(outer, bg=bg)
@@ -1182,6 +1184,13 @@ class GraderOverlay:
         top.update_idletasks()
         h = max(top.winfo_reqheight(), 90)
         top.geometry("%dx%d+%d+%d" % (self.WIDTH, h, sw - self.WIDTH - 12, 12))
+        top.deiconify()
+        top.attributes("-topmost", True)
+        try:
+            top.attributes("-alpha", 0.94)
+        except Exception:
+            pass
+        top.update()
         # Windows: 게임 포커스를 뺏지 않는 NOACTIVATE + 클릭 통과(TRANSPARENT). 실패 시 안전 폴백.
         try:
             apply_windows_overlay_styles(top.winfo_id())
