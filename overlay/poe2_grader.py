@@ -1349,7 +1349,6 @@ class GraderOverlay:
             self.popup = None
 
     def run(self):
-        start_ctrl_d_hotkey_listener()
         self.root.mainloop()
 
 
