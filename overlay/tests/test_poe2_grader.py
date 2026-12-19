@@ -179,7 +179,7 @@ class CorruptedFracturedTests(GraderTestBase):
         res = G.grade_item(text, self.rules)
         self.assertEqual(res["grade"], "B")
         self.assertFalse(res.get("blocked", False))
-        self.assertIn("분열(제작 가능)", res["craft_badges"])
+        self.assertTrue(any("분열(" in b and "고정" in b for b in res["craft_badges"]))
         self.assertIn("LocalPhysicalDamagePercent", [m["family"] for m in res["matches"]])
 
 
@@ -1798,7 +1798,8 @@ class RealWorldGloveFixturesTests(unittest.TestCase):
         by_fam = {c["family"]: c for c in res["score"]["contributions"]}
         self.assertEqual(by_fam["LifeGainedFromEnemyDeath"]["role"], "dead")
         self.assertEqual(by_fam["LifeGainedFromEnemyDeath"]["credited"], 0.0)
-        self.assertNotEqual(res["grade"], "S")
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(any(c["code"] == "min_core_slots_4" for c in res["score"]["caps"]))
 
     def test_glove2_corrupt_fractured_over_t1_life_and_no_x(self):
         # #217 실측 장갑 (iLvl 82, 타락 + 분열 + 생명력 +181 > T1 상한 159)
@@ -1820,7 +1821,7 @@ class RealWorldGloveFixturesTests(unittest.TestCase):
         self.assertTrue(res["item"]["corrupted"])
         self.assertTrue(res["item"]["fractured"])
         self.assertIn("타락(제작 불가)", res["craft_badges"])
-        self.assertIn("분열(제작 가능)", res["craft_badges"])
+        self.assertTrue(any(b.startswith("분열(") and "제작 가능" in b for b in res["craft_badges"]))
         by_fam = {m["family"]: m for m in res["matches"]}
         self.assertIn("IncreasedLife", by_fam)
         self.assertEqual(by_fam["IncreasedLife"]["tier"], 1)

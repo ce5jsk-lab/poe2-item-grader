@@ -1554,7 +1554,14 @@ def grade_item(raw_text, rules):
         block_reason = "타락(제작 불가): 제왕·에센스·엑잘 적용 불가 — 판매/경매장 가치만 확인"
         craft_badges.append("타락(제작 불가)")
     if item.get("fractured"):
-        craft_badges.append("분열(제작 가능)")
+        frac_lines = item.get("fractured_lines") or []
+        if frac_lines:
+            first_frac = strip_annotation(frac_lines[0]).strip()
+            if len(first_frac) > 28:
+                first_frac = first_frac[:27] + "…"
+            craft_badges.append("분열(%s 고정 · 제작 가능)" % first_frac)
+        else:
+            craft_badges.append("분열(제작 가능)")
 
     # --- 희귀도별 판정 ----------------------------------------------------
     grade = "C"
@@ -1593,6 +1600,10 @@ def grade_item(raw_text, rules):
             score_state["caps"].append({"code": "trash_slots_2plus", "max_grade": "B", "label": "쓰레기 칸 %d개 → 최대 B 상한" % trash_slots})
         elif trash_slots == 1:
             score_state["caps"].append({"code": "trash_slots_1", "max_grade": "A", "label": "쓰레기 칸 1개 → S 불가 (최대 A)"})
+        # 풀옵션 희귀(5줄 이상)에서 유효 코어 칸 수가 4칸 미만이면 A/S 진입 차단 (서포트·저티어 거품 방지)
+        valid_core_slots = sum(1 for c in (sb.get("contributions") or []) if c.get("role") == "core")
+        if rarity == "rare" and len(matches) >= 5 and valid_core_slots < 4:
+            score_state["caps"].append({"code": "min_core_slots_4", "max_grade": "B", "label": "풀옵션 희귀 유효 코어 %d칸 < 4칸 → 최대 B 상한" % valid_core_slots})
         # 서포트 단독 등급 경계 돌파 금지: 코어 점수가 해당 컷 미만이면 서포트 점수로 등급 경계를 넘지 못한다.
         core_pts = float(sb.get("core", 0.0))
         if core_pts < b_cut and not score_state.get("allowlist_promoted") and score_state["base_grade"] in ("S", "A", "B"):
