@@ -2672,6 +2672,132 @@ class KeyOptionsTests(GraderTestBase):
         self.assertEqual(res["score"]["key_options"], res["key_options"])
         self.assertIn("핵심 옵션 (EE2에서 먼저 켤 것):", G.format_result(res))
 
+    def test_summon_gem_plus3_b_item_grade_line_has_key_summary(self):
+        # 실제 사례: B 등급 소환수 젬 +3 아이템 → 등급 줄에 `B · 핵심: 소환수 젬 +3`
+        res = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [self.tier_text("Sceptres", "Sceptres", "IncreaseSocketedGemLevel", 2, substr="소환수")],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["key_summary"], "소환수 젬 +3")
+        self.assertEqual([o["family"] for o in res["key_options"]], ["IncreaseSocketedGemLevel"])
+        out = G.format_result(res)
+        self.assertIn("B (애매·보류 (B)) · 핵심: 소환수 젬 +3", out)
+        self.assertNotIn("1엑잘", out)
+        self.assertNotIn("1엑잘", json.dumps(res, ensure_ascii=False))
+        # JSON으로도 key_summary/key_options가 그대로 실린다
+        round_trip = json.loads(json.dumps(res, ensure_ascii=False))
+        self.assertEqual(round_trip["key_summary"], "소환수 젬 +3")
+
+    def test_summon_gem_plus3_with_second_core_option_shows_two_keys(self):
+        res = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [
+                self.tier_text("Sceptres", "Sceptres", "IncreaseSocketedGemLevel", 2, substr="소환수"),
+                self.tier_text("Sceptres", "Sceptres", "MinionLife", 2),
+            ],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["key_summary"].startswith("소환수 젬 +3, "))
+        self.assertIn("소환수 생명력", res["key_summary"])
+        self.assertIn("· 핵심: " + res["key_summary"], G.format_result(res))
+
+    def test_gem_level_concise_labels_cover_minion_projectile_spell(self):
+        for line, expected in (
+            ("모든 소환수 스킬 레벨 +3", "소환수 젬 +3"),
+            ("모든 투사체 스킬 레벨 +2", "투사체 젬 +2"),
+            ("모든 주문 스킬 레벨 +3", "모든 주문 젬 +3"),
+            ("+3 to Level of all Minion Skills", "소환수 젬 +3"),
+            ("+2 to Level of all Projectile Skills", "투사체 젬 +2"),
+        ):
+            opts = G.key_options([
+                {"family": "IncreaseSocketedGemLevel", "tier": 2, "role": "core", "credited": 22.0, "lines": [line]},
+            ])
+            self.assertEqual([o["label"] for o in opts], [expected], line)
+            self.assertEqual(G.format_key_options(opts), expected)
+
+    def test_boots_move_speed_and_elemental_resistance_summary(self):
+        res = self.grade_rare(
+            "Boots", "Drakeskin Boots", 82,
+            [
+                self.tier_text("Boots", "Boots_dex", "MovementVelocity", 1),
+                self.tier_text("Boots", "Boots_dex", "FireResistance", 1),
+                self.tier_text("Boots", "Boots_dex", "ColdResistance", 1),
+                self.tier_text("Boots", "Boots_dex", "IncreasedLife", 2),
+            ],
+            "Level 80, 108 Dex",
+        )
+        self.assertIn(res["grade"], ("S", "A", "B"))
+        # 원소 저항 2줄은 합산해 하나로: 45 + 45 = 90%
+        self.assertEqual(res["key_summary"], "이속 +35%, 원소저항 +90%")
+        self.assertIn("· 핵심: 이속 +35%, 원소저항 +90%", G.format_result(res))
+        self.assertEqual(res["key_options"][0]["family"], "MovementVelocity")
+        self.assertEqual(res["key_options"][1]["family"], "ElementalResistance")
+
+    def test_boots_chaos_resistance_is_shown_as_key_option(self):
+        res = self.grade_rare(
+            "Boots", "Drakeskin Boots", 82,
+            [
+                self.tier_text("Boots", "Boots_dex", "ChaosResistance", 1),
+                self.tier_text("Boots", "Boots_dex", "IncreasedLife", 2),
+                self.tier_text("Boots", "Boots_dex", "MovementVelocity", 2),
+            ],
+            "Level 80, 108 Dex",
+        )
+        self.assertIn("카오스저항 +27%", res["key_summary"])
+        self.assertIn("이속 +30%", res["key_summary"])
+        self.assertIn("· 핵심: 카오스저항 +27%, 이속 +30%", G.format_result(res))
+
+    def test_dead_or_c_item_has_no_key_option_display(self):
+        # 무효 옵션만 있는 C 아이템: 핵심 옵션 문자열이 비어 있고 표시하지 않는다
+        res = self.grade_rare(
+            "Helmets", "Imperial Greathelm", 82,
+            [
+                self.tier_text("Helmets", "Helmets_str", "LightRadiusAndAccuracy", 1),
+                self.tier_text("Helmets", "Helmets_str", "ItemFoundRarityIncrease", 1),
+            ],
+            "Level 80, 115 Str",
+        )
+        self.assertEqual(res["grade"], "C")
+        self.assertEqual(res["key_options"], [])
+        self.assertEqual(res["key_summary"], "")
+        self.assertNotIn("핵심:", G.format_result(res))
+        # 저티어 코어 한 줄로 C가 되는 아이템도 검색 힌트를 띄우지 않는다
+        low = self.grade_rare(
+            "Helmets", "Imperial Greathelm", 82,
+            [self.tier_text("Helmets", "Helmets_str", "FireResistance", 4, mode="lo")],
+            "Level 80, 115 Str",
+        )
+        self.assertEqual(low["grade"], "C")
+        self.assertEqual(low["key_summary"], "")
+        self.assertNotIn("핵심:", G.format_result(low))
+
+    def test_second_key_requires_meaningful_core_and_groups_elemental_res(self):
+        opts = G.key_options([
+            {"family": "IncreaseSocketedGemLevel", "tier": 2, "role": "core", "credited": 22.0,
+             "lines": ["모든 소환수 스킬 레벨 +3"]},
+            {"family": "FireResistance", "tier": 1, "role": "core", "credited": 15.0,
+             "lines": ["화염 저항 +45%"]},
+            {"family": "ColdResistance", "tier": 1, "role": "core", "credited": 15.0,
+             "lines": ["냉기 저항 +45%"]},
+            {"family": "IncreasedLife", "tier": 4, "role": "core", "credited": 10.0,
+             "lines": ["생명력 최대치 +105"]},
+        ])
+        self.assertEqual([o["label"] for o in opts], ["소환수 젬 +3", "원소저항 +90%"])
+        self.assertEqual(opts[1]["family"], "ElementalResistance")
+        self.assertEqual(set(opts[1]["families"]), {"FireResistance", "ColdResistance"})
+        # 2위가 코어 T4(10점)처럼 약하면 1개만 표시
+        only = G.key_options([
+            {"family": "IncreaseSocketedGemLevel", "tier": 2, "role": "core", "credited": 22.0,
+             "lines": ["모든 소환수 스킬 레벨 +3"]},
+            {"family": "FireResistance", "tier": 4, "role": "core", "credited": 10.0,
+             "lines": ["화염 저항 +20%"]},
+        ])
+        self.assertEqual([o["label"] for o in only], ["소환수 젬 +3"])
+        self.assertEqual(G.format_key_options(only), "소환수 젬 +3")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

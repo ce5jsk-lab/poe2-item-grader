@@ -1815,52 +1815,304 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
 
 
 
-# 가격을 만드는 핵심 옵션: 기여점수 상위권을 EE2에서 먼저 켤 옵션으로 띄운다.
+# 가격을 만드는 핵심 옵션: 기여점수 상위권을 EE2에서 먼저 켤 옵션으로 짧게 요약한다.
 # 동점이면 젬 레벨처럼 한 줄로 가격이 뛰는 패밀리를 먼저 보여준다(소환수 젬 +3 사례).
 PRICE_KEY_PRIORITY = {
     "IncreaseSocketedGemLevel": 0,
     "BaseSpirit": 1,
     "MovementVelocity": 2,
-    "ChaosResistance": 3,
+    "ElementalResistance": 3,
+    "ChaosResistance": 4,
+    "LocalPhysicalDamagePercent": 5,
+    "PhysicalDamage": 6,
+    "IncreasedAttackSpeed": 7,
 }
 
+ELEMENTAL_RESISTANCE_FAMILIES = (
+    "FireResistance",
+    "ColdResistance",
+    "LightningResistance",
+    "AllResistances",
+)
 
-def key_options(contributions, limit=2):
-    """기여점수(credited) 상위 옵션 목록. 실제 모드 문구(lines)를 라벨로 쓴다."""
+# 저항 패밀리 → (짧은 이름, total_resistances 키)
+RESISTANCE_KEY_NAMES = {
+    "FireResistance": ("화염저항", "fire"),
+    "ColdResistance": ("냉기저항", "cold"),
+    "LightningResistance": ("번개저항", "lightning"),
+    "AllResistances": ("모든원소저항", None),
+    "ChaosResistance": ("카오스저항", "chaos"),
+}
+
+# 패밀리 → (짧은 이름, 값 형식). pct 는 `+N%`, flat 은 `+N`.
+KEY_OPTION_NAMES = {
+    "IncreasedLife": ("생명력", "flat"),
+    "MaximumLifeIncreasePercent": ("생명력%", "pct"),
+    "IncreasedEnergyShield": ("에너지보호막", "flat"),
+    "EnergyShieldPercent": ("에너지보호막%", "pct"),
+    "IncreasedMana": ("마나", "flat"),
+    "MaximumManaIncreasePercent": ("마나%", "pct"),
+    "ManaRegeneration": ("마나 재생%", "pct"),
+    "LifeRegeneration": ("생명력 재생", "flat"),
+    "LocalPhysicalDamagePercent": ("물리%", "pct"),
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": ("물리%", "pct"),
+    "IncreasedAttackSpeed": ("공속", "pct"),
+    "IncreasedCastSpeed": ("시전속도", "pct"),
+    "SpellDamage": ("주문%", "pct"),
+    "WeaponCasterDamagePrefix": ("주문%", "pct"),
+    "SpellDamageAndMana": ("주문%", "pct"),
+    "IncreasedWeaponElementalDamagePercent": ("원소 공격피해%", "pct"),
+    "FireDamagePercentage": ("화염 피해%", "pct"),
+    "ColdDamagePercentage": ("냉기 피해%", "pct"),
+    "LightningDamagePercentage": ("번개 피해%", "pct"),
+    "CriticalStrikeChanceIncrease": ("치명타 확률", "pct"),
+    "SpellCriticalStrikeChanceIncrease": ("주문 치명타 확률", "pct"),
+    "CriticalStrikeMultiplier": ("치명타 피해", "pct"),
+    "MinionLife": ("소환수 생명력%", "pct"),
+    "PresenceRadius": ("접근 범위%", "pct"),
+    "AllDamage": ("동료 피해%", "pct"),
+    "Strength": ("힘", "flat"),
+    "Dexterity": ("민첩", "flat"),
+    "Intelligence": ("지능", "flat"),
+    "AllAttributes": ("모든 능력치", "flat"),
+    "IncreasedShieldBlockPercentage": ("막기 확률", "pct"),
+    "BaseLocalDefences": ("방어도", "flat"),
+    "IncreasedEvasionRating": ("회피", "flat"),
+    "EvasionRatingPercent": ("회피%", "pct"),
+    "IncreasedPhysicalDamageReductionRating": ("방어도", "flat"),
+    "IncreasedPhysicalDamageReductionRatingPercent": ("방어도%", "pct"),
+    "DefencesPercent": ("방어도%", "pct"),
+    "LocalIncreasedSpiritAndMana": ("정신력", "pct"),
+    "LocalIncreasedSpiritPercent": ("정신력", "pct"),
+    "StunThreshold": ("기절 한계치", "flat"),
+    "MaximumResistances": ("모든 원소저항 최대치", "pct"),
+    "MaximumFireResist": ("화염 저항 최대치", "pct"),
+    "MaximumColdResist": ("냉기 저항 최대치", "pct"),
+    "MaximumLightningResistance": ("번개 저항 최대치", "pct"),
+    "MaximumChaosResistance": ("카오스 저항 최대치", "pct"),
+    "EnergyShieldRegeneration": ("에너지보호막 재충전%", "pct"),
+    "ReducedPhysicalDamageTaken": ("물리 피해 감소", "pct"),
+    "IncreasedAccuracy": ("정확도", "flat"),
+    "ProjectileSpeed": ("투사체 속도%", "pct"),
+}
+
+ADDED_DAMAGE_KEY_NAMES = {
+    "PhysicalDamage": "물리 추가피해",
+    "FireDamage": "화염 추가피해",
+    "ColdDamage": "냉기 추가피해",
+    "LightningDamage": "번개 추가피해",
+}
+
+# 2번째 핵심 옵션으로 인정할 최소 기여점수(코어 T3 = 15점) — 그 미만은 1개만 표시.
+KEY_OPTION_SECOND_MIN_CREDITED = 15.0
+# 젬 레벨은 실질 기여(T2 = 22점 이상)가 있으면 가격 1순위로 맨 앞에 둔다.
+KEY_OPTION_GEM_LEAD_MIN_CREDITED = 22.0
+
+
+def _fmt_key_num(s):
+    try:
+        v = float(s)
+    except (TypeError, ValueError):
+        return str(s)
+    if abs(v - round(v)) < 1e-9:
+        return str(int(round(v)))
+    return ("%.2f" % v).rstrip("0").rstrip(".")
+
+
+def _pct_value(text):
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*%", text or "")
+    return _fmt_key_num(m.group(1)) if m else None
+
+
+def _flat_value(text):
+    m = re.search(r"\+\s*(\d+(?:\.\d+)?)", text or "")
+    if not m:
+        m = re.search(r"(\d+(?:\.\d+)?)", text or "")
+    return _fmt_key_num(m.group(1)) if m else None
+
+
+def _gem_level_key_label(lines):
+    """`모든 소환수 스킬 레벨 +3` / `+3 to Level of all Minion Skills` → `소환수 젬 +3`."""
+    text = " / ".join(str(x).strip() for x in (lines or []) if str(x).strip())
+    m = re.search(r"\+\s*(\d+)", text)
+    if not m:
+        m = re.search(r"(\d+)\s*$", text)
+    n = m.group(1) if m else None
+    low = text.lower()
+    if "소환수" in text or "minion" in low:
+        kind = "소환수 젬"
+    elif "투사체" in text or "projectile" in low:
+        kind = "투사체 젬"
+    elif "주문" in text or "spell" in low:
+        elem = ""
+        for ko, en in (("화염", "fire"), ("냉기", "cold"), ("번개", "lightning"), ("카오스", "chaos"), ("물리", "physical")):
+            if ko in text or en in low:
+                elem = ko + " "
+                break
+        kind = (elem + "주문 젬") if elem else "모든 주문 젬"
+    elif "근접" in text or "melee" in low:
+        kind = "근접 젬"
+    elif "덫" in text or "trap" in low:
+        kind = "덫 젬"
+    else:
+        kind = "젬"
+    return ("%s +%s" % (kind, n)) if n is not None else kind
+
+
+def _concise_key_label(family, lines):
+    """기여 옵션 1개를 EE2 검색에 쓰는 짧은 한국어 라벨(실제 수치 포함)로 요약한다."""
+    lines = [str(x).strip() for x in (lines or []) if str(x).strip()]
+    text = " / ".join(lines)
+    if not text:
+        return str(family or "")
+    low = text.lower()
+    if family == "IncreaseSocketedGemLevel" or "스킬 레벨" in text or ("level of all" in low and "skill" in low):
+        return _gem_level_key_label(lines)
+    if family == "MovementVelocity":
+        v = _pct_value(text)
+        return ("이속 +%s%%" % v) if v is not None else "이속"
+    if family == "BaseSpirit":
+        v = _flat_value(text)
+        return ("정신력 +%s" % v) if v is not None else "정신력"
+    if family in RESISTANCE_KEY_NAMES:
+        name, _ = RESISTANCE_KEY_NAMES[family]
+        v = _pct_value(text)
+        return ("%s +%s%%" % (name, v)) if v is not None else name
+    if family in ADDED_DAMAGE_KEY_NAMES:
+        name = ADDED_DAMAGE_KEY_NAMES[family]
+        m = re.search(r"(\d+(?:\.\d+)?)\s*(?:[~～–—-]|to)\s*(\d+(?:\.\d+)?)", text)
+        if m:
+            return "%s %s~%s" % (name, _fmt_key_num(m.group(1)), _fmt_key_num(m.group(2)))
+        v = _flat_value(text)
+        return ("%s +%s" % (name, v)) if v is not None else name
+    if family in KEY_OPTION_NAMES:
+        name, kind = KEY_OPTION_NAMES[family]
+        v = _pct_value(text) if kind == "pct" else _flat_value(text)
+        if v is None:
+            v = _flat_value(text)
+            kind = "flat"
+        if v is None:
+            return name
+        return ("%s +%s%%" % (name, v)) if kind == "pct" else ("%s +%s" % (name, v))
+    first = lines[0]
+    if len(first) > 24:
+        first = first[:23] + "…"
+    return first
+
+
+def _key_candidate(c, resistance_totals=None):
+    fam = c.get("family")
+    lines = [str(x).strip() for x in (c.get("lines") or []) if str(x).strip()]
+    if fam in RESISTANCE_KEY_NAMES:
+        name, key = RESISTANCE_KEY_NAMES[fam]
+        v = None
+        if resistance_totals and key and resistance_totals.get(key):
+            v = _fmt_key_num(resistance_totals.get(key))
+        if v is None:
+            v = _pct_value(" / ".join(lines))
+        label = ("%s +%s%%" % (name, v)) if v is not None else name
+    else:
+        label = _concise_key_label(fam, lines)
+    return {
+        "family": fam,
+        "families": [fam],
+        "tier": c.get("tier"),
+        "role": c.get("role"),
+        "credited": c.get("credited"),
+        "label": label,
+        "lines": lines,
+    }
+
+
+def _elemental_res_key_label(elem_recs, resistance_totals=None):
+    v = None
+    if resistance_totals and resistance_totals.get("elemental_total"):
+        v = resistance_totals.get("elemental_total")
+    else:
+        lines = []
+        for c in elem_recs:
+            lines.extend(c.get("lines") or [])
+        totals = compute_total_resistances({"mod_lines": lines})
+        v = totals.get("elemental_total")
+    if v is None:
+        return "원소저항"
+    return "원소저항 +%s%%" % _fmt_key_num(v)
+
+
+def key_options(contributions, limit=2, resistance_totals=None):
+    """EE2 시세 검색에서 먼저 켤 핵심 옵션 1~2개(기여점수 상위, 실제 수치 요약 라벨).
+
+    - 원소 저항(화염/냉기/번개/모든 원소)이 2줄 이상이면 합산 기여로 묶어 `원소저항 +135%` 하나로 요약한다.
+    - `IncreaseSocketedGemLevel`은 실질 기여(>=22점, T2 이상)가 있으면 가격 1순위라 맨 앞에 둔다.
+    - 2번째는 코어이면서 기여 15점(T3) 이상일 때만 표시한다(1위가 압도적이거나 1줄이면 1개).
+    """
     recs = [c for c in (contributions or []) if float(c.get("credited") or 0) > 0]
-    recs.sort(
+    if not recs:
+        return []
+    elem_recs = [c for c in recs if c.get("family") in ELEMENTAL_RESISTANCE_FAMILIES]
+    other_recs = [c for c in recs if c.get("family") not in ELEMENTAL_RESISTANCE_FAMILIES]
+
+    cands = []
+    if len(elem_recs) >= 2:
+        cands.append(
+            {
+                "family": "ElementalResistance",
+                "families": [c.get("family") for c in elem_recs],
+                "tier": min(int(c.get("tier", 99)) for c in elem_recs),
+                "role": "core" if any(c.get("role") == "core" for c in elem_recs) else elem_recs[0].get("role"),
+                "credited": sum(float(c.get("credited") or 0) for c in elem_recs),
+                "label": _elemental_res_key_label(elem_recs, resistance_totals),
+                "lines": [ln for c in elem_recs for ln in (c.get("lines") or [])],
+            }
+        )
+    elif len(elem_recs) == 1:
+        cands.append(_key_candidate(elem_recs[0], resistance_totals))
+    for c in other_recs:
+        cands.append(_key_candidate(c, resistance_totals))
+
+    def _is_gem_lead(c):
+        return c.get("family") == "IncreaseSocketedGemLevel" and float(c.get("credited") or 0) >= KEY_OPTION_GEM_LEAD_MIN_CREDITED
+
+    cands.sort(
         key=lambda c: (
+            0 if _is_gem_lead(c) else 1,
             -float(c.get("credited") or 0),
             PRICE_KEY_PRIORITY.get(c.get("family"), 99),
             int(c.get("tier", 99)),
             str(c.get("family") or ""),
         )
     )
+
     out = []
-    for c in recs[:limit]:
-        label = " / ".join(str(x).strip() for x in (c.get("lines") or []) if str(x).strip())
-        out.append(
-            {
-                "family": c.get("family"),
-                "tier": c.get("tier"),
-                "role": c.get("role"),
-                "credited": c.get("credited"),
-                "label": label or c.get("family"),
-            }
-        )
+    limit = max(1, int(limit or 1))
+    if cands:
+        out.append(cands[0])
+    for c in cands[1:]:
+        if len(out) >= limit:
+            break
+        if c.get("role") == "core" and float(c.get("credited") or 0) >= KEY_OPTION_SECOND_MIN_CREDITED:
+            out.append(c)
     return out
 
 
 def format_key_options(opts):
-    return " · ".join(
-        "%s (T%s, +%s)" % (o.get("label"), o.get("tier"), _fmt_pts(o.get("credited")))
-        for o in (opts or [])
-    )
+    """핵심 옵션 목록 → `소환수 젬 +3, 정신력 +45` 같은 한 줄 요약."""
+    labels = []
+    for o in opts or []:
+        if isinstance(o, dict):
+            lab = str(o.get("label") or o.get("family") or "").strip()
+        else:
+            lab = str(o).strip()
+        if lab:
+            labels.append(lab)
+    return ", ".join(labels)
 
 
-def _public_score_state(state):
+def _public_score_state(state, resistance_totals=None, key_opts=None):
     """결과 JSON 에 싣는 점수 상세(내부 set 등은 제거)."""
     best = state["best"]
+    if key_opts is None:
+        key_opts = key_options(best["contributions"], resistance_totals=resistance_totals)
     return {
         "applied": bool(state.get("score_applied")),
         "engine": "score" if state.get("score_applied") else "legacy",
@@ -1889,7 +2141,8 @@ def _public_score_state(state):
         "paired_gate_block": best.get("paired_gate_block"),
         "allowlist_promoted": bool(state.get("allowlist_promoted")),
         "contributions": best["contributions"],
-        "key_options": key_options(best["contributions"]),
+        "key_options": key_opts,
+        "key_summary": format_key_options(key_opts),
     }
 
 
@@ -2005,6 +2258,8 @@ def grade_item(raw_text, rules):
         "archetype_tag": None,
         "score": None,
         "score_contributions": None,
+        "key_options": [],
+        "key_summary": "",
         "item": {
             "item_class": item.get("item_class"),
             "rarity": item.get("rarity"),
@@ -2416,11 +2671,19 @@ def grade_item(raw_text, rules):
                 )
 
     if score_state is not None:
-        out["score"] = _public_score_state(score_state)
+        # C(패스)·판정 보류 아이템은 시세 검색 힌트를 띄우지 않는다(무효 옵션 과다 표시 방지).
+        if grade in ("S", "A", "B"):
+            key_opts = key_options(score_state["best"]["contributions"], resistance_totals=out.get("total_resistances"))
+        else:
+            key_opts = []
+        out["score"] = _public_score_state(
+            score_state, resistance_totals=out.get("total_resistances"), key_opts=key_opts
+        )
         out["total_score"] = score_state["best"]["total"]
         out["archetype_tag"] = score_state["best"].get("tag")
         out["score_contributions"] = score_state["best"]["contributions"]
-        out["key_options"] = key_options(score_state["best"]["contributions"])
+        out["key_options"] = key_opts
+        out["key_summary"] = format_key_options(key_opts)
 
     total_res = out.get("total_resistances") or {}
     if total_res.get("total"):
@@ -2861,8 +3124,8 @@ class GraderOverlay:
             if top_contribs:
                 sc_txt += "\n" + " · ".join(top_contribs)
             tk.Label(body, text=sc_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13, "bold")).pack(fill="x", pady=(0, 5))
-        if res.get("key_options"):
-            tk.Label(body, text="핵심: " + format_key_options(res["key_options"]), bg=bg, fg="#ffecb3", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
+        if res.get("key_summary"):
+            tk.Label(body, text="핵심: " + res["key_summary"], bg=bg, fg="#ffecb3", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
         total_res = res.get("total_resistances") or {}
         small_bits = []
         if total_res.get("total"):
@@ -2928,12 +3191,14 @@ def _format_score_lines(res):
     rsb_line = sc.get("resistance_stack_bonus") or {}
     bonus_txt = (" + 저항 스택 +%s" % _fmt_pts(rsb_line.get("bonus", 0))) if rsb_line.get("applied") else ""
     if sc.get("applied"):
+        key_txt = (" · 핵심: " + res["key_summary"]) if res.get("key_summary") else ""
         lines.append(
-            "점수: %d점 %s%s | 코어 %s + 서포트 인정 %s%s (서포트 합 %s, 상한 코어×%s)"
+            "점수: %d점 %s%s%s | 코어 %s + 서포트 인정 %s%s (서포트 합 %s, 상한 코어×%s)"
             % (
                 sc.get("total", 0),
                 res.get("grade"),
                 tag,
+                key_txt,
                 _fmt_pts(sc.get("core")),
                 _fmt_pts(sc.get("support_credit")),
                 bonus_txt,
@@ -3081,7 +3346,10 @@ def _format_score_lines(res):
 
 def format_result(res):
     lines = []
-    lines.append("등급: %s (%s)" % (res.get("grade"), res.get("grade_label")))
+    grade_line = "등급: %s (%s)" % (res.get("grade"), res.get("grade_label"))
+    if res.get("key_summary"):
+        grade_line += " · 핵심: " + res["key_summary"]
+    lines.append(grade_line)
     it = res.get("item", {})
     mode = "Ctrl+Alt+C 고급 복사" if res.get("copy_mode") == "ctrl_alt_c" else "Ctrl+C"
     lines.append("아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s | 입력 %s" % (it.get("base") or it.get("name"), res.get("canonical_class"), it.get("item_level"), it.get("corrupted"), it.get("fractured"), mode))
@@ -3093,8 +3361,8 @@ def format_result(res):
     if res.get("ilvl_cut"):
         lines.append("ilvl 컷: %s / %s" % (res["ilvl_cut"].get("core_t1"), res["ilvl_cut"].get("core_t2")))
     lines.extend(_format_score_lines(res))
-    if res.get("key_options"):
-        lines.append("핵심 옵션 (EE2에서 먼저 켤 것): " + format_key_options(res["key_options"]))
+    if res.get("key_summary"):
+        lines.append("핵심 옵션 (EE2에서 먼저 켤 것): " + res["key_summary"])
     if res.get("matches"):
         lines.append("매칭 옵션:")
         for m in res["matches"]:
