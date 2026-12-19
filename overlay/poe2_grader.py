@@ -1112,8 +1112,94 @@ def apply_windows_overlay_styles(hwnd):
         return False
 
 
+def _send_ctrl_alt_c():
+    """Windows 전용: Ctrl+Alt+C 키 입력을 전송해 PoE2 고급 아이템 설명을 클립보드에 복사한다."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        import time
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        INPUT_KEYBOARD = 1
+        KEYEVENTF_KEYUP = 0x0002
+        VK_CONTROL = 0x11
+        VK_MENU = 0x12  # Alt
+        VK_C = 0x43
+
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [
+                ("wVk", wintypes.WORD),
+                ("wScan", wintypes.WORD),
+                ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
+            ]
+
+        class _INPUT_UNION(ctypes.Union):
+            _fields_ = [("ki", KEYBDINPUT)]
+
+        class INPUT(ctypes.Structure):
+            _anonymous_ = ("u",)
+            _fields_ = [("type", wintypes.DWORD), ("u", _INPUT_UNION)]
+
+        def mk_key(vk, up=False):
+            return INPUT(
+                type=INPUT_KEYBOARD,
+                ki=KEYBDINPUT(wVk=vk, wScan=0, dwFlags=KEYEVENTF_KEYUP if up else 0, time=0, dwExtraInfo=None),
+            )
+
+        time.sleep(0.05)
+        seq = (INPUT * 6)(
+            mk_key(VK_CONTROL, False),
+            mk_key(VK_MENU, False),
+            mk_key(VK_C, False),
+            mk_key(VK_C, True),
+            mk_key(VK_MENU, True),
+            mk_key(VK_CONTROL, True),
+        )
+        sent = user32.SendInput(6, seq, ctypes.sizeof(INPUT))
+        return sent == 6
+    except Exception:
+        return False
+
+
+def start_ctrl_d_hotkey_listener():
+    """Windows 전용: 전역 Ctrl+D 단축키를 등록해 Ctrl+Alt+C 복사를 트리거한다."""
+    if sys.platform != "win32":
+        return None
+    import threading
+
+    def _worker():
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            MOD_CONTROL = 0x0002
+            MOD_NOREPEAT = 0x4000
+            VK_D = 0x44
+            WM_HOTKEY = 0x0312
+            if not user32.RegisterHotKey(None, 1, MOD_CONTROL | MOD_NOREPEAT, VK_D):
+                if not user32.RegisterHotKey(None, 1, MOD_CONTROL, VK_D):
+                    print("[경고] Ctrl+D 단축키 등록 실패 (EE2 등 다른 프로그램이 Ctrl+D 사용 중일 수 있음) — Ctrl+Alt+C 감시는 정상 작동", flush=True)
+                    return
+            print("[안내] Ctrl+D 단축키 활성화됨 (Ctrl+Alt+C도 함께 사용 가능)", flush=True)
+            msg = wintypes.MSG()
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
+                if msg.message == WM_HOTKEY and msg.wParam == 1:
+                    _send_ctrl_alt_c()
+        except Exception as exc:  # noqa: BLE001
+            print("[경고] Ctrl+D 리스너 오류:", exc, flush=True)
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return t
+
+
 class GraderOverlay:
-    POLL_MS = 500
+    POLL_MS = 200
     SHOW_MS = 12000
     WIDTH = 380
 
@@ -1215,6 +1301,7 @@ class GraderOverlay:
             self.popup = None
 
     def run(self):
+        start_ctrl_d_hotkey_listener()
         self.root.mainloop()
 
 
