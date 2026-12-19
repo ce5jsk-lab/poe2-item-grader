@@ -2359,5 +2359,139 @@ class DefenceDecayAndResistanceStackTests(unittest.TestCase):
         self.assertTrue(fams <= all_fams, fams - all_fams)
 
 
+class BowLiveIssueImplicitFracturedTests(GraderTestBase):
+    """실측 활 버그 2건 회귀 고정 — 고정 속성(implicit) 분리 + Ctrl+Alt+C 분열 헤더/배지·fractured 플래그."""
+
+    def make_ctrl_c_bow_with_implicit(self):
+        mods = [
+            "징표 스킬 제한 +1 (implicit)",
+            self.tier_text("Bows", "Bows", "IncreasedAttackSpeed", 2),
+        ]
+        return self.build_item("Bows", "Rare", "Heavy Bow", 64, mods, name="진노의 파멸")
+
+    def test_ctrl_c_implicit_line_is_separated_from_unmatched(self):
+        text = self.make_ctrl_c_bow_with_implicit()
+        item = G.parse_item_text(text)
+        self.assertEqual(item["implicit_lines"], ["징표 스킬 제한 +1 (implicit)"])
+        self.assertNotIn("징표 스킬 제한 +1", item["mod_lines"])
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["implicit_lines"], ["징표 스킬 제한 +1 (implicit)"])
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertNotIn("징표 스킬 제한 +1", " ".join(res["unmatched_mods"]))
+        self.assertFalse(any(m.get("family") == "징표 스킬 제한 +1" for m in res["matches"]))
+        self.assertEqual(len(res["matches"]), 1)
+        self.assertEqual(res["matches"][0]["family"], "IncreasedAttackSpeed")
+        out = G.format_result(res)
+        self.assertIn("고정 속성: 징표 스킬 제한 +1 (implicit)", out)
+        self.assertNotIn("미해석 옵션", out)
+
+    def test_ctrl_alt_c_implicit_header_is_separated(self):
+        # 실제 클라이언트 고정 속성 헤더: `{ 고정 속성 부여 — 태그 }` (이름·등급 없음)
+        txt = """아이템 종류: 활
+아이템 희귀도: 희귀
+진노의 파멸
+무거운 활
+--------
+요구 사항: 레벨 61, 108 민첩
+--------
+아이템 레벨: 64
+--------
+{ 고정 속성 부여 — 공격 }
+징표 스킬 제한 +1
+{ 접두어 속성 부여 "신속한" (등급: 2) — 속도 }
+공격 속도 15% 증가"""
+        h = G.parse_mod_header("{ 고정 속성 부여 — 공격 }")
+        self.assertEqual((h["affix"], h["tier"], h["tags"]), ("implicit", None, ["공격"]))
+        item = G.parse_item_text(txt)
+        self.assertEqual(item["implicit_lines"], ["징표 스킬 제한 +1"])
+        self.assertNotIn("징표 스킬 제한 +1", item["mod_lines"])
+        self.assertEqual([g["affix"] for g in item["mod_groups"]], ["prefix"])
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["implicit_lines"], ["징표 스킬 제한 +1"])
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual([m["family"] for m in res["matches"]], ["IncreasedAttackSpeed"])
+        # 이름·등급이 적힌 헤더나 종류만 적힌 헤더({ 고정 속성 })도 같은 취급
+        for alt_header in ('{ 고정 속성 부여 "징표의" (등급: 1) }', "{ 고정 속성 }"):
+            alt = txt.replace("{ 고정 속성 부여 — 공격 }", alt_header)
+            res_alt = G.grade_item(alt, self.rules)
+            self.assertEqual(res_alt["implicit_lines"], ["징표 스킬 제한 +1"])
+            self.assertEqual(res_alt["unmatched_mods"], [])
+
+    def test_ctrl_alt_c_fractured_header_sets_flag_and_badge_uses_mod_line(self):
+        txt = """아이템 종류: 활
+아이템 희귀도: 희귀
+진노의 파멸
+무거운 활
+--------
+요구 사항: 레벨 61, 108 민첩
+--------
+아이템 레벨: 64
+--------
+{ 고정 속성 부여 — 공격 }
+징표 스킬 제한 +1
+{ 분열된 접두어 속성 부여 "차디찬" (등급: 7) — 피해, 원소, 냉기, 공격 }
+냉기 피해 12(11-15)~24(17-24) 추가
+{ 접두어 속성 부여 "신속한" (등급: 2) — 속도 }
+공격 속도 15% 증가
+--------
+분열된 아이템"""
+        h = G.parse_mod_header('{ 분열된 접두어 속성 부여 "차디찬" (등급: 7) — 피해, 원소, 냉기, 공격 }')
+        self.assertIsNotNone(h)
+        self.assertEqual((h["affix"], h["name"], h["tier"]), ("prefix", "차디찬", 7))
+        self.assertTrue(h["fractured"])
+        h2 = G.parse_mod_header('{ 분열된 접미어 속성 부여 "고드름의" (등급: 3) — 냉기, 저항 }')
+        self.assertEqual((h2["affix"], h2["fractured"]), ("suffix", True))
+        h3 = G.parse_mod_header('{ Fractured Prefix Modifier "Frigid" (Tier: 7) — Damage, Cold }')
+        self.assertEqual((h3["affix"], h3["fractured"], h3["tier"]), ("prefix", True, 7))
+
+        item = G.parse_item_text(txt)
+        self.assertTrue(item["fractured"])
+        self.assertEqual(item["fractured_lines"], ["냉기 피해 12~24 추가"])
+        self.assertFalse(any("분열된 접두어" in x or x.startswith("{") for x in item["fractured_lines"]))
+        self.assertEqual(item["implicit_lines"], ["징표 스킬 제한 +1"])
+        self.assertNotIn("징표 스킬 제한 +1", item["mod_lines"])
+
+        res = G.grade_item(txt, self.rules)
+        self.assertTrue(res["item"]["fractured"])
+        self.assertEqual(res["unmatched_mods"], [])
+        by_fam = {m["family"]: m for m in res["matches"]}
+        self.assertIn("ColdDamage", by_fam)
+        self.assertTrue(by_fam["ColdDamage"]["fractured"])
+        self.assertEqual(by_fam["ColdDamage"]["affix"], "prefix")
+        self.assertEqual(by_fam["ColdDamage"]["affix_name"], "차디찬")
+        self.assertEqual(by_fam["ColdDamage"]["tier"], 7)
+        self.assertFalse(by_fam["IncreasedAttackSpeed"]["fractured"])
+        contrib = {c["family"]: c for c in (res.get("score_contributions") or [])}
+        if contrib:
+            self.assertTrue(contrib["ColdDamage"]["fractured"])
+            self.assertFalse(contrib["IncreasedAttackSpeed"]["fractured"])
+        frac_badges = [b for b in res["craft_badges"] if b.startswith("분열(")]
+        self.assertEqual(len(frac_badges), 1)
+        self.assertEqual(frac_badges[0], "분열(냉기 피해 12~24 추가 고정 · 제작 가능)")
+        badge = frac_badges[0]
+        self.assertNotIn("분열된", badge)
+        self.assertNotIn("{", badge)
+        self.assertNotIn("속성 부여", badge)
+        self.assertNotIn("등급", badge)
+        out = G.format_result(res)
+        self.assertIn("고정 속성: 징표 스킬 제한 +1", out)
+        self.assertIn("분열(냉기 피해 12~24 추가 고정", out)
+        self.assertIn("분열]", out)
+
+    def test_ctrl_c_fractured_annotation_sets_match_flag(self):
+        mods = ["냉기 피해 12~24 추가 (fractured)"]
+        text = self.build_item("Bows", "Rare", "Heavy Bow", 64, mods, name="진노의 파멸")
+        res = G.grade_item(text, self.rules)
+        self.assertTrue(res["item"]["fractured"])
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(len(res["matches"]), 1)
+        self.assertEqual(res["matches"][0]["family"], "ColdDamage")
+        self.assertTrue(res["matches"][0]["fractured"])
+        self.assertEqual(
+            [b for b in res["craft_badges"] if b.startswith("분열(")],
+            ["분열(냉기 피해 12~24 추가 고정 · 제작 가능)"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

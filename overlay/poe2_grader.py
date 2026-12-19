@@ -116,17 +116,28 @@ _INLINE_RANGE_RE = re.compile(
     r"(?P<num>[+\-]?\d+(?:\.\d+)?)\s*\(\s*(?P<lo>\d+(?:\.\d+)?)\s*[-~–—−]\s*(?P<hi>\d+(?:\.\d+)?)\s*\)"
 )
 # `{ 접두어 속성 부여 "무상한" (등급: 4) — 회피, 에너지 보호막 }` / `{ 접미어 속성 부여 "- 실력" (등급: 2) }`
+# 분열 옵션은 `{ 분열된 접두어 속성 부여 "차디찬" (등급: 7) — 피해, 원소, 냉기, 공격 }` 처럼
+# `분열된 접두어/접미어` 헤더로 나온다 — 헤더 자체를 옵션명으로 쓰지 않고 fractured 플래그로 표시한다.
 _KO_MOD_HEADER_RE = re.compile(
-    r"^\{\s*(?P<affix_raw>접두어|접미어|고정|인챈트|타락|분열|각인)\s*(?:속성\s*부여)?\s*"
-    r"\"(?P<name>[^\"]*)\"\s*\(\s*(?:등급|티어)\s*:\s*(?P<tier>\d+)\s*\)"
+    r"^\{\s*(?:(?P<fractured>분열된)\s+)?(?P<affix_raw>접두어|접미어|고정|인챈트|타락|분열|각인)\s*(?:속성\s*부여)?\s*"
+    r"\"(?P<name>[^\"]*)\"\s*(?:\(\s*(?:등급|티어)\s*:\s*(?P<tier>\d+)\s*\))?"
     r"(?:\s*[—–−-]\s*(?P<tags>[^}]+?))?\s*\}\s*$"
 )
 # 영문 클라이언트 등가 포맷: `{ Prefix Modifier "Radiant" (Tier: 4) — Evasion, Energy Shield }`
+# `{ Fractured Prefix Modifier "Frigid" (Tier: 7) — Damage, Cold }`
 _EN_MOD_HEADER_RE = re.compile(
-    r"^\{\s*(?P<affix_raw>Prefix|Suffix|Implicit|Enchant|Fractured|Corrupted|Rune)\s*(?:Modifier)?\s*"
-    r"\"(?P<name>[^\"]*)\"\s*\(\s*Tier\s*:\s*(?P<tier>\d+)\s*\)"
+    r"^\{\s*(?:(?P<fractured>Fractured)\s+)?(?P<affix_raw>Prefix|Suffix|Implicit|Enchant|Fractured|Corrupted|Rune)\s*(?:Modifier)?\s*"
+    r"\"(?P<name>[^\"]*)\"\s*(?:\(\s*Tier\s*:\s*(?P<tier>\d+)\s*\))?"
     r"(?:\s*[—–−-]\s*(?P<tags>[^}]+?))?\s*\}\s*$",
     re.I,
+)
+# 등급·이름 없이 종류·태그만 적힌 고정 속성 헤더 — 실제 클라이언트 표기:
+# `{ 고정 속성 부여 — 피해, 물리, 공격 }`, `{ 고정 속성 }` / `{ Implicit Modifier }`
+_KO_BARE_IMPLICIT_HEADER_RE = re.compile(
+    r"^\{\s*(?P<affix_raw>고정)\s*(?:속성\s*(?:부여)?)?\s*(?:[—–−-]\s*(?P<tags>[^}]+?))?\s*\}\s*$"
+)
+_EN_BARE_IMPLICIT_HEADER_RE = re.compile(
+    r"^\{\s*(?P<affix_raw>Implicit)\s*(?:Modifier)?\s*(?:[—–−-]\s*(?P<tags>[^}]+?))?\s*\}\s*$", re.I
 )
 _AFFIX_KO = {
     "접두어": "prefix",
@@ -151,17 +162,23 @@ def parse_mod_header(line):
         return None
     m = _KO_MOD_HEADER_RE.match(s) or _EN_MOD_HEADER_RE.match(s)
     if not m:
-        return None
+        m = _KO_BARE_IMPLICIT_HEADER_RE.match(s) or _EN_BARE_IMPLICIT_HEADER_RE.match(s)
+        if not m:
+            return None
+    gd = m.groupdict()
     raw = m.group("affix_raw")
     affix = _AFFIX_KO.get(raw, raw.lower())
-    tags_txt = (m.groupdict().get("tags") or "").strip()
+    fractured_flag = bool(gd.get("fractured")) or affix == "fractured"
+    tier_raw = gd.get("tier")
+    tags_txt = (gd.get("tags") or "").strip()
     tags = [t.strip() for t in re.split(r"[,、]", tags_txt) if t.strip()] if tags_txt else []
     return {
         "affix": affix,
         "affix_raw": raw,
-        "name": (m.group("name") or "").strip(),
-        "tier": int(m.group("tier")),
+        "name": (gd.get("name") or "").strip(),
+        "tier": int(tier_raw) if tier_raw is not None else None,
         "tags": tags,
+        "fractured": fractured_flag,
         "header": s,
     }
 
@@ -249,6 +266,7 @@ def parse_item_text(text):
         "fractured_lines": [],
         "rune_lines": [],
         "enchant_lines": [],
+        "implicit_lines": [],
         "mod_lines": [],
         "mod_line_meta": [],
         "mod_groups": [],
@@ -300,9 +318,11 @@ def parse_item_text(text):
             item["sanctified"] = True
             continue
         if "fractured" in low or "분열" in s:
-            # 모드 줄에 붙은 (fractured)/분열됨 주석 — 줄 자체는 모드 줄로도 남긴다(주석은 strip_annotation 이 제거).
+            # 모드 줄에 붙은 (fractured)/분열됨 주석이나 `{ 분열된 접두어 속성 부여 … }` 헤더.
+            # 상태 플래그만 여기서 세우고, 실제 분열 모드 문구는 아래 섹션 루프에서 뽑아 fractured_lines 에 넣는다
+            # (헤더 문자열이 배지에 들어가지 않도록).
             item["fractured"] = True
-            item["fractured_lines"].append(s)
+            continue
 
     # 헤더(아이템 이름/베이스): Rarity 줄 이후 ~ 첫 구분선 전까지
     for sec in item["sections"]:
@@ -354,8 +374,8 @@ def parse_item_text(text):
         cur_group["ranges"].append(extract_inline_ranges(cleaned_raw))
     if mod_groups:
         item["copy_mode"] = "ctrl_alt_c"
-    # 룬/인챈트 그룹은 일반 옵션 매칭 대상이 아니다(별도 목록으로 분리).
-    item["mod_groups"] = [g for g in mod_groups if g.get("affix") not in ("rune", "enchant")]
+    # 룬/인챈트/고정 속성 그룹은 일반 명시적 옵션 매칭 대상이 아니다(별도 목록으로 분리).
+    item["mod_groups"] = [g for g in mod_groups if g.get("affix") not in ("rune", "enchant", "implicit")]
 
     group_queue = list(mod_groups)
 
@@ -369,6 +389,7 @@ def parse_item_text(text):
             continue
         current_affix = None
         current_group_remaining = 0
+        current_group_fractured = False
         for ln in sec:
             s = ln.strip()
             if not s:
@@ -379,6 +400,7 @@ def parse_item_text(text):
             hdr = parse_mod_header(s)
             if hdr is not None:
                 current_affix = hdr.get("affix")
+                current_group_fractured = bool(hdr.get("fractured")) or hdr.get("affix") == "fractured"
                 current_group_remaining = 0
                 for idx, grp in enumerate(group_queue):
                     if grp.get("header") == hdr.get("header"):
@@ -388,8 +410,10 @@ def parse_item_text(text):
                 continue
             if current_group_remaining == 0:
                 current_affix = None
+                current_group_fractured = False
             kind = line_annotation_kind(s)
             effective_kind = kind or current_affix
+            is_fractured = kind == "fractured" or effective_kind == "fractured" or current_group_fractured
             if current_group_remaining > 0:
                 current_group_remaining -= 1
             if effective_kind == "rune":
@@ -397,6 +421,10 @@ def parse_item_text(text):
                 continue
             if effective_kind == "enchant":
                 item["enchant_lines"].append(s)
+                continue
+            if effective_kind == "implicit":
+                # 고정 속성(implicit)은 베이스 고정 옵션 — 명시적 모드 매칭/unmatched 에서 분리한다.
+                item["implicit_lines"].append(s)
                 continue
             if ":" in s or "：" in s:
                 continue
@@ -406,6 +434,9 @@ def parse_item_text(text):
                 continue
             cleaned = clean_mod_line(s)
             if cleaned:
+                if is_fractured:
+                    item["fractured"] = True
+                    item["fractured_lines"].append(cleaned)
                 item["mod_lines"].append(cleaned)
                 item["mod_line_meta"].append(
                     {
@@ -413,7 +444,7 @@ def parse_item_text(text):
                         "affix": current_affix,
                         "crafted": kind == "crafted",
                         "desecrated": kind == "desecrated",
-                        "fractured": kind == "fractured" or current_affix == "fractured",
+                        "fractured": is_fractured,
                     }
                 )
     return item
@@ -429,7 +460,11 @@ def compute_total_resistances(item, include_runes=True):
     화염/냉기/번개에, 모든 저항은 카오스까지 각각 더한다.
     """
     totals = {"fire": 0.0, "cold": 0.0, "lightning": 0.0, "chaos": 0.0}
-    lines = list(item.get("mod_lines") or []) + list(item.get("enchant_lines") or [])
+    lines = (
+        list(item.get("mod_lines") or [])
+        + list(item.get("implicit_lines") or [])
+        + list(item.get("enchant_lines") or [])
+    )
     if include_runes:
         lines += list(item.get("rune_lines") or [])
     patterns = {
@@ -835,6 +870,8 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         rec["tags"] = list(grp.get("tags") or [])
         rec["header_tier"] = hdr_tier
         rec["roll_ranges"] = grp.get("ranges")
+        if grp.get("fractured") or grp_affix == "fractured":
+            rec["fractured"] = True
         rec["uncertain"] = uncertain
         rec["alternatives"] = [
             {"family": f, "tier": t} for f, t in uniq if (f, t) != (chosen["family"], chosen["tier"])
@@ -1873,6 +1910,7 @@ def grade_item(raw_text, rules):
         "unmatched_mods": [],
         "rune_lines": list(item.get("rune_lines") or []),
         "enchant_lines": list(item.get("enchant_lines") or []),
+        "implicit_lines": list(item.get("implicit_lines") or []),
         "total_resistances": compute_total_resistances(item),
         "resistance_stack_totals": compute_total_resistances(item, include_runes=False),
         "uncertain": False,
@@ -2742,6 +2780,8 @@ class GraderOverlay:
         small_bits = []
         if total_res.get("total"):
             small_bits.append("총 저항합 %s%%" % _fmt_pts(total_res.get("total")))
+        if res.get("implicit_lines"):
+            small_bits.append("고정 속성 " + " | ".join(res["implicit_lines"]))
         if res.get("enchant_lines"):
             small_bits.append("인챈트 " + " | ".join(res["enchant_lines"]))
         if res.get("rune_lines"):
@@ -2978,6 +3018,8 @@ def format_result(res):
                 flags.append("%s 등급 %s%s" % (affix_ko, tier_txt, (" '%s'" % m["affix_name"]) if m.get("affix_name") else ""))
             if m.get("tags"):
                 flags.append("태그: " + ", ".join(m["tags"]))
+            if m.get("fractured"):
+                flags.append("분열")
             if m.get("uncertain"):
                 alts = ", ".join("%s T%d" % (a["family"], a["tier"]) for a in (m.get("alternatives") or []))
                 flags.append("불확정(보수 T%d%s)" % (m["tier"], (": " + alts) if alts else ""))
@@ -3013,6 +3055,8 @@ def format_result(res):
         lines.append("인챈트: " + " | ".join(res["enchant_lines"]))
     if res.get("rune_lines"):
         lines.append("룬: " + " | ".join(res["rune_lines"]))
+    if res.get("implicit_lines"):
+        lines.append("고정 속성: " + " | ".join(res["implicit_lines"]))
     if res.get("reasons"):
         lines.append("이유:")
         for r in res["reasons"]:
