@@ -1,0 +1,307 @@
+# =====================================================================================================
+#  PoE2 1.0 ALL-CLASSES TRANSITION FILTER (v0.1)
+# -----------------------------------------------------------------------------------------------------
+#  Scope        : All classes & archetypes (Attack, Spell, Minion, ES/EV/AR/Hybrid)
+#  Design       : Campaign / early maps: keeps all rares & good bases clearly visible while highlighting top bases & currency.
+#  Install      : %userprofile%\Documents\My Games\Path of Exile 2\
+#  Encoding     : ASCII only
+#  Note         : NEVER hides items. Low bases are dimmed/smaller, never hidden.
+# =====================================================================================================
+
+
+# -----------------------------------------------------------------------------------------------------
+# [00] QUEST / INSTANCE ITEMS
+# -----------------------------------------------------------------------------------------------------
+Show
+	Class == "Instance Local Items" "Quest Items"
+	SetFontSize 45
+	SetTextColor 74 230 58 255
+	SetBorderColor 74 230 58
+	SetBackgroundColor 0 0 0 255
+	MinimapIcon 0 Green Pentagon
+	PlayEffect Green Temp
+
+
+# -----------------------------------------------------------------------------------------------------
+# [01] GOLD
+# -----------------------------------------------------------------------------------------------------
+Show
+	BaseType == "Gold"
+	StackSize >= 500
+	SetFontSize 34
+	SetTextColor 245 220 90 255
+	SetBorderColor 180 155 50
+
+Show
+	BaseType == "Gold"
+	SetFontSize 26
+	SetTextColor 210 190 60 220
+	SetBorderColor 110 100 40
+
+
+# -----------------------------------------------------------------------------------------------------
+# [02] UNCUT GEMS
+# -----------------------------------------------------------------------------------------------------
+Show
+	BaseType == "Uncut Skill Gem"
+	GemLevel >= 18
+	SetFontSize 45
+	SetTextColor 255 130 130 255
+	SetBorderColor 255 60 60
+	SetBackgroundColor 25 0 0 255
+	MinimapIcon 0 Red Star
+	PlayAlertSound 6 300
+	PlayEffect Red
+
+Show
+	BaseType == "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"
+	GemLevel >= 14
+	SetFontSize 42
+	SetTextColor 20 240 240 255
+	SetBorderColor 20 240 240
+	SetBackgroundColor 0 0 0 255
+	MinimapIcon 1 Cyan Triangle
+	PlayAlertSound 2 300
+	PlayEffect Cyan Temp
+
+Show
+	BaseType == "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"
+	SetFontSize 36
+	SetTextColor 20 220 220 255
+	SetBorderColor 20 180 180
+	SetBackgroundColor 0 0 0 255
+	MinimapIcon 2 Cyan Triangle
+
+
+# -----------------------------------------------------------------------------------------------------
+# [03] CURRENCY - CHASE / HIGH / USEFUL / SMALL
+# -----------------------------------------------------------------------------------------------------
+Show
+	BaseType == "Mirror of Kalandra" "Divine Orb" "Fracturing Orb" "Hinekora's Lock" "Orb of Extraction" "Perfect Chaos Orb" "Perfect Exalted Orb" "Perfect Jeweller's Orb" "Vaal Cultivation Orb"
+	SetFontSize 45
+	SetTextColor 255 60 60 255
+	SetBorderColor 255 60 60
+	SetBackgroundColor 35 0 0 255
+	MinimapIcon 0 Red Star
+	PlayAlertSound 6 300
+	PlayEffect Red
+
+Show
+	BaseType == "Exalted Orb" "Greater Exalted Orb" "Chaos Orb" "Greater Chaos Orb" "Orb of Annulment" "Orb of Chance" "Vaal Orb" "Greater Regal Orb" "Perfect Regal Orb" "Gemcutter's Prism" "Greater Jeweller's Orb"
+	SetFontSize 41
+	SetTextColor 255 220 130 255
+	SetBorderColor 255 180 60
+	SetBackgroundColor 25 15 0 255
+	MinimapIcon 1 Yellow Circle
+	PlayAlertSound 2 300
+	PlayEffect Yellow Temp
+
+Show
+	BaseType == "Regal Orb" "Orb of Alchemy" "Glassblower's Bauble" "Artificer's Orb" "Lesser Jeweller's Orb" "Orb of Transmutation" "Greater Orb of Transmutation" "Perfect Orb of Transmutation" "Orb of Augmentation" "Greater Orb of Augmentation" "Perfect Orb of Augmentation"
+	SetFontSize 36
+	SetTextColor 230 230 230 255
+	SetBorderColor 170 170 170
+	SetBackgroundColor 0 0 0 255
+	MinimapIcon 2 White Circle
+
+Show
+	BaseType == "Scroll of Wisdom" "Armourer's Scrap" "Blacksmith's Whetstone" "Transmutation Shard" "Regal Shard" "Artificer's Shard" "Alchemy Shard" "Chance Shard"
+	SetFontSize 25
+	SetTextColor 145 145 145 220
+	SetBorderColor 75 75 75
+
+
+# -----------------------------------------------------------------------------------------------------
+# [04] ESSENCES / FRAGMENTS / TABLETS / RUNES / OMENS / KEYS
+# -----------------------------------------------------------------------------------------------------
+Show
+	Class == "Stackable Currency"
+	BaseType "Essence of"
+	SetFontSize 37
+	SetTextColor 120 245 255 255
+	SetBorderColor 60 200 230
+	SetBackgroundColor 0 18 28 255
+	MinimapIcon 2 Cyan Diamond
+
+Show
+	Class == "Map Fragments" "Tablet"
+	SetFontSize 38
+	SetTextColor 220 220 255 255
+	SetBorderColor 150 150 220
+	SetBackgroundColor 0 0 20 255
+	MinimapIcon 2 White Diamond
+
+Show
+	Class == "Augment"
+	SetFontSize 35
+	SetTextColor 160 255 200 255
+	SetBorderColor 90 200 140
+	SetBackgroundColor 0 15 8 255
+	MinimapIcon 2 Green Square
+
+Show
+	Class == "Omen" "Pinnacle Keys" "Vault Keys" "Expedition Logbook" "Incubators"
+	SetFontSize 38
+	SetTextColor 225 190 255 255
+	SetBorderColor 170 120 240
+	SetBackgroundColor 15 0 25 255
+	MinimapIcon 1 Purple Hexagon
+	PlayAlertSound 2 300
+
+
+# -----------------------------------------------------------------------------------------------------
+# [05] WAYSTONES / JEWELS / CUT GEMS / RELICS
+# -----------------------------------------------------------------------------------------------------
+Show
+	Class == "Waystones"
+	WaystoneTier >= 15
+	SetFontSize 42
+	SetTextColor 255 200 120 255
+	SetBorderColor 255 160 60
+	SetBackgroundColor 20 10 0 255
+	MinimapIcon 1 Orange Kite
+	PlayAlertSound 3 300
+	PlayEffect Orange Temp
+
+Show
+	Class == "Waystones"
+	WaystoneTier >= 11
+	SetFontSize 38
+	SetTextColor 240 210 160 255
+	SetBorderColor 200 150 80
+	MinimapIcon 2 Yellow Circle
+
+Show
+	Class == "Waystones"
+	SetFontSize 32
+	SetTextColor 190 180 160 255
+	SetBorderColor 120 110 90
+
+Show
+	Class == "Jewels"
+	SetFontSize 40
+	SetTextColor 120 230 255 255
+	SetBorderColor 80 200 255
+	SetBackgroundColor 0 20 35 255
+	MinimapIcon 1 Blue Diamond
+	PlayAlertSound 2 300
+
+Show
+	Class == "Relics" "Charms"
+	SetFontSize 34
+	SetTextColor 200 220 255 255
+	SetBorderColor 120 150 200
+	SetBackgroundColor 0 10 25 255
+
+Show
+	Class == "Skill Gems" "Support Gems"
+	SetFontSize 32
+	SetTextColor 150 220 220 255
+	SetBorderColor 90 150 150
+
+
+# -----------------------------------------------------------------------------------------------------
+# [06] UNIQUES - ALWAYS HIGHLIGHTED
+# -----------------------------------------------------------------------------------------------------
+Show
+	Rarity Unique
+	SetFontSize 44
+	SetTextColor 255 140 50 255
+	SetBorderColor 255 120 20
+	SetBackgroundColor 35 12 0 255
+	MinimapIcon 1 Brown Star
+	PlayAlertSound 1 300
+	PlayEffect Brown
+
+
+# -----------------------------------------------------------------------------------------------------
+# [07] UNIDENTIFIED TIERED RARES (PoE2 Tier 3-5)
+# -----------------------------------------------------------------------------------------------------
+Show
+	Rarity Rare
+	UnidentifiedItemTier >= 4
+	SetFontSize 42
+	SetTextColor 255 245 120 255
+	SetBorderColor 255 215 0
+	SetBackgroundColor 35 28 0 255
+	MinimapIcon 1 Yellow Star
+	PlayAlertSound 2 300
+	PlayEffect Yellow Temp
+
+Show
+	Rarity Rare
+	UnidentifiedItemTier >= 3
+	SetFontSize 38
+	SetTextColor 255 235 120 255
+	SetBorderColor 235 190 40
+	SetBackgroundColor 25 20 0 255
+	MinimapIcon 2 Yellow Triangle
+
+
+# -----------------------------------------------------------------------------------------------------
+# [08] ALL-CLASS TOP BASES (29 CLASSES FROM poe2db 1.0)
+# -----------------------------------------------------------------------------------------------------
+# Rare Accessories (Rings / Amulets / Belts)
+Show
+	Rarity Rare
+	Class == "Rings" "Amulets" "Belts"
+	SetFontSize 40
+	SetTextColor 255 235 110 255
+	SetBorderColor 255 200 40
+	SetBackgroundColor 30 24 0 255
+	MinimapIcon 1 Yellow Circle
+
+# Rare Top Weapons / Armours / Offhands
+Show
+	Rarity Rare
+	BaseType == "Abyssal Cuirass" "Abyssal Flail" "Adherent Cuffs" "Adorned Coat" "Adorned Gloves" "Adorned Wraps" "Aegis Buckler" "Aegis Quarterstaff" "Akoyan Club" "Akoyan Spear" "Ancestral Sword" "Ancestral Tiara" "Ancient Buckler" "Ancient Cuffs" "Ancient Gauntlets" "Ancient Leggings" "Ancient Mail" "Ancient Visor" "Apostle Leggings" "Arcane Raiment" "Archon Crown" "Armoured Claw" "Aromatic Sceptre" "Array Buckler" "Assassin Garb" "Austere Garb" "Avian Mask" "Avian Targe" "Balanced Longsword" "Barbed Bracers" "Baroque Targe" "Bastion Sabatons" "Battle Axe" "Belted Coat" "Blacksteel Crest Shield" "Blacksteel Gauntlets" "Blacksteel Sabatons" "Blacksteel Tower Shield" "Bladed Shoes" "Bladeguard Buckler" "Boarding Hatchet" "Bold Sabatons" "Bolting Quarterstaff" "Bound Cuffs" "Bound Sandals" "Brigand Mask" "Broadhead Quiver" "Bulwark Greaves" "Carved Greaves" "Cavalry Boots" "Ceremonial Halberd" "Champion Helm" "Charmed Shoes" "Chieftain Bow" "Chronal Sceptre" "Cinched Boots" "Clasped Sceptre" "Commander Gauntlets" "Conjurer Mantle" "Conqueror Plate" "Corsair Coat" "Corvus Mantle" "Crescent Dagger" "Critical Wand" "Crown Mace" "Cryptic Crown" "Cryptic Helm" "Cryptic Leggings" "Cultist Gauntlets" "DNT-UNUSED Unused Staff" "DNT-UNUSED Venerable Defender" "Daggerfoot Shoes" "Dastard Armour" "Death Mail" "Death Mantle" "Death Mask" "Deerstalker Hood" "Deified Crest Shield" "Desert Buckler" "Desert Cap" "Desolate Crossbow" "Destroyer Mitts" "Devotional Sceptre" "Divine Crown" "Dragonscale Boots" "Drakeskin Boots" "Dread Hatchet" "Dreaming Quarterstaff" "Druidic Crown" "Druidic Focus" "Dueling Wand" "Dunerunner Sandals" "Elaborate Sandals" "Elegant Crossbow" "Elegant Wraps" "Ember Greataxe" "Embroidered Boots" "Engraved Bracers" "Enlightened Robe" "Extravagant Crossbow" "Faithful Leggings" "Falconer's Jacket" "Fanatic Bow" "Fanatic Greathammer" "Faridun Mask" "Feathered Mitts" "Feathered Raiment" "Flowing Raiment" "Flying Spear" "Fortified Hammer" "Fortress Sabatons" "Fortress Tower Shield" "Freebooter Cap" "Fury Cleaver" "Gallant Helm" "Gemini Bow" "Gemini Crossbow" "Glacial Fortress" "Gladiatorial Helm" "Gleaming Cuffs" "Glowering Crest Shield" "Gold Gloves" "Golden Mantle" "Golden Targe" "Grand Bracers" "Grand Regalia" "Grand Spear" "Grasping Mail" "Great Flail" "Grim Gloves" "Grinning Mask" "Guarded Flail" "Guardian Bow" "Guardian Greathelm" "Gutspike Buckler" "Hallowed Focus" "Hallowed Sceptre" "Holy Longsword" "Hooked Claw" "Icicle Flail" "Imperial Greathelm" "Imperial Sword" "Infernal Crossbow" "Intricate Crest Shield" "Ironwood Greathammer" "Jagged Greataxe" "Jungle Tiara" "Kamasan Tiara" "Khanda" "Knightly Mitts" "Leyline Focus" "Luxurious Slippers" "Machete" "Magus Tiara" "Mammoth Targe" "Marauding Mace" "Masked Greathelm" "Massive Greathammer" "Massive Mitts" "Messer" "Molten Hammer" "Molten Shortsword" "Monument Greataxe" "Noble Greathelm" "Noble Sabatons" "Obliterator Bow" "Opulent Gloves" "Oracular Focus" "Ornate Gauntlets" "Ornate Greaves" "Ornate Knife" "Ornate Mitts" "Ornate Plate" "Overclad Armour" "Paragon Greathelm" "Penetrating Quiver" "Perching Staff" "Permafrost Staff" "Piercing Claw" "Pious Leggings" "Pious Quarterstaff" "Plate Piercer" "Plumed Cap" "Polished Bracers" "Primal Markings" "Primed Quiver" "Primordial Blade" "Primordial Wand" "Profane Cleaver" "Quickslip Shoes" "Rambler Jacket" "Ravenous Staff" "Razor Quarterstaff" "Razorglass Claw" "Reaver Glaive" "Reflecting Staff" "Ring Flail" "Ritual Dagger" "Rotwood Oar" "Royal Tower Shield" "Ruination Maul" "Runic Fork" "Sacramental Robe" "Sacred Focus" "Sacred Maul" "Sacrificial Axe" "Sacrificial Regalia" "Saintly Crown" "Sandsworn Sandals" "Seastorm Mantle" "Secured Wraps" "Sekhema Sandals" "Sekheman Crest Shield" "Serpentscale Boots" "Serrated Quiver" "Sharktooth Claw" "Shrouded Mail" "Siege Crossbow" "Signet Cuffs" "Sirenscale Gloves" "Skycrown Tiara" "Slipstrike Vest" "Soaring Mask" "Soaring Targe" "Soldier Cuirass" "Sorcerous Tiara" "Spectral Kris" "Spiked Bracers" "Spiked Spear" "Stalking Bracers" "Stalking Spear" "Steelmail Gauntlets" "Storm Dagger" "Strife Pick" "Striking Quarterstaff" "Swiftstalker Coat" "Talon Claw" "Tasalian Focus" "Tasalian Greaves" "Tawhoan Greatclub" "Tawhoan Tower Shield" "Tearing Flail" "Temple Spear" "Temporal Blade" "Tenebrous Crown" "Tethering Bands" "Thane Mail" "Torture Wand" "Totemic Greaves" "Tournament Mail" "Toxic Quiver" "Trapper Hood" "Treerunner Shoes" "Twisted Wand" "Two-Point Quiver" "Tyrant Blade" "Umbral Garb" "Utility Wraps" "Utzaal Cuirass" "Vaal Crest Shield" "Vaal Gloves" "Vaal Greaves" "Vaal Mitts" "Vaal Tower Shield" "Vaal Wraps" "Vampiric Sword" "Veteran Sabatons" "Vile Greataxe" "Vile Robe" "Visceral Quiver" "Volant Quiver" "Wanderer Shoes" "War Wraps" "Warded Helm" "Warlock Leggings" "Warlord Cuirass" "Warmonger Bow" "Warmonger Greathelm" "Woven Cap" "Wrath Sceptre" "Wyrmscale Coat" "Zenith Vestments"
+	SetFontSize 39
+	SetTextColor 255 235 110 255
+	SetBorderColor 240 195 50
+	SetBackgroundColor 26 20 0 255
+	MinimapIcon 2 Yellow Square
+
+# Magic / Normal High-ilvl Crafting Top Bases (ilvl >= 81)
+Show
+	Rarity Normal Magic
+	ItemLevel >= 81
+	BaseType == "Abyssal Cuirass" "Abyssal Flail" "Adherent Cuffs" "Adorned Coat" "Adorned Gloves" "Adorned Wraps" "Aegis Buckler" "Aegis Quarterstaff" "Akoyan Club" "Akoyan Spear" "Ancestral Sword" "Ancestral Tiara" "Ancient Buckler" "Ancient Cuffs" "Ancient Gauntlets" "Ancient Leggings" "Ancient Mail" "Ancient Visor" "Apostle Leggings" "Arcane Raiment" "Archon Crown" "Armoured Claw" "Aromatic Sceptre" "Array Buckler" "Assassin Garb" "Austere Garb" "Avian Mask" "Avian Targe" "Balanced Longsword" "Barbed Bracers" "Baroque Targe" "Bastion Sabatons" "Battle Axe" "Belted Coat" "Blacksteel Crest Shield" "Blacksteel Gauntlets" "Blacksteel Sabatons" "Blacksteel Tower Shield" "Bladed Shoes" "Bladeguard Buckler" "Boarding Hatchet" "Bold Sabatons" "Bolting Quarterstaff" "Bound Cuffs" "Bound Sandals" "Brigand Mask" "Broadhead Quiver" "Bulwark Greaves" "Carved Greaves" "Cavalry Boots" "Ceremonial Halberd" "Champion Helm" "Charmed Shoes" "Chieftain Bow" "Chronal Sceptre" "Cinched Boots" "Clasped Sceptre" "Commander Gauntlets" "Conjurer Mantle" "Conqueror Plate" "Corsair Coat" "Corvus Mantle" "Crescent Dagger" "Critical Wand" "Crown Mace" "Cryptic Crown" "Cryptic Helm" "Cryptic Leggings" "Cultist Gauntlets" "DNT-UNUSED Unused Staff" "DNT-UNUSED Venerable Defender" "Daggerfoot Shoes" "Dastard Armour" "Death Mail" "Death Mantle" "Death Mask" "Deerstalker Hood" "Deified Crest Shield" "Desert Buckler" "Desert Cap" "Desolate Crossbow" "Destroyer Mitts" "Devotional Sceptre" "Divine Crown" "Dragonscale Boots" "Drakeskin Boots" "Dread Hatchet" "Dreaming Quarterstaff" "Druidic Crown" "Druidic Focus" "Dueling Wand" "Dunerunner Sandals" "Elaborate Sandals" "Elegant Crossbow" "Elegant Wraps" "Ember Greataxe" "Embroidered Boots" "Engraved Bracers" "Enlightened Robe" "Extravagant Crossbow" "Faithful Leggings" "Falconer's Jacket" "Fanatic Bow" "Fanatic Greathammer" "Faridun Mask" "Feathered Mitts" "Feathered Raiment" "Flowing Raiment" "Flying Spear" "Fortified Hammer" "Fortress Sabatons" "Fortress Tower Shield" "Freebooter Cap" "Fury Cleaver" "Gallant Helm" "Gemini Bow" "Gemini Crossbow" "Glacial Fortress" "Gladiatorial Helm" "Gleaming Cuffs" "Glowering Crest Shield" "Gold Gloves" "Golden Mantle" "Golden Targe" "Grand Bracers" "Grand Regalia" "Grand Spear" "Grasping Mail" "Great Flail" "Grim Gloves" "Grinning Mask" "Guarded Flail" "Guardian Bow" "Guardian Greathelm" "Gutspike Buckler" "Hallowed Focus" "Hallowed Sceptre" "Holy Longsword" "Hooked Claw" "Icicle Flail" "Imperial Greathelm" "Imperial Sword" "Infernal Crossbow" "Intricate Crest Shield" "Ironwood Greathammer" "Jagged Greataxe" "Jungle Tiara" "Kamasan Tiara" "Khanda" "Knightly Mitts" "Leyline Focus" "Luxurious Slippers" "Machete" "Magus Tiara" "Mammoth Targe" "Marauding Mace" "Masked Greathelm" "Massive Greathammer" "Massive Mitts" "Messer" "Molten Hammer" "Molten Shortsword" "Monument Greataxe" "Noble Greathelm" "Noble Sabatons" "Obliterator Bow" "Opulent Gloves" "Oracular Focus" "Ornate Gauntlets" "Ornate Greaves" "Ornate Knife" "Ornate Mitts" "Ornate Plate" "Overclad Armour" "Paragon Greathelm" "Penetrating Quiver" "Perching Staff" "Permafrost Staff" "Piercing Claw" "Pious Leggings" "Pious Quarterstaff" "Plate Piercer" "Plumed Cap" "Polished Bracers" "Primal Markings" "Primed Quiver" "Primordial Blade" "Primordial Wand" "Profane Cleaver" "Quickslip Shoes" "Rambler Jacket" "Ravenous Staff" "Razor Quarterstaff" "Razorglass Claw" "Reaver Glaive" "Reflecting Staff" "Ring Flail" "Ritual Dagger" "Rotwood Oar" "Royal Tower Shield" "Ruination Maul" "Runic Fork" "Sacramental Robe" "Sacred Focus" "Sacred Maul" "Sacrificial Axe" "Sacrificial Regalia" "Saintly Crown" "Sandsworn Sandals" "Seastorm Mantle" "Secured Wraps" "Sekhema Sandals" "Sekheman Crest Shield" "Serpentscale Boots" "Serrated Quiver" "Sharktooth Claw" "Shrouded Mail" "Siege Crossbow" "Signet Cuffs" "Sirenscale Gloves" "Skycrown Tiara" "Slipstrike Vest" "Soaring Mask" "Soaring Targe" "Soldier Cuirass" "Sorcerous Tiara" "Spectral Kris" "Spiked Bracers" "Spiked Spear" "Stalking Bracers" "Stalking Spear" "Steelmail Gauntlets" "Storm Dagger" "Strife Pick" "Striking Quarterstaff" "Swiftstalker Coat" "Talon Claw" "Tasalian Focus" "Tasalian Greaves" "Tawhoan Greatclub" "Tawhoan Tower Shield" "Tearing Flail" "Temple Spear" "Temporal Blade" "Tenebrous Crown" "Tethering Bands" "Thane Mail" "Torture Wand" "Totemic Greaves" "Tournament Mail" "Toxic Quiver" "Trapper Hood" "Treerunner Shoes" "Twisted Wand" "Two-Point Quiver" "Tyrant Blade" "Umbral Garb" "Utility Wraps" "Utzaal Cuirass" "Vaal Crest Shield" "Vaal Gloves" "Vaal Greaves" "Vaal Mitts" "Vaal Tower Shield" "Vaal Wraps" "Vampiric Sword" "Veteran Sabatons" "Vile Greataxe" "Vile Robe" "Visceral Quiver" "Volant Quiver" "Wanderer Shoes" "War Wraps" "Warded Helm" "Warlock Leggings" "Warlord Cuirass" "Warmonger Bow" "Warmonger Greathelm" "Woven Cap" "Wrath Sceptre" "Wyrmscale Coat" "Zenith Vestments"
+	SetFontSize 35
+	SetTextColor 245 245 255 255
+	SetBorderColor 120 210 255
+	SetBackgroundColor 10 20 35 255
+	MinimapIcon 2 Blue Triangle
+
+# Magic / Normal Top Accessories (Rings / Amulets / Belts)
+Show
+	Rarity Normal Magic
+	BaseType == "Amethyst Ring" "Biostatic Ring" "Bloodstone Amulet" "Breach Ring" "Crimson Amulet" "Double Belt" "Dusk Amulet" "Emerald Ring" "Fine Belt" "Gloam Amulet" "Gold Amulet" "Golden Hoop" "Heavy Belt" "Kinetic Ring" "Loaded Belt" "Lunar Amulet" "Mail Belt" "Oneiric Ring" "Pearl Ring" "Pearlescent Amulet" "Prismatic Ring" "Refined Breach Ring" "Solar Amulet" "Stalking Belt" "Stellar Amulet" "Two-Stone Ring" "Unset Ring" "Utility Belt" "Veridical Chain" "Vitalic Ring"
+	SetFontSize 32
+	SetTextColor 200 225 255 255
+	SetBorderColor 100 165 230
+	SetBackgroundColor 8 15 28 255
+
+
+# -----------------------------------------------------------------------------------------------------
+# [09] FALLBACKS - NEVER HIDE, ONLY DE-EMPHASIZE LOW BASES
+# -----------------------------------------------------------------------------------------------------
+Show
+	Rarity Rare
+	SetFontSize 33
+	SetTextColor 230 205 110 235
+	SetBorderColor 140 120 60
+	SetBackgroundColor 10 10 10 220
+
+Show
+	Rarity Magic
+	SetFontSize 26
+	SetTextColor 130 155 215 190
+	SetBorderColor 65 80 120 170
+	SetBackgroundColor 0 0 10 160
+
+Show
+	Rarity Normal
+	SetFontSize 24
+	SetTextColor 165 165 165 170
+	SetBorderColor 70 70 70 140
+	SetBackgroundColor 0 0 0 140
