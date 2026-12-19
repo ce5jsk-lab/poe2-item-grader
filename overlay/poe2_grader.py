@@ -1894,6 +1894,8 @@ KEY_OPTION_NAMES = {
     "ReducedPhysicalDamageTaken": ("물리 피해 감소", "pct"),
     "IncreasedAccuracy": ("정확도", "flat"),
     "ProjectileSpeed": ("투사체 속도%", "pct"),
+    "ItemFoundRarityIncrease": ("아이템 희귀도", "pct"),
+    "ItemFoundRarityIncreasePrefix": ("아이템 희귀도", "pct"),
 }
 
 ADDED_DAMAGE_KEY_NAMES = {
@@ -2045,6 +2047,8 @@ def key_options(contributions, limit=2, resistance_totals=None):
     - 원소 저항(화염/냉기/번개/모든 원소)이 2줄 이상이면 합산 기여로 묶어 `원소저항 +135%` 하나로 요약한다.
     - `IncreaseSocketedGemLevel`은 실질 기여(>=22점, T2 이상)가 있으면 가격 1순위라 맨 앞에 둔다.
     - 2번째는 코어이면서 기여 15점(T3) 이상일 때만 표시한다(1위가 압도적이거나 1줄이면 1개).
+    - 아이템 희귀도는 점수(ALWAYS_DEAD)는 그대로 두고, T1~T2일 때만 빈 2번째 자리에
+      표시 전용으로 얹는다(EE2에서 켤 옵션 힌트, 등급·점수에는 영향 없음).
     """
     recs = [c for c in (contributions or []) if float(c.get("credited") or 0) > 0]
     if not recs:
@@ -2092,6 +2096,16 @@ def key_options(contributions, limit=2, resistance_totals=None):
             break
         if c.get("role") == "core" and float(c.get("credited") or 0) >= KEY_OPTION_SECOND_MIN_CREDITED:
             out.append(c)
+    if out and len(out) < limit:
+        rarity_recs = [
+            c for c in (contributions or [])
+            if c.get("family") in ALWAYS_DEAD_FAMILIES and int(c.get("tier", 99)) <= 2
+        ]
+        if rarity_recs:
+            best_rarity = min(rarity_recs, key=lambda c: int(c.get("tier", 99)))
+            cand = _key_candidate(best_rarity, resistance_totals)
+            cand["display_only"] = True
+            out.append(cand)
     return out
 
 

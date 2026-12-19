@@ -2798,6 +2798,36 @@ class KeyOptionsTests(GraderTestBase):
         self.assertEqual([o["label"] for o in only], ["소환수 젬 +3"])
         self.assertEqual(G.format_key_options(only), "소환수 젬 +3")
 
+    def test_high_tier_rarity_is_display_only_second_key(self):
+        # 희귀도 T1~T2는 점수 없이 빈 2번째 자리에만 표시 전용으로 얹힌다
+        opts = G.key_options([
+            {"family": "IncreasedLife", "tier": 1, "role": "core", "credited": 30.0,
+             "lines": ["생명력 최대치 +179"]},
+            {"family": "ItemFoundRarityIncrease", "tier": 1, "role": "dead", "credited": 0.0,
+             "lines": ["발견하는 아이템 희귀도 25% 증가"]},
+        ])
+        self.assertEqual([o["label"] for o in opts], ["생명력 +179", "아이템 희귀도 +25%"])
+        self.assertTrue(opts[1].get("display_only"))
+        # 저티어 희귀도는 노이즈라 표시하지 않는다
+        low = G.key_options([
+            {"family": "IncreasedLife", "tier": 1, "role": "core", "credited": 30.0,
+             "lines": ["생명력 최대치 +179"]},
+            {"family": "ItemFoundRarityIncrease", "tier": 4, "role": "dead", "credited": 0.0,
+             "lines": ["발견하는 아이템 희귀도 8% 증가"]},
+        ])
+        self.assertEqual([o["label"] for o in low], ["생명력 +179"])
+        # 코어 2줄이 이미 차 있으면 희귀도가 밀어내지 않는다
+        full = G.key_options([
+            {"family": "IncreasedLife", "tier": 1, "role": "core", "credited": 30.0,
+             "lines": ["생명력 최대치 +179"]},
+            {"family": "FireResistance", "tier": 1, "role": "core", "credited": 22.0,
+             "lines": ["화염 저항 +45%"]},
+            {"family": "ItemFoundRarityIncrease", "tier": 1, "role": "dead", "credited": 0.0,
+             "lines": ["발견하는 아이템 희귀도 25% 증가"]},
+        ])
+        self.assertEqual(len(full), 2)
+        self.assertNotIn("ItemFoundRarityIncrease", [o["family"] for o in full])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
