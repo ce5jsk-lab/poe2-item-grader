@@ -30,6 +30,8 @@ COMMON_SUPPORT = [
     "BeltFlaskRecoveryRate", "FlaskChargeGeneration", "BeltCharmDuration",
     "IncreasedPhysicalDamageReductionRating", "ItemFoundRarityIncrease",
     "ItemFoundRarityIncreasePrefix",
+    "IncreasedPhysicalDamageReductionRatingPercent",
+    "DefencesPercentAndStunThreshold", "ReducedExtraDamageFromCrits",
 ]
 
 COMMON_DEAD = [
@@ -43,6 +45,8 @@ ATTACK_CORE = [
     "IncreasedWeaponElementalDamagePercent", "IncreasedAttackSpeed",
     "CriticalStrikeChanceIncrease", "CriticalStrikeMultiplier", "IncreaseSocketedGemLevel",
     "DamageWithWeaponTypeSkill", "AdditionalArrows", "ChanceToPierce",
+    "AdditionalAmmo", "AdditionalShadeLimit", "AftershockChance",
+    "WarcriesExertAnAdditionalAttack",
 ]
 
 ATTACK_SUPPORT = [
@@ -50,6 +54,7 @@ ATTACK_SUPPORT = [
     "LifeGainedFromEnemyDeath", "ManaGainedFromEnemyDeath", "AilmentEffect",
     "StunDamageIncrease", "ArmourBreak", "MaximumRage", "GloryGeneration",
     "PercentDamageGoesToMana", "DamageTakenGainedAsLife",
+    "AdditionalChargeChance", "GrenadeCooldownUse", "FissureChance", "MaximumDarkness",
 ]
 
 SPELL_CORE = [
@@ -57,7 +62,7 @@ SPELL_CORE = [
     "IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease",
     "CriticalStrikeMultiplier", "IncreaseSocketedGemLevel", "IncreasedChaosDamage",
     "FireDamagePercentage", "ColdDamagePercentage", "LightningDamagePercentage",
-    "SpellsFire2AdditionalProjectileChance", "IncreasedDecay",
+    "SpellsFire2AdditionalProjectileChance", "IncreasedDecay", "WitheredEffect",
 ]
 
 SPELL_SUPPORT = [
@@ -116,6 +121,21 @@ def main() -> None:
     scoring = data.setdefault("grading", {}).setdefault("scoring", {})
     scoring["enabled"] = True
     scoring["cuts"] = {"S": 70, "A": 55, "B": 30}
+    scoring["resistance_cap"] = 30
+    scoring["resistance_families"] = [
+        "FireResistance", "ColdResistance", "LightningResistance",
+        "ChaosResistance", "AllResistances",
+    ]
+    scoring["single_core_b_allowlist"] = {
+        "MovementVelocity": 2,
+        "IncreaseSocketedGemLevel": 2,
+        "LocalPhysicalDamagePercent": 2,
+        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 2,
+        "WeaponCasterDamagePrefix": 2,
+        "SpellDamage": 2,
+        "BaseSpirit": 2,
+        "LocalIncreasedSpiritPercent": 2,
+    }
     archetypes = build_archetypes()
     for cdata in data["classes"].values():
         cdata["archetypes"] = archetypes
