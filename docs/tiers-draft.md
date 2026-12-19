@@ -3,22 +3,24 @@
 - **목적**: 전 직업·전 부위 **범용 엔드게임 가치 기준**으로 매직/희귀 아이템을 S/A/B/C/+타락으로 판정하는 `poe2-item-grader`의 1단계 기준표.
 - **데이터 출처**: `poe2db.tw/kr` 1.0 각 클래스 페이지의 `ModsView` 데이터를 2026-12-19에 조회해 `raw/`에 스냅샷, `data/classes/<slug>.json`으로 추출. 영문 표기는 같은 시점 `poe2db.tw/us` 페이지.
 - **티어 규칙(poe2db와 동일)**: 같은 (접두/접미 + ModFamily) 그룹 안에서 필요 아이템 레벨(`Level`)을 내림차순 정렬해 **인덱스가 0이면 T1**. 따라서 T1 = 그 그룹의 최고 `ilvl` 요구치, `tiers[].ilvl` = 그 티어가 뜨기 시작하는 **최소 아이템 레벨**.
-- **범위**: 무기 16종(활·쇠뇌·창·육척봉·한손/양손 검·도끼·철퇴·클로·단검·도리깨·마법봉·지팡이·셉터) · 보조장비 6종(화살통·거대 방패·타지·버클러·문양 방패·집중구) · 방어구 4부위×능력치 변형 25종(장갑·장화·갑옷·투구) · 장신구 3종(목걸이·반지·허리띠).
+- **범위**: 무기 16종(활·쇠뇌·창·육척봉·한손/양손 검·도끼·철퇴·클로·단검·도리깨·마법봉·지팡이·셉터) · 1.0 신규 무기 계열 2종(덫 Traps / 부적 Talismans) · 보조장비 6종(화살통·거대 방패·타지·버클러·문양 방패·집중구) · 방어구 4부위×능력치 변형 25종(장갑·장화·갑옷·투구) · 장신구 3종(목걸이·반지·허리띠).
 - **미확인**: 이 문서의 수치·티어·ilvl은 전부 poe2db 추출값이다. 시세(1엑잘 기준)·메타 가중치·실거래가는 확인하지 않았으므로 문서에 쓰지 않았다(미확인).
 
-## 0. 공통 판정 규칙 (2026-12-19 셋톡 합의 초안)
+## 0. 공통 판정 규칙 (연속식 60% 점수제 v0.2, 2026-12-19 셋톡 합의)
 
-판정 순서: **① 타락/분열 차단 → ② ilvl·베이스 게이트 → ③ 등급 판정 → ④ 추천 행동**.
+판정 순서: **① 타락/분열 차단 → ② 점수제(코어·서포트 기여점 + 저항 상한 + 단일 코어 예외) → ③ 상한·베이스 게이트 → ④ 추천 행동**.
+
+정본은 **연속식 60% 점수제 v0.2**(`docs/scoring-exceptions-v0.2.md`): 코어/서포트 기여점 합산으로 S 70+ / A 55+ / B 30+ / 미만 C. 옛 '코어 조합 T1+T1 = S' 기준은 폐기. 저항군 합산 기여점은 30점 상한, 단일 코어 B 예외표(이동 속도·+스킬 레벨·고물리% 등 T1~T2)는 30점 미만이어도 B로 승격, 상한(필수옵 누락·iLvl 컷·불확정 티어)은 최대 B.
 
 | 등급 | 조건 | 추천 행동 |
 |---|---|---|
 | **X · 타락함/분열** | `타락함`(Corrupted) 또는 `분열`(Fractured) — 최우선 차단 | 제작 추천 끔. 판매/보관/사용 가치만 |
-| **S** | 게이트 통과 + 코어 조합 2옵션이 **T1+T1 또는 T1+T2**(T2+T2는 A) 또는 단독 S급 적중 | 시세 확인 후 판매 / 제왕(매직) 또는 엑잘(희귀) 후보 |
-| **A** | 코어 T1 1개 + 죽은 옵션 아닌 보조 1개 이상, 코어 조합 T2+T2, 매직 1줄 코어 T1 | 에센스/제왕(매직) · 엑잘/완벽한 에센스(희귀) 후보 |
-| **B** | 코어는 있으나 T3 이하 또는 조합 한쪽만 | 1엑잘 미만이면 버림/상점행 |
-| **C** | 코어 부재 · 죽은 옵션만 · ilvl 컷 미달 | 버림/상점행 |
+| **S** | 점수제 총점 **70+** + 상위 엔드게임 베이스 게이트 통과 | 시세 검색 후보 — 시세 확인 후 판매 / 엑잘 제작 판단 |
+| **A** | 점수제 총점 **55~69** | 시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인 |
+| **B** | 점수제 총점 **30~54** 또는 단일 코어 B 예외표(T1~T2) 해당 | 애매·보류 — 시세 확인 후 패스 판단 |
+| **C** | 점수제 총점 **30 미만**(예외 해당 없음) · 코어 부재 | 패스 — 버림/상점행 |
 
-**매직 1줄/2줄 분기**
+**매직 1줄/2줄 분기 (점수제 룰이 꺼진 호환 경로)**
 
 | 매직 | 판정 | 행동 |
 |---|---|---|
@@ -29,7 +31,7 @@
 | 2줄 | 코어 T1 + 살아있는 2줄 | **에센스(매직→희귀) 또는 제왕** (A) |
 | 2줄 | 코어 T1 + 죽은 옵션 | 제왕 후 재평가, 1엑잘 미만이면 버림 (B) |
 
-**단독 S급(초저확률) 예외**: 조합 2옵션이 아니어도 아래 단독 옵션 T1은 S로 띄운다 — 마법봉·지팡이 `+주문 스킬 레벨 T1`, 셉터 `+소환수 스킬 레벨 T1`, 목걸이 `+스킬 레벨 T1`·`정신력 T1`, 반지 `시전 속도 T1`(weight 1), 화살통 `추가 화살 T1`(weight 1), 허리띠 `플라스크 충전 T1`(weight 1), 방패 `모든 원소 저항 최대치 T1`, 장화 `이동 속도 35% T1` 등 각 부위 표 참조.
+**단독 S급(초저확률) 예외 (호환 경로 — 점수제 v0.2에서는 총점 70+와 단일 코어 B 예외표가 우선)**: 아래 단독 옵션 T1은 호환 경로에서 S로 띄운다 — 마법봉·지팡이 `+주문 스킬 레벨 T1`, 셉터 `+소환수 스킬 레벨 T1`, 목걸이 `+스킬 레벨 T1`·`정신력 T1`, 반지 `시전 속도 T1`(weight 1), 화살통 `추가 화살 T1`(weight 1), 허리띠 `플라스크 충전 T1`(weight 1), 방패 `모든 원소 저항 최대치 T1`, 장화 `이동 속도 35% T1` 등 각 부위 표 참조.
 
 **에센스/제왕 참고**: poe2db `/kr/Essence` 82종 기준 — 일반·상위 에센스는 매직→희귀 승급 + 확정 옵션 1개, **완벽한 에센스**는 희귀의 무작위 옵션 1개를 제거하고 확정 옵션으로 보강(예: 완벽한 마술의 에센스 → 마법봉 모든 주문 스킬 +2 / 지팡이 +3).
 
@@ -68,10 +70,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 투사체 스킬 레벨 +4` (weight 100) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 25) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (26—39)~(44—66) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (87—100)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (88—101)~(133—154) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (72—81)~(110—123) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -126,10 +128,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 투사체 스킬 레벨 +5` (weight 100) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 25) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (34—51)~(58—86) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (120—139)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (123—143)~(187—216) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (102—114)~(154—173) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -185,10 +187,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +4` (weight 50) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 25) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (26—39)~(44—66) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (87—100)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (88—101)~(133—154) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (72—81)~(110—123) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -245,10 +247,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +5` (weight 100) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 25) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (34—51)~(58—86) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (120—139)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (123—143)~(187—216) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (102—114)~(154—173) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -304,10 +306,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +4` (weight 1) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 1) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (26—39)~(44—66) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (87—100)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (88—101)~(133—154) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (72—81)~(110—123) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -367,10 +369,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +5` (weight 1) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 1) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (34—51)~(58—86) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (120—139)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (123—143)~(187—216) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (102—114)~(154—173) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -430,10 +432,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +4` (weight 1) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 1) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (26—39)~(44—66) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (87—100)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (88—101)~(133—154) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (72—81)~(110—123) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -488,10 +490,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +5` (weight 1) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 1) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (34—51)~(58—86) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (120—139)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (123—143)~(187—216) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (102—114)~(154—173) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -546,10 +548,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +4` (weight 100) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 25) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (26—39)~(44—66) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (87—100)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (88—101)~(133—154) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (72—81)~(110—123) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -607,10 +609,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +5` (weight 100) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 25) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (34—51)~(58—86) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (120—139)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (123—143)~(187—216) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (102—114)~(154—173) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -668,10 +670,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +4` (weight 1) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 1) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (26—39)~(44—66) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (87—100)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (88—101)~(133—154) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (72—81)~(110—123) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -726,10 +728,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +4` (weight 1) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 1) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (26—39)~(44—66) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (87—100)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (88—101)~(133—154) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (72—81)~(110—123) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -786,10 +788,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +4` (weight 1) · 무기 +스킬 레벨 T1(모든 투사체/근접 스킬 레벨 +4~5) — 단독 S급
 - LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 1) · 물리 피해 170~179% T1 — 단독으로도 판매 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (26—39)~(44—66) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (87—100)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (88—101)~(133—154) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (72—81)~(110—123) 추가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -843,10 +845,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 75, `모든 화염 주문 스킬 레벨 +4` (weight 1) · 주문 +스킬 레벨 T1(마법봉 원소 주문 +4@75 / 지팡이 모든 주문 +4·원소 +5@78) — 단독 S급
 - IncreaseSocketedGemLevel — T2 iLvl 60, `모든 주문 스킬 레벨 +3` (weight 1) · 모든 주문 스킬 레벨 +3 T2(마법봉 @60 / 지팡이 @55, weight 1) — 실사용 가치는 S급
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: WeaponCasterDamagePrefix T1: 주문 피해 (52—57)% 증폭 (iLvl 80) / SpellDamageAndMana T1: 주문 피해 (25—28)% 증폭 / 마나 최대치 +(42—45) (iLvl 80) / IncreasedCastSpeed T1: 시전 속도 (28—30)% 증가 (iLvl 80) / SpellCriticalStrikeChanceIncrease T1: 주문 치명타 명중 확률 (60—73)% 증가 (iLvl 76) / CriticalStrikeMultiplier T1: 주문 치명타 피해 보너스 (35—39)% 증가 (iLvl 73) / IncreaseSocketedGemLevel T1: 모든 화염 주문 스킬 레벨 +4 (iLvl 75)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -898,10 +900,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 78, `모든 주문 스킬 레벨 +4` (weight 1) · 주문 +스킬 레벨 T1(마법봉 원소 주문 +4@75 / 지팡이 모든 주문 +4·원소 +5@78) — 단독 S급
 - IncreaseSocketedGemLevel — T2 iLvl 55, `모든 주문 스킬 레벨 +3` (weight 1) · 모든 주문 스킬 레벨 +3 T2(마법봉 @60 / 지팡이 @55, weight 1) — 실사용 가치는 S급
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: WeaponCasterDamagePrefix T1: 주문 피해 (88—99)% 증폭 (iLvl 80) / SpellDamageAndMana T1: 주문 피해 (35—40)% 증폭 / 마나 최대치 +(83—90) (iLvl 79) / IncreasedCastSpeed T1: 시전 속도 (43—48)% 증가 (iLvl 80) / SpellCriticalStrikeChanceIncrease T1: 주문 치명타 명중 확률 (90—109)% 증가 (iLvl 76) / CriticalStrikeMultiplier T1: 주문 치명타 피해 보너스 (53—59)% 증가 (iLvl 73) / IncreaseSocketedGemLevel T1: 모든 주문 스킬 레벨 +4 (iLvl 78)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -952,10 +954,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 78, `모든 소환수 스킬 레벨 +4` (weight 1) · 모든 소환수 스킬 레벨 +4 (T1, ilvl78) — 단독 S급
 - LocalIncreasedSpiritPercent — T1 iLvl 82, `정신력 (61—65)% 증가` (weight 50) · 정신력 61~65% 증가 T1 — 단독으로도 최상급
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: LocalIncreasedSpiritPercent T1: 정신력 (61—65)% 증가 (iLvl 82) / AllDamage T1: 접근해 있는 동료가 주는 피해 (105—119)% 증가 (iLvl 82) / MinionLife T1: 소환수 최대 생명력 (46—50)% 증가 (iLvl 80) / IncreaseSocketedGemLevel T1: 모든 소환수 스킬 레벨 +4 (iLvl 78) / IncreasedCastSpeed T1: 접근해 있는 동료들의 시전 속도 (17—20)% 증가 (iLvl 56) / IncreasedAttackSpeed T1: 접근해 있는 동료들의 공격 속도 (14—16)% 증가 (iLvl 55)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -983,9 +985,135 @@
 
 ---
 
+# 1.0 신규 무기 계열 (덫·부적)
+
+## 17. 덫 (Traps)
+
+- **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 75+** (핵심 패밀리 기준 최대 요구치).
+
+**최상위 엔드게임 베이스** (요구 레벨 상위, 룬벼림·룬숙련 제외)
+
+| 한글명 | English | 요구 레벨 | 기본 성능 / 고정 옵션 |
+|---|---|---|---|
+| 기계식 덫 | Mechanised Trap | 79 | 물리 피해: 41-75; 치명타 명중 확률: 10%; 초당 공격 횟수: 1.75 / 스킬 부여: 파편 덫 |
+| 걸작 덫 | Masterwork Trap | 78 | 물리 피해: 43-71; 치명타 명중 확률: 10%; 초당 공격 횟수: 1.7 / 스킬 부여: 파편 덫 |
+| 전도성 덫 | Voltaic Trap | 78 | 물리 피해: 25.5-76.5; 번개 피해: 8.5-25.5; 치명타 명중 확률: 10%; 초당 공격 횟수: 1.75 / 스킬 부여: 파편 덫 |
+| 묵직한 덫 | Heavy Trap | 77 | 물리 피해: 59-88; 치명타 명중 확률: 10%; 초당 공격 횟수: 1.5 / 스킬 부여: 파편 덫 |
+| 갈고리 덫 | Hook Trap | 76 | 물리 피해: 40-67; 치명타 명중 확률: 10%; 초당 공격 횟수: 1.7 / 스킬 부여: 파편 덫 |
+| 방화범의 덫 | Arsonists Trap | 75 | 물리 피해: 38.35-63.7; 화염 피해: 20.65-34.3; 치명타 명중 확률: 10%; 초당 공격 횟수: 1.65 / 스킬 부여: 파편 덫 |
+
+**코어 유효 옵션 조합**
+
+- 덫 스킬 레벨 + 덫 쿨타임 회복: `IncreaseSocketedGemLevel + TrapCooldownRecoveryWeapon`
+- 덫 스킬 레벨 + 덫 제한: `IncreaseSocketedGemLevel + TrapGlobalLimit`
+- 덫 쿨타임 회복 + 덫 제한: `TrapCooldownRecoveryWeapon + TrapGlobalLimit`
+- 물리 핵심 2종(물리% + 플랫 물리): `LocalPhysicalDamagePercent + PhysicalDamage`
+- 물리% + 공격 속도: `LocalPhysicalDamagePercent + IncreasedAttackSpeed`
+- 원소 공격(원소 피해% + 원소 플랫): `IncreasedWeaponElementalDamagePercent + FireDamage or ColdDamage or LightningDamage`
+
+**단독 S급 후보 (T1 기준)**
+
+- IncreaseSocketedGemLevel — T1 iLvl 81, `모든 덫 스킬 레벨 +5` (weight 1) · 모든 덫 스킬 레벨 +5 (T1, ilvl81, weight 1) — 단독 S급
+- TrapGlobalLimit — T1 iLvl 70, `덫 제한 +2` (weight 1) · 덫 제한 +2 (T1, ilvl70, weight 1) — 단독 S급
+- TrapCooldownRecoveryWeapon — T1 iLvl 80, `덫 투척에 대한 재사용 대기시간 회복 속도 (32—38)% 증가` (weight 1) · 덫 투척 재사용 대기시간 회복 속도 32~38% (T1, ilvl80, weight 1) — 단독 S급
+
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
+
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
+- 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (34—51)~(58—86) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (120—139)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (123—143)~(187—216) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (102—114)~(154—173) 추가 (iLvl 81)
+
+**핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
+
+- **LocalPhysicalDamagePercent** (접두) — T1: iLvl 82 · 물리 피해 (170—179)% 증가 · T2: iLvl 75 · 물리 피해 (155—169)% 증가
+- **LocalIncreasedPhysicalDamagePercentAndAccuracyRating** (접두) — T1: iLvl 81 · 물리 피해 (75—79)% 증가 / 정확도 +(175—200) · T2: iLvl 70 · 물리 피해 (65—74)% 증가 / 정확도 +(150—174)
+- **PhysicalDamage** (접두) — T1: iLvl 75 · 물리 피해 (34—51)~(58—86) 추가 · T2: iLvl 65 · 물리 피해 (27—41)~(46—69) 추가
+- **IncreasedWeaponElementalDamagePercent** (접두) — T1: iLvl 81 · 공격 스킬의 원소 피해 (120—139)% 증가 · T2: iLvl 60 · 공격 스킬의 원소 피해 (100—119)% 증가
+- **FireDamage** (접두) — T1: iLvl 81 · 화염 피해 (123—143)~(187—216) 추가 · T2: iLvl 75 · 화염 피해 (93—119)~(142—182) 추가
+- **ColdDamage** (접두) — T1: iLvl 81 · 냉기 피해 (102—114)~(154—173) 추가 · T2: iLvl 75 · 냉기 피해 (77—98)~(115—148) 추가
+- **LightningDamage** (접두) — T1: iLvl 81 · 번개 피해 (1—18)~(283—328) 추가 · T2: iLvl 75 · 번개 피해 (1—15)~(219—275) 추가
+- **IncreasedAttackSpeed** (접미) — T1: iLvl 37 · 공격 속도 (17—19)% 증가 · T2: iLvl 30 · 공격 속도 (14—16)% 증가
+- **CriticalStrikeChanceIncrease** (접미) — T1: iLvl 73 · 치명타 확률 (57—66)% 증가 · T2: iLvl 59 · 치명타 확률 (47—56)% 증가
+- **CriticalStrikeMultiplier** (접미) — T1: iLvl 73 · 치명타 피해 보너스 +(23—25)% · T2: iLvl 59 · 치명타 피해 보너스 +(20—22)%
+- **IncreaseSocketedGemLevel** (접미) — T1: iLvl 81 · 모든 덫 스킬 레벨 +5 · T2: iLvl 55 · 모든 덫 스킬 레벨 +4
+- **TrapCooldownRecoveryWeapon** (접미) — T1: iLvl 80 · 덫 투척에 대한 재사용 대기시간 회복 속도 (32—38)% 증가 · T2: iLvl 66 · 덫 투척에 대한 재사용 대기시간 회복 속도 (24—31)% 증가
+- **TrapGlobalLimit** (접미) — T1: iLvl 70 · 덫 제한 +2 · T2: iLvl 50 · 덫 제한 +1
+- **IncreasedAccuracy** (접두) — T1: iLvl 82 · 정확도 +(551—650) · T2: iLvl 76 · 정확도 +(451—550)
+- **Dexterity** (접미) — T1: iLvl 74 · 민첩 +(31—33) · T2: iLvl 66 · 민첩 +(28—30)
+- **Intelligence** (접미) — T1: iLvl 74 · 지능 +(31—33) · T2: iLvl 66 · 지능 +(28—30)
+- **LifeLeech** (접미) — T1: iLvl 65 · 물리 공격 피해의 (9—9.9)%를 생명력으로 흡수 · T2: iLvl 54 · 물리 공격 피해의 (8—8.9)%를 생명력으로 흡수
+- **ManaLeech** (접미) — T1: iLvl 65 · 물리 공격 피해의 (8—8.9)%를 마나로 흡수 · T2: iLvl 54 · 물리 공격 피해의 (7—7.9)%를 마나로 흡수
+- **LifeGainedFromEnemyDeath** (접미) — T1: iLvl 77 · 처치한 적 하나당 생명력 (69—84) 획득 · T2: iLvl 66 · 처치한 적 하나당 생명력 (54—68) 획득
+- **ManaGainedFromEnemyDeath** (접미) — T1: iLvl 78 · 처치한 적 하나당 마나 (36—45) 획득 · T2: iLvl 67 · 처치한 적 하나당 마나 (28—35) 획득
+
+## 18. 부적 (Talismans)
+
+- **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 75+** (핵심 패밀리 기준 최대 요구치).
+
+**최상위 엔드게임 베이스** (요구 레벨 상위, 룬벼림·룬숙련 제외)
+
+| 한글명 | English | 요구 레벨 | 기본 성능 / 고정 옵션 |
+|---|---|---|---|
+| 마지 부적 | Maji Talisman | 79 | 물리 피해: 62-115; 치명타 명중 확률: 8%; 초당 공격 횟수: 1.2; 무기 범위: 1.2 / 격노 최대치 +(7—10) |
+| 버섯 부적 | Fungal Talisman | 78 | 물리 피해: 70-117; 치명타 명중 확률: 8%; 초당 공격 횟수: 1.3; 무기 범위: 1.2 |
+| 비취 부적 | Jade Talisman | 78 | 물리 피해: 92-138; 치명타 명중 확률: 5%; 초당 공격 횟수: 1.1; 무기 범위: 1.2 |
+| 송곳니 부적 | Fang Talisman | 77 | 물리 피해: 74-124; 치명타 명중 확률: 8%; 초당 공격 횟수: 1.2; 무기 범위: 1.2 / 소환수가 주는 피해 (30—50)% 증가 |
+| 천둥 부적 | Thunder Talisman | 77 | 물리 피해: 27.3-155.4; 번개 피해: 11.7-66.6; 치명타 명중 확률: 8%; 초당 공격 횟수: 1.2; 무기 범위: 1.2 |
+| 우두머리 부적 | Alpha Talisman | 75 | 물리 피해: 71-107; 치명타 명중 확률: 9%; 초당 공격 횟수: 1.25; 무기 범위: 1.2 / 막기 확률 +(14—18)% |
+
+**코어 유효 옵션 조합**
+
+- 물리 핵심 2종(물리% + 플랫 물리): `LocalPhysicalDamagePercent + PhysicalDamage`
+- 물리 하이브리드(물리%+정확도 + 플랫 물리): `LocalIncreasedPhysicalDamagePercentAndAccuracyRating + PhysicalDamage`
+- 원소 공격(원소 피해% + 원소 플랫): `IncreasedWeaponElementalDamagePercent + FireDamage or ColdDamage or LightningDamage`
+- 물리% + 공격 속도: `LocalPhysicalDamagePercent + IncreasedAttackSpeed`
+- 물리% + 치명타 확률: `LocalPhysicalDamagePercent + CriticalStrikeChanceIncrease`
+- 근접 스킬 레벨 + 공격 속도: `IncreaseSocketedGemLevel + IncreasedAttackSpeed`
+- 형태 변환 보너스% + 공격 속도: `DruidShapeshiftEffect + IncreasedAttackSpeed`
+
+**단독 S급 후보 (T1 기준)**
+
+- IncreaseSocketedGemLevel — T1 iLvl 81, `모든 근접 스킬 레벨 +5` (weight 100) · 모든 근접 스킬 레벨 +5 (T1, ilvl81, weight 100) — 단독 S급
+- LocalPhysicalDamagePercent — T1 iLvl 82, `물리 피해 (170—179)% 증가` (weight 25) · 물리 피해 170~179% T1 (weight 25) — 단독으로도 판매 가치
+
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
+
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
+- 이 부위 코어 T1 예: LocalPhysicalDamagePercent T1: 물리 피해 (170—179)% 증가 (iLvl 82) / LocalIncreasedPhysicalDamagePercentAndAccuracyRating T1: 물리 피해 (75—79)% 증가 / 정확도 +(175—200) (iLvl 81) / PhysicalDamage T1: 물리 피해 (34—51)~(58—86) 추가 (iLvl 75) / IncreasedWeaponElementalDamagePercent T1: 공격 스킬의 원소 피해 (120—139)% 증가 (iLvl 81) / FireDamage T1: 화염 피해 (123—143)~(187—216) 추가 (iLvl 81) / ColdDamage T1: 냉기 피해 (102—114)~(154—173) 추가 (iLvl 81)
+
+**핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
+
+- **LocalPhysicalDamagePercent** (접두) — T1: iLvl 82 · 물리 피해 (170—179)% 증가 · T2: iLvl 75 · 물리 피해 (155—169)% 증가
+- **LocalIncreasedPhysicalDamagePercentAndAccuracyRating** (접두) — T1: iLvl 81 · 물리 피해 (75—79)% 증가 / 정확도 +(175—200) · T2: iLvl 70 · 물리 피해 (65—74)% 증가 / 정확도 +(150—174)
+- **PhysicalDamage** (접두) — T1: iLvl 75 · 물리 피해 (34—51)~(58—86) 추가 · T2: iLvl 65 · 물리 피해 (27—41)~(46—69) 추가
+- **IncreasedWeaponElementalDamagePercent** (접두) — T1: iLvl 81 · 공격 스킬의 원소 피해 (120—139)% 증가 · T2: iLvl 60 · 공격 스킬의 원소 피해 (100—119)% 증가
+- **FireDamage** (접두) — T1: iLvl 81 · 화염 피해 (123—143)~(187—216) 추가 · T2: iLvl 75 · 화염 피해 (93—119)~(142—182) 추가
+- **ColdDamage** (접두) — T1: iLvl 81 · 냉기 피해 (102—114)~(154—173) 추가 · T2: iLvl 75 · 냉기 피해 (77—98)~(115—148) 추가
+- **LightningDamage** (접두) — T1: iLvl 81 · 번개 피해 (1—18)~(283—328) 추가 · T2: iLvl 75 · 번개 피해 (1—15)~(219—275) 추가
+- **IncreasedAttackSpeed** (접미) — T1: iLvl 77 · 공격 속도 (26—28)% 증가 · T2: iLvl 60 · 공격 속도 (23—25)% 증가
+- **CriticalStrikeChanceIncrease** (접미) — T1: iLvl 73 · 치명타 확률 (57—66)% 증가 · T2: iLvl 59 · 치명타 확률 (47—56)% 증가
+- **CriticalStrikeMultiplier** (접미) — T1: iLvl 73 · 치명타 피해 보너스 +(23—25)% · T2: iLvl 59 · 치명타 피해 보너스 +(20—22)%
+- **IncreaseSocketedGemLevel** (접미) — T1: iLvl 81 · 모든 근접 스킬 레벨 +5 · T2: iLvl 55 · 모든 근접 스킬 레벨 +4
+- **WarcriesExertAnAdditionalAttack** (접미) — T1: iLvl 45 · 함성이 공격 1회 추가로 강화 · T2: -
+- **DruidShapeshiftEffect** (접미) — T1: iLvl 75 · 형태 변환 형상으로 받는 보너스 (20—30)% 증가 · T2: iLvl 55 · 형태 변환 형상으로 받는 보너스 (10—19)% 증가
+- **IncreasedAccuracy** (접두) — T1: iLvl 76 · 정확도 +(451—550) · T2: iLvl 67 · 정확도 +(347—450)
+- **Strength** (접미) — T1: iLvl 74 · 힘 +(31—33) · T2: iLvl 66 · 힘 +(28—30)
+- **Intelligence** (접미) — T1: iLvl 74 · 지능 +(31—33) · T2: iLvl 66 · 지능 +(28—30)
+- **LifeLeech** (접미) — T1: iLvl 65 · 물리 공격 피해의 (9—9.9)%를 생명력으로 흡수 · T2: iLvl 54 · 물리 공격 피해의 (8—8.9)%를 생명력으로 흡수
+- **ManaLeech** (접미) — T1: iLvl 65 · 물리 공격 피해의 (8—8.9)%를 마나로 흡수 · T2: iLvl 54 · 물리 공격 피해의 (7—7.9)%를 마나로 흡수
+- **LifeGainedFromEnemyDeath** (접미) — T1: iLvl 77 · 처치한 적 하나당 생명력 (69—84) 획득 · T2: iLvl 66 · 처치한 적 하나당 생명력 (54—68) 획득
+- **ManaGainedFromEnemyDeath** (접미) — T1: iLvl 78 · 처치한 적 하나당 마나 (36—45) 획득 · T2: iLvl 67 · 처치한 적 하나당 마나 (28—35) 획득
+- **StunDamageIncrease** (접미) — T1: iLvl 74 · 유발하는 기절 축적 (71—80)% 증가 · T2: iLvl 58 · 유발하는 기절 축적 (61—70)% 증가
+- **MaximumRage** (접미) — T1: iLvl 75 · 격노 최대치 +(13—18) · T2: iLvl 55 · 격노 최대치 +(8—12)
+- **GloryGeneration** (접미) — T1: iLvl 75 · 적 처치 시 영광 2 생성 · T2: iLvl 45 · 적 처치 시 영광 1 생성
+- **AdditionalChargeChance** (접미) — T1: iLvl 50 · 인내 충전 획득 시 (30—50)% 확률로 인내 충전 1개 추가 획득 / 권능 충전 획득 시 (30—50)% 확률로 권능 충전 1개 추가 획득 · T2: -
+
+---
+
 # 보조 장비
 
-## 17. 화살통 (Quivers)
+## 19. 화살통 (Quivers)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 65+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1016,10 +1144,10 @@
 - AdditionalArrows — T1 iLvl 80, `활 공격 시 추가 투사체를 발사할 초과 확률 +(41—60)%` (weight 1) · 추가 투사체 확률 +41~60% (T1, ilvl80, weight 1) — 초저확률 단독 S급
 - DamageWithWeaponTypeSkill — T1 iLvl 81, `활 스킬로 주는 피해 (41—45)% 증가` (weight 500) · 활 스킬로 주는 피해 41~45% 증가 T1(ilvl81) — 단독으로도 S
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: DamageWithWeaponTypeSkill T1: 활 스킬로 주는 피해 (41—45)% 증가 (iLvl 81) / AdditionalArrows T1: 활 공격 시 추가 투사체를 발사할 초과 확률 +(41—60)% (iLvl 80) / IncreasedAttackSpeed T1: 공격 속도 (14—16)% 증가 (iLvl 60) / CriticalStrikeChanceIncrease T1: 공격 치명타 명중 확률 (35—38)% 증가 (iLvl 72) / CriticalStrikeMultiplier T1: 공격 피해의 치명타 피해 보너스 (35—39)% 증가 (iLvl 74) / PhysicalDamage T1: 공격 시 물리 피해 (12—19)~(22—32) 추가 (iLvl 75)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1040,7 +1168,7 @@
 - **LifeGainedFromEnemyDeath** (접미) — T1: iLvl 55 · 처치한 적 하나당 생명력 (41—53) 획득 · T2: iLvl 44 · 처치한 적 하나당 생명력 (29—40) 획득
 - **ManaGainedFromEnemyDeath** (접미) — T1: iLvl 56 · 처치한 적 하나당 마나 (21—27) 획득 · T2: iLvl 45 · 처치한 적 하나당 마나 (15—20) 획득
 
-## 18. 거대 방패 (Tower Shields)
+## 20. 거대 방패 (Tower Shields)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 75+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1068,10 +1196,10 @@
 
 - MaximumResistances — T1 iLvl 81, `모든 원소 저항 최대치 +2%` (weight 1) · 모든 원소 저항 최대치 +2% (T1, ilvl81) — 단독 S급
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreasedLife T1: 생명력 최대치 +(180—199) (iLvl 70) / DefencesPercent T1: 방어도 (101—110)% 증가 (iLvl 75) / BaseLocalDefences T1: 방어도 +(249—277) (iLvl 75) / IncreasedShieldBlockPercentage T1: 막기 확률 (25—30)% 증가 (iLvl 65) / MaximumResistances T1: 모든 원소 저항 최대치 +2% (iLvl 81) / MaximumChaosResistance T1: 카오스 저항 최대치 +3% (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1094,7 +1222,7 @@
 - **Strength** (접미) — T1: iLvl 74 · 힘 +(31—33) · T2: iLvl 66 · 힘 +(28—30)
 - **StunThreshold** (접미) — T1: iLvl 72 · 기절 한계치 +(254—304) · T2: iLvl 63 · 기절 한계치 +(207—253)
 
-## 19. 타지 (Targes)
+## 21. 타지 (Targes)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 75+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1121,10 +1249,10 @@
 
 - MaximumResistances — T1 iLvl 81, `모든 원소 저항 최대치 +2%` (weight 1) · 모든 원소 저항 최대치 +2% (T1, ilvl81) — 단독 S급
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreasedLife T1: 생명력 최대치 +(180—199) (iLvl 70) / DefencesPercent T1: 방어도 및 회피 (101—110)% 증가 (iLvl 75) / BaseLocalDefences T1: 방어도 +(128—149) / 회피 +(120—141) (iLvl 65) / IncreasedShieldBlockPercentage T1: 막기 확률 (25—30)% 증가 (iLvl 65) / MaximumResistances T1: 모든 원소 저항 최대치 +2% (iLvl 81) / MaximumChaosResistance T1: 카오스 저항 최대치 +3% (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1149,7 +1277,7 @@
 - **Dexterity** (접미) — T1: iLvl 74 · 민첩 +(31—33) · T2: iLvl 66 · 민첩 +(28—30)
 - **StunThreshold** (접미) — T1: iLvl 72 · 기절 한계치 +(254—304) · T2: iLvl 63 · 기절 한계치 +(207—253)
 
-## 20. 버클러 (Bucklers)
+## 22. 버클러 (Bucklers)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 75+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1176,10 +1304,10 @@
 
 - MaximumResistances — T1 iLvl 81, `모든 원소 저항 최대치 +2%` (weight 125) · 모든 원소 저항 최대치 +2% (T1, ilvl81) — 단독 S급
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreasedLife T1: 생명력 최대치 +(180—199) (iLvl 70) / DefencesPercent T1: 회피 (101—110)% 증가 (iLvl 75) / BaseLocalDefences T1: 회피 +(235—261) (iLvl 75) / IncreasedShieldBlockPercentage T1: 막기 확률 (25—30)% 증가 (iLvl 65) / MaximumResistances T1: 모든 원소 저항 최대치 +2% (iLvl 81) / MaximumChaosResistance T1: 카오스 저항 최대치 +3% (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1201,7 +1329,7 @@
 - **Dexterity** (접미) — T1: iLvl 74 · 민첩 +(31—33) · T2: iLvl 66 · 민첩 +(28—30)
 - **StunThreshold** (접미) — T1: iLvl 72 · 기절 한계치 +(254—304) · T2: iLvl 63 · 기절 한계치 +(207—253)
 
-## 21. 문양 방패 (Crest Shields)
+## 23. 문양 방패 (Crest Shields)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 75+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1228,10 +1356,10 @@
 
 - MaximumResistances — T1 iLvl 81, `모든 원소 저항 최대치 +2%` (weight 1) · 모든 원소 저항 최대치 +2% (T1, ilvl81) — 단독 S급
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreasedLife T1: 생명력 최대치 +(180—199) (iLvl 70) / DefencesPercent T1: 방어도 및 에너지 보호막 (101—110)% 증가 (iLvl 75) / BaseLocalDefences T1: 방어도 +(128—149) / 에너지 보호막 최대치 +(37—42) (iLvl 65) / IncreasedShieldBlockPercentage T1: 막기 확률 (25—30)% 증가 (iLvl 65) / MaximumResistances T1: 모든 원소 저항 최대치 +2% (iLvl 81) / MaximumChaosResistance T1: 카오스 저항 최대치 +3% (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1256,7 +1384,7 @@
 - **Intelligence** (접미) — T1: iLvl 74 · 지능 +(31—33) · T2: iLvl 66 · 지능 +(28—30)
 - **StunThreshold** (접미) — T1: iLvl 72 · 기절 한계치 +(254—304) · T2: iLvl 63 · 기절 한계치 +(207—253)
 
-## 22. 집중구 (Foci)
+## 24. 집중구 (Foci)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 78+**, 핵심 T2 **iLvl 65+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1279,10 +1407,10 @@
 - 주문 치명타 확률 + 치명타 피해: `SpellCriticalStrikeChanceIncrease + CriticalStrikeMultiplier`
 - ES% + 주문 피해 증폭: `DefencesPercent + WeaponCasterDamagePrefix`
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: DefencesPercent T1: 에너지 보호막 (92—100)% 증가 (iLvl 65) / BaseLocalDefences T1: 에너지 보호막 최대치 +(81—90) (iLvl 70) / BaseLocalDefencesAndMana T1: 에너지 보호막 (39—42)% 증가 / 마나 최대치 +(33—39) (iLvl 78) / IncreasedCastSpeed T1: 시전 속도 (25—27)% 증가 (iLvl 70) / SpellCriticalStrikeChanceIncrease T1: 주문 치명타 명중 확률 (54—59)% 증가 (iLvl 59) / CriticalStrikeMultiplier T1: 주문 치명타 피해 보너스 (30—34)% 증가 (iLvl 59)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1308,7 +1436,7 @@
 
 # 방어구
 
-## 23. 투구 (Helmets)
+## 25. 투구 (Helmets)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 71+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1348,10 +1476,10 @@
 
 - IncreaseSocketedGemLevel — T1 iLvl 41, `모든 소환수 스킬 레벨 +2` (weight 250) · 모든 소환수 스킬 레벨 +2 (T1, ilvl41) — 단독으로는 낮은 확률의 부가 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreasedLife T1: 생명력 최대치 +(160—179) (iLvl 65) / DefencesPercent T1: 방어도 (92—100)% 증가 (iLvl 65) / BaseLocalDefences T1: 방어도 +(191—221) (iLvl 60) / BaseLocalDefencesAndLife T1: 방어도 (39—42)% 증가 / 생명력 최대치 +(42—49) (iLvl 78) / BaseLocalDefencesAndMana T1: 방어도 (39—42)% 증가 / 마나 최대치 +(33—39) (iLvl 78) / FireResistance T1: 화염 저항 +(41—45)% (iLvl 82)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1377,7 +1505,7 @@
 - **LifeRegeneration** (공통) — T1: iLvl 58 · 1초마다 생명력 (18.1—23) 재생 · T2: iLvl 47 · 1초마다 생명력 (13.1—18) 재생
 - **IncreasedMana** (공통) — T1: iLvl 65 · 마나 최대치 +(125—149) · T2: iLvl 60 · 마나 최대치 +(105—124)
 
-## 24. 갑옷 (Body Armours)
+## 26. 갑옷 (Body Armours)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 75+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1421,10 +1549,10 @@
 
 - BaseSpirit — T1 iLvl 78, `정신력 +(57—61)` (weight 100) · 정신력 +57~61 (T1, ilvl78) — 갑옷 정신력은 1.0에서 고가
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreasedLife T1: 생명력 최대치 +(225—250) (iLvl 80) / DefencesPercent T1: 방어도 (101—110)% 증가 (iLvl 75) / BaseLocalDefences T1: 방어도 +(278—310) (iLvl 79) / BaseLocalDefencesAndDefencePercent T1: 방어도 +(76—95) / 방어도 (39—42)% 증가 (iLvl 78) / BaseLocalDefencesAndLife T1: 방어도 (39—42)% 증가 / 생명력 최대치 +(42—49) (iLvl 78) / BaseSpirit T1: 정신력 +(57—61) (iLvl 78)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1450,7 +1578,7 @@
 - **ReducedAilmentDuration** (공통) — T1: iLvl 76 · 플레이어에게 적용되는 출혈 지속시간 (60—56)% 감소 / 플레이어에게 적용되는 중독 지속시간 (60—56)% 감소 / 플레이어에게 적용되는 점화 지속시간 (56—60)% 감소 · T2: iLvl 64 · 플레이어에게 적용되는 출혈 지속시간 (55—51)% 감소 / 플레이어에게 적용되는 중독 지속시간 (55—51)% 감소 / 플레이어에게 적용되는 점화 지속시간 (51—55)% 감소
 - **Thorns** (공통) — T1: iLvl 74 · (101—151)~(152—220) 물리 가시 피해 · T2: iLvl 63 · (64—97)~(98—145) 물리 가시 피해
 
-## 25. 장갑 (Gloves)
+## 27. 장갑 (Gloves)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 71+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1490,10 +1618,10 @@
 
 - IncreaseSocketedGemLevel — T1 iLvl 41, `모든 근접 스킬 레벨 +2` (weight 250) · 모든 근접 스킬 레벨 +2 (T1, ilvl41) — 부가 가치
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreasedLife T1: 생명력 최대치 +(140—159) (iLvl 60) / DefencesPercent T1: 방어도 (92—100)% 증가 (iLvl 65) / BaseLocalDefences T1: 방어도 +(160—190) (iLvl 54) / BaseLocalDefencesAndLife T1: 방어도 (39—42)% 증가 / 생명력 최대치 +(42—49) (iLvl 78) / FireResistance T1: 화염 저항 +(41—45)% (iLvl 82) / ColdResistance T1: 냉기 저항 +(41—45)% (iLvl 82)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1523,7 +1651,7 @@
 - **ColdDamage** (공통) — T1: iLvl 75 · 공격 시 냉기 피해 (21—24)~(32—37) 추가 · T2: iLvl 65 · 공격 시 냉기 피해 (16—20)~(25—31) 추가
 - **LightningDamage** (공통) — T1: iLvl 75 · 공격 시 번개 피해 (1—4)~(60—71) 추가 · T2: iLvl 65 · 공격 시 번개 피해 (1—3)~(48—59) 추가
 
-## 26. 장화 (Boots)
+## 28. 장화 (Boots)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 72+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1562,10 +1690,10 @@
 
 - MovementVelocity — T1 iLvl 82, `이동 속도 35% 증가` (weight 1000) · 이동 속도 35% 증가 (T1, ilvl82) — 단독 S급
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: MovementVelocity T1: 이동 속도 35% 증가 (iLvl 82) / IncreasedLife T1: 생명력 최대치 +(140—159) (iLvl 60) / DefencesPercent T1: 방어도 (92—100)% 증가 (iLvl 65) / BaseLocalDefences T1: 방어도 +(160—190) (iLvl 54) / DefencesPercentAndStunThreshold T1: 방어도 (39—42)% 증가 / 기절 한계치 +(95—136) (iLvl 74) / FireResistance T1: 화염 저항 +(41—45)% (iLvl 82)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1594,7 +1722,7 @@
 
 # 장신구
 
-## 27. 목걸이 (Amulets)
+## 29. 목걸이 (Amulets)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 75+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1631,10 +1759,10 @@
 - IncreaseSocketedGemLevel — T1 iLvl 75, `모든 주문 스킬 레벨 +3` (weight 100) · 모든 주문/소환수/근접/투사체 스킬 레벨 +3 (T1, ilvl75) — 단독 S급
 - BaseSpirit — T1 iLvl 54, `정신력 +(47—50)` (weight 400) · 정신력 +47~50 (T1, ilvl54) — 단독 S급(고수치 정신력)
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreaseSocketedGemLevel T1: 모든 주문 스킬 레벨 +3 (iLvl 75) / BaseSpirit T1: 정신력 +(47—50) (iLvl 54) / IncreasedLife T1: 생명력 최대치 +(140—159) (iLvl 60) / AllResistances T1: 모든 원소 저항 +(17—18)% (iLvl 80) / FireResistance T1: 화염 저항 +(41—45)% (iLvl 82) / ColdResistance T1: 냉기 저항 +(41—45)% (iLvl 82)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1670,7 +1798,7 @@
 - **ItemFoundRarityIncreasePrefix** (접두) — T1: iLvl 47 · 발견하는 아이템 희귀도 (16—19)% 증가 · T2: iLvl 29 · 발견하는 아이템 희귀도 (12—15)% 증가
 - **ItemFoundRarityIncrease** (접미) — T1: iLvl 40 · 발견하는 아이템 희귀도 (15—18)% 증가 · T2: iLvl 24 · 발견하는 아이템 희귀도 (11—14)% 증가
 
-## 28. 반지 (Rings)
+## 30. 반지 (Rings)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 71+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1710,10 +1838,10 @@
 - IncreasedCastSpeed — T1 iLvl 60, `시전 속도 (19—20)% 증가` (weight 1) · 시전 속도 19~20% (T1, ilvl60, weight 1) — 초저확률 단독 S급
 - ChaosResistance — T1 iLvl 81, `카오스 저항 +(24—27)%` (weight 250) · 카오스 저항 +24~27% (T1, ilvl81) — 단독으로도 고가
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreasedLife T1: 생명력 최대치 +(120—139) (iLvl 54) / FireResistance T1: 화염 저항 +(41—45)% (iLvl 82) / ColdResistance T1: 냉기 저항 +(41—45)% (iLvl 82) / LightningResistance T1: 번개 저항 +(41—45)% (iLvl 82) / ChaosResistance T1: 카오스 저항 +(24—27)% (iLvl 81) / AllResistances T1: 모든 원소 저항 +(15—16)% (iLvl 68)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**
@@ -1747,7 +1875,7 @@
 - **LifeLeech** (접미) — T1: iLvl 38 · 물리 공격 피해의 (7—7.9)%를 생명력으로 흡수 · T2: iLvl 21 · 물리 공격 피해의 (6—6.9)%를 생명력으로 흡수
 - **ManaLeech** (접미) — T1: iLvl 38 · 물리 공격 피해의 (6—6.9)%를 마나로 흡수 · T2: iLvl 21 · 물리 공격 피해의 (5—5.9)%를 마나로 흡수
 
-## 29. 허리띠 (Belts)
+## 31. 허리띠 (Belts)
 
 - **ilvl 컷**: 핵심 T1 **iLvl 82+**, 핵심 T2 **iLvl 74+** (핵심 패밀리 기준 최대 요구치).
 
@@ -1777,10 +1905,10 @@
 
 - FlaskChargeGeneration — T1 iLvl 75, `플라스크가 1초마다 충전 (0.57—0.62) 획득` (weight 1) · 플라스크가 1초마다 충전 (0.57~0.62) (T1, ilvl75, weight 1) — 초저확률 단독 S급
 
-**매직 1줄/2줄 분기 기준**
+**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**
 
-- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
-- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).
+- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).
+- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.
 - 이 부위 코어 T1 예: IncreasedLife T1: 생명력 최대치 +(160—179) (iLvl 65) / FireResistance T1: 화염 저항 +(41—45)% (iLvl 82) / ColdResistance T1: 냉기 저항 +(41—45)% (iLvl 82) / LightningResistance T1: 번개 저항 +(41—45)% (iLvl 82) / ChaosResistance T1: 카오스 저항 +(24—27)% (iLvl 81) / BeltFlaskChargesGained T1: 플라스크 충전량 (35—40)% 증가 (iLvl 81)
 
 **핵심·보조 패밀리 T1~T2 (poe2db 1.0 실측)**

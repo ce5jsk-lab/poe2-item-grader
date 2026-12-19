@@ -47,6 +47,8 @@ ATTACK_CORE = [
     "DamageWithWeaponTypeSkill", "AdditionalArrows", "ChanceToPierce",
     "AdditionalAmmo", "AdditionalShadeLimit", "AftershockChance",
     "WarcriesExertAnAdditionalAttack",
+    # 1.0 신규 무기 계열: 덫(Traps)·부적(Talismans)
+    "TrapCooldownRecoveryWeapon", "TrapGlobalLimit", "DruidShapeshiftEffect",
 ]
 
 ATTACK_SUPPORT = [

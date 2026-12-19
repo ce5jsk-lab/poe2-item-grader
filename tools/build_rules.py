@@ -11,7 +11,7 @@ from collections import OrderedDict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data", "classes")
-OUT_RULES = os.path.join(ROOT, "rules-draft.json")
+OUT_RULES = os.path.join(ROOT, "rules", "rules-draft.json")
 OUT_DOC = os.path.join(ROOT, "docs", "tiers-draft.md")
 FETCHED = "2026-12-19 (poe2db.tw/kr 1.0 / 일부 us 페이지)"
 
@@ -38,6 +38,9 @@ CLASS_DEFS = OrderedDict(
         ("Wands", ("마법봉", "caster", ["Wands"], ["Wand", "마법봉"])),
         ("Staves", ("지팡이", "caster", ["Staves"], ["Staff", "지팡이"])),
         ("Sceptres", ("셉터", "sceptre", ["Sceptres"], ["Sceptre", "셉터"])),
+        # 1.0 신규 무기 계열(2026-12-19 poe2db 재확인): 덫(ItemClassesCode TrapTool)·부적(ItemClassesCode Talisman)
+        ("Traps", ("덫", "trap", ["Traps"], ["Trap", "TrapTool", "Trap Tool", "함정"])),
+        ("Talismans", ("부적", "talisman", ["Talismans"], ["Talisman", "부적"])),
         ("Quivers", ("화살통", "quiver", ["Quivers"], ["Quiver", "화살통"])),
         ("Tower Shields", ("거대 방패", "shield", ["Tower_Shields"], ["Tower Shield", "거대 방패"])),
         ("Targes", ("타지", "shield", ["Targes"], ["Targe", "타지"])),
@@ -211,6 +214,101 @@ SCORING = {
             "AdditionalChargeChance",
             "LocalAttributeRequirements",
         ],
+    },
+    # 덫(ItemClassesCode TrapTool) — 파편 덫 스킬을 부여하는 덫 투척용 무기 계열. 덫 쿨타임 회복·덫 제한이 빌드 메커니즘.
+    "trap": {
+        "core_families": [
+            "LocalPhysicalDamagePercent",
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+            "PhysicalDamage",
+            "IncreasedWeaponElementalDamagePercent",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "IncreasedAttackSpeed",
+            "CriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier",
+            "IncreaseSocketedGemLevel",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+        ],
+        "support_families": [
+            "IncreasedAccuracy",
+            "Dexterity",
+            "Intelligence",
+            "LifeLeech",
+            "ManaLeech",
+            "LifeGainedFromEnemyDeath",
+            "ManaGainedFromEnemyDeath",
+        ],
+        "combos": [
+            {"name": "덫 스킬 레벨 + 덫 쿨타임 회복", "families": ["IncreaseSocketedGemLevel", "TrapCooldownRecoveryWeapon"]},
+            {"name": "덫 스킬 레벨 + 덫 제한", "families": ["IncreaseSocketedGemLevel", "TrapGlobalLimit"]},
+            {"name": "덫 쿨타임 회복 + 덫 제한", "families": ["TrapCooldownRecoveryWeapon", "TrapGlobalLimit"]},
+            {"name": "물리 핵심 2종(물리% + 플랫 물리)", "families": ["LocalPhysicalDamagePercent", "PhysicalDamage"]},
+            {"name": "물리% + 공격 속도", "families": ["LocalPhysicalDamagePercent", "IncreasedAttackSpeed"]},
+            {
+                "name": "원소 공격(원소 피해% + 원소 플랫)",
+                "families": ["IncreasedWeaponElementalDamagePercent", ["FireDamage", "ColdDamage", "LightningDamage"]],
+            },
+        ],
+        "standalone_s": [
+            {"family": "IncreaseSocketedGemLevel", "tier": 1, "note": "모든 덫 스킬 레벨 +5 (T1, ilvl81, weight 1) — 단독 S급"},
+            {"family": "TrapGlobalLimit", "tier": 1, "note": "덫 제한 +2 (T1, ilvl70, weight 1) — 단독 S급"},
+            {"family": "TrapCooldownRecoveryWeapon", "tier": 1, "note": "덫 투척 재사용 대기시간 회복 속도 32~38% (T1, ilvl80, weight 1) — 단독 S급"},
+        ],
+        "dead_families": ["LightRadiusAndAccuracy", "LifeGainPerTarget", "LocalAttributeRequirements"],
+    },
+    # 부적(ItemClassesCode Talisman) — 근접 무기형 부적. 타격 계열 옵션 + 함성/형태 변환 옵션.
+    "talisman": {
+        "core_families": [
+            "LocalPhysicalDamagePercent",
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+            "PhysicalDamage",
+            "IncreasedWeaponElementalDamagePercent",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "IncreasedAttackSpeed",
+            "CriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier",
+            "IncreaseSocketedGemLevel",
+            "WarcriesExertAnAdditionalAttack",
+            "DruidShapeshiftEffect",
+        ],
+        "support_families": [
+            "IncreasedAccuracy",
+            "Strength",
+            "Intelligence",
+            "LifeLeech",
+            "ManaLeech",
+            "LifeGainedFromEnemyDeath",
+            "ManaGainedFromEnemyDeath",
+            "StunDamageIncrease",
+            "MaximumRage",
+            "GloryGeneration",
+            "AdditionalChargeChance",
+        ],
+        "combos": [
+            {"name": "물리 핵심 2종(물리% + 플랫 물리)", "families": ["LocalPhysicalDamagePercent", "PhysicalDamage"]},
+            {
+                "name": "물리 하이브리드(물리%+정확도 + 플랫 물리)",
+                "families": ["LocalIncreasedPhysicalDamagePercentAndAccuracyRating", "PhysicalDamage"],
+            },
+            {
+                "name": "원소 공격(원소 피해% + 원소 플랫)",
+                "families": ["IncreasedWeaponElementalDamagePercent", ["FireDamage", "ColdDamage", "LightningDamage"]],
+            },
+            {"name": "물리% + 공격 속도", "families": ["LocalPhysicalDamagePercent", "IncreasedAttackSpeed"]},
+            {"name": "물리% + 치명타 확률", "families": ["LocalPhysicalDamagePercent", "CriticalStrikeChanceIncrease"]},
+            {"name": "근접 스킬 레벨 + 공격 속도", "families": ["IncreaseSocketedGemLevel", "IncreasedAttackSpeed"]},
+            {"name": "형태 변환 보너스% + 공격 속도", "families": ["DruidShapeshiftEffect", "IncreasedAttackSpeed"]},
+        ],
+        "standalone_s": [
+            {"family": "IncreaseSocketedGemLevel", "tier": 1, "note": "모든 근접 스킬 레벨 +5 (T1, ilvl81, weight 100) — 단독 S급"},
+            {"family": "LocalPhysicalDamagePercent", "tier": 1, "note": "물리 피해 170~179% T1 (weight 25) — 단독으로도 판매 가치"},
+        ],
+        "dead_families": ["LightRadiusAndAccuracy", "LifeGainPerTarget", "LocalAttributeRequirements"],
     },
     "caster": {
         "core_families": [
@@ -726,6 +824,12 @@ ESSENCE_BY_CATEGORY = {
         ("Greater_Essence_of_Electricity", "LightningDamage", "번개 플랫 추가"),
         ("Greater_Essence_of_Haste", "IncreasedAttackSpeed", "공격 속도 증가"),
     ],
+    "trap": [
+        ("Greater_Essence_of_Abrasion", "PhysicalDamage", "물리 플랫 추가"),
+        ("Greater_Essence_of_Flames", "FireDamage", "화염 플랫 추가"),
+        ("Greater_Essence_of_Ice", "ColdDamage", "냉기 플랫 추가"),
+        ("Greater_Essence_of_Electricity", "LightningDamage", "번개 플랫 추가"),
+    ],
     "caster": [
         ("Greater_Essence_of_Sorcery", "WeaponCasterDamagePrefix", "주문 피해 증폭"),
         ("Greater_Essence_of_Alacrity", "IncreasedCastSpeed", "시전 속도 증가"),
@@ -920,7 +1024,8 @@ def main():
         "generated": "2026-12-19",
         "source": "poe2db.tw/kr 1.0 클래스 페이지(raw/ 스냅샷, " + FETCHED + ")",
         "scope": "전 직업·전 부위 범용 엔드게임 기준 (특정 빌드 편향 배제)",
-        "status": "1단계 초안 — 수치·ilvl·티어는 poe2db 실제 데이터, 등급 컷/조합 규칙은 2026-12-19 셋톡 합의 초안",
+        "status": "v0.2 — 수치·ilvl·티어는 poe2db 실제 데이터, 등급은 연속식 60% 점수제(저항군 상한 30·단일 코어 B 예외표), 덫·부적 포함",
+        "scoring_doc": "docs/scoring-exceptions-v0.2.md",
         "data_files": {
             "classes": "data/classes/<slug>.json (원본 추출물)",
             "essences": "data/essences.json",
@@ -929,26 +1034,28 @@ def main():
     }
 
     rules["grading"] = {
+        # 정본: 연속식 60% 점수제(2026-12-19 셋톡 합의, docs/scoring-exceptions-v0.2.md)
+        # S 70+ / A 55+ / B 30+ / 미만 C. 옛 '코어 조합 T1+T1 = S' 기준은 폐기.
         "grades": {
             "S": {
-                "label": "S급 — 제작/판매 후보",
-                "criteria": "베이스·ilvl 게이트 통과 + 코어 조합 2옵션이 T1+T1 또는 T1+T2 (T2+T2는 A), 또는 단독 S급 옵션 적중",
-                "action": "시세 확인 후 판매 / 제왕(매직) 또는 엑잘(희귀) 투자 후보",
+                "label": "시세 검색 후보 (S)",
+                "criteria": "연속식 점수제 총점 70점 이상 + 상위 엔드게임 베이스 게이트 통과 (옛 코어 조합 T1+T1 기준 폐기)",
+                "action": "시세 검색 후보 — 시세 확인 후 판매 / 엑잘(빈 접두·접미) 제작 판단",
             },
             "A": {
-                "label": "A급 — 투자 각",
-                "criteria": "코어 T1 1개 + 죽은 옵션 아닌 보조 1개 이상, 또는 코어 조합 T2+T2, 또는 매직 1줄에 코어 T1",
-                "action": "에센스/제왕 후보 (매직) · 엑잘/완벽한 에센스 후보 (희귀) · 판매 시세 확인",
+                "label": "시세 검색 후보 (A)",
+                "criteria": "연속식 점수제 총점 55~69점 (코어·서포트 인정점 합산, 저항군 상한 30 적용 후)",
+                "action": "시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인",
             },
             "B": {
-                "label": "B급 — 보류",
-                "criteria": "코어가 있으나 티어 T3 이하이거나 조합이 한쪽으로 안 모인 경우",
-                "action": "1엑잘 미만이면 버림/상점행",
+                "label": "애매·보류 (B)",
+                "criteria": "연속식 점수제 총점 30~54점, 또는 단일 코어 B 예외표(해당 패밀리 T1~T2) 해당. 필수옵 누락·iLvl 컷·불확정 티어 상한은 최대 B",
+                "action": "애매·보류 — 시세 확인 후 패스(버림/상점행) 판단",
             },
             "C": {
-                "label": "C급 — 버림",
-                "criteria": "코어 부재, 죽은 옵션만 있는 경우, ilvl 컷 미달",
-                "action": "버림/상점행",
+                "label": "패스 (C)",
+                "criteria": "연속식 점수제 총점 30점 미만 (단일 코어 B 예외표 해당 없음) · 코어 부재",
+                "action": "패스 — 버림/상점행",
             },
             "X": {
                 "label": "제작 불가(타락/분열)",
@@ -969,7 +1076,31 @@ def main():
                 "effect": "제작 추천 전면 차단(block_crafting=true). 판매/사용 가치만 표시.",
                 "reason": "2026-12-19 셋톡 합의: 타락·분열은 제작 추천 자체를 끄고 판매/사용 가치만 보기",
             },
+            "score_engine_v0_2": {
+                "doc": "docs/scoring-exceptions-v0.2.md",
+                "cuts": {"S": 70, "A": 55, "B": 30},
+                "resistance_cap": 30,
+                "resistance_families": [
+                    "FireResistance",
+                    "ColdResistance",
+                    "LightningResistance",
+                    "ChaosResistance",
+                    "AllResistances",
+                ],
+                "single_core_b_allowlist": {
+                    "MovementVelocity": 2,
+                    "IncreaseSocketedGemLevel": 2,
+                    "LocalPhysicalDamagePercent": 2,
+                    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 2,
+                    "WeaponCasterDamagePrefix": 2,
+                    "SpellDamage": 2,
+                    "BaseSpirit": 2,
+                    "LocalIncreasedSpiritPercent": 2,
+                },
+                "explanation": "저항군 합산 기여점은 30점 상한. 단일 코어 B 예외표는 해당 패밀리 T1~T2 1줄만으로도 B(시세 검색 후보)로 승격(상한은 최대 B 유지).",
+            },
             "magic_branch": {
+                "note": "점수제 엔진(v0.2) 적용 시 매직도 동일 점수제로 판정한다. 아래 분기는 점수제 룰이 꺼진 호환 경로용.",
                 "one_line": {
                     "core_t1": {"grade": "A", "action": "확장(Augment) → 결과 보고 제왕/에센스"},
                     "core_t2": {"grade": "B", "action": "확장(Augment) 후 재평가"},
@@ -982,18 +1113,18 @@ def main():
                     "other": {"grade": "C", "action": "버림/상점행"},
                 },
                 "standalone_s": {"grade": "S", "action": "판매/제왕 후보"},
-                "note": "매직 1줄에 핵심 T1이 떴으면 확장(Augment)으로 2줄을 만들어 재평가, 2줄이면 바로 에센스(매직→희귀) 또는 제왕 분기",
             },
             "rare": {
-                "s": "게이트 통과 + 코어 조합 T1+T1 또는 T1+T2 (T2+T2는 A)",
-                "a": "코어 T1 1개 + 비-죽은 옵션, 또는 코어 조합 T2+T2",
-                "b": "코어 존재하나 T3 이하 또는 조합 미완",
-                "c": "코어 부재 / 죽은 옵션만 / ilvl 컷 미달",
+                "s": "점수제 총점 70+ (상위 엔드게임 베이스 게이트 통과)",
+                "a": "점수제 총점 55~69",
+                "b": "점수제 총점 30~54 또는 단일 코어 B 예외표(T1~T2) 해당",
+                "c": "점수제 총점 30 미만 (예외 해당 없음) / 코어 부재",
                 "dead_option": "코어·보조 패밀리 어디에도 속하지 않는 옵션(예: 시야 반경, 허약한 부가 옵션)",
+                "legacy_note": "옛 코어 조합 T1+T1 = S 기준은 2026-12-19 v0.2에서 폐기 — 점수제 룰이 꺼진 호환 경로에서만 기존 등급 규칙을 참고한다.",
             },
             "ilvl_gate": {
                 "note": "ilvl 게이트는 핵심 패밀리 T1/T2가 열리는 최소 아이템 레벨(core_t1/core_t2). 개별 패밀리 최소 ilvl은 families.tiers[].ilvl 에 그대로 들어 있음.",
-                "below_cut": "core_t2 미만이면 상위 티어 조합 불가 → C(버림) 또는 B(보류)",
+                "below_cut": "core_t2 미만이면 상위 티어 조합 불가 → 상한 B (점수제 등급 기준, 내리기만 함)",
             },
             "normal_rarity": {
                 "top_base": {"grade": "B", "action": "상위 베이스 보관(에센스/매직 제작용)"},
@@ -1075,13 +1206,19 @@ def main():
         for eslug, family, note in ESSENCE_BY_CATEGORY.get(category, []):
             e = ess_by_slug.get(eslug)
             if e and family in union:
+                mods = e["mods"][1:2]
+                if category == "trap":
+                    # 덫은 에센스 문구의 두 번째 대상 줄('양손 근접 무기, 덫 또는 석궁')을 쓴다.
+                    trap_lines = [m for m in e["mods"][1:] if "덫" in m]
+                    if trap_lines:
+                        mods = trap_lines[:1]
                 offers.append(
                     {
                         "slug": eslug,
                         "name_kr": e["name_kr"],
                         "family": family,
                         "note": note,
-                        "mods": e["mods"][1:2],
+                        "mods": mods,
                     }
                 )
         cls["essence_offers"] = offers
@@ -1093,6 +1230,7 @@ def main():
     )
     rules["essences"] = essences
 
+    os.makedirs(os.path.dirname(OUT_RULES), exist_ok=True)
     with open(OUT_RULES, "w", encoding="utf-8") as f:
         json.dump(rules, f, ensure_ascii=False, indent=1)
     print("rules written:", OUT_RULES, os.path.getsize(OUT_RULES), "bytes")
@@ -1121,22 +1259,24 @@ def build_doc(rules, classes):
     L.append("- **목적**: 전 직업·전 부위 **범용 엔드게임 가치 기준**으로 매직/희귀 아이템을 S/A/B/C/+타락으로 판정하는 `poe2-item-grader`의 1단계 기준표.")
     L.append("- **데이터 출처**: `poe2db.tw/kr` 1.0 각 클래스 페이지의 `ModsView` 데이터를 2026-12-19에 조회해 `raw/`에 스냅샷, `data/classes/<slug>.json`으로 추출. 영문 표기는 같은 시점 `poe2db.tw/us` 페이지.")
     L.append("- **티어 규칙(poe2db와 동일)**: 같은 (접두/접미 + ModFamily) 그룹 안에서 필요 아이템 레벨(`Level`)을 내림차순 정렬해 **인덱스가 0이면 T1**. 따라서 T1 = 그 그룹의 최고 `ilvl` 요구치, `tiers[].ilvl` = 그 티어가 뜨기 시작하는 **최소 아이템 레벨**.")
-    L.append("- **범위**: 무기 16종(활·쇠뇌·창·육척봉·한손/양손 검·도끼·철퇴·클로·단검·도리깨·마법봉·지팡이·셉터) · 보조장비 6종(화살통·거대 방패·타지·버클러·문양 방패·집중구) · 방어구 4부위×능력치 변형 25종(장갑·장화·갑옷·투구) · 장신구 3종(목걸이·반지·허리띠).")
+    L.append("- **범위**: 무기 16종(활·쇠뇌·창·육척봉·한손/양손 검·도끼·철퇴·클로·단검·도리깨·마법봉·지팡이·셉터) · 1.0 신규 무기 계열 2종(덫 Traps / 부적 Talismans) · 보조장비 6종(화살통·거대 방패·타지·버클러·문양 방패·집중구) · 방어구 4부위×능력치 변형 25종(장갑·장화·갑옷·투구) · 장신구 3종(목걸이·반지·허리띠).")
     L.append("- **미확인**: 이 문서의 수치·티어·ilvl은 전부 poe2db 추출값이다. 시세(1엑잘 기준)·메타 가중치·실거래가는 확인하지 않았으므로 문서에 쓰지 않았다(미확인).")
     L.append("")
-    L.append("## 0. 공통 판정 규칙 (2026-12-19 셋톡 합의 초안)")
+    L.append("## 0. 공통 판정 규칙 (연속식 60% 점수제 v0.2, 2026-12-19 셋톡 합의)")
     L.append("")
-    L.append("판정 순서: **① 타락/분열 차단 → ② ilvl·베이스 게이트 → ③ 등급 판정 → ④ 추천 행동**.")
+    L.append("판정 순서: **① 타락/분열 차단 → ② 점수제(코어·서포트 기여점 + 저항 상한 + 단일 코어 예외) → ③ 상한·베이스 게이트 → ④ 추천 행동**.")
+    L.append("")
+    L.append("정본은 **연속식 60% 점수제 v0.2**(`docs/scoring-exceptions-v0.2.md`): 코어/서포트 기여점 합산으로 S 70+ / A 55+ / B 30+ / 미만 C. 옛 '코어 조합 T1+T1 = S' 기준은 폐기. 저항군 합산 기여점은 30점 상한, 단일 코어 B 예외표(이동 속도·+스킬 레벨·고물리% 등 T1~T2)는 30점 미만이어도 B로 승격, 상한(필수옵 누락·iLvl 컷·불확정 티어)은 최대 B.")
     L.append("")
     L.append("| 등급 | 조건 | 추천 행동 |")
     L.append("|---|---|---|")
     L.append("| **X · 타락함/분열** | `타락함`(Corrupted) 또는 `분열`(Fractured) — 최우선 차단 | 제작 추천 끔. 판매/보관/사용 가치만 |")
-    L.append("| **S** | 게이트 통과 + 코어 조합 2옵션이 **T1+T1 또는 T1+T2**(T2+T2는 A) 또는 단독 S급 적중 | 시세 확인 후 판매 / 제왕(매직) 또는 엑잘(희귀) 후보 |")
-    L.append("| **A** | 코어 T1 1개 + 죽은 옵션 아닌 보조 1개 이상, 코어 조합 T2+T2, 매직 1줄 코어 T1 | 에센스/제왕(매직) · 엑잘/완벽한 에센스(희귀) 후보 |")
-    L.append("| **B** | 코어는 있으나 T3 이하 또는 조합 한쪽만 | 1엑잘 미만이면 버림/상점행 |")
-    L.append("| **C** | 코어 부재 · 죽은 옵션만 · ilvl 컷 미달 | 버림/상점행 |")
+    L.append("| **S** | 점수제 총점 **70+** + 상위 엔드게임 베이스 게이트 통과 | 시세 검색 후보 — 시세 확인 후 판매 / 엑잘 제작 판단 |")
+    L.append("| **A** | 점수제 총점 **55~69** | 시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인 |")
+    L.append("| **B** | 점수제 총점 **30~54** 또는 단일 코어 B 예외표(T1~T2) 해당 | 애매·보류 — 시세 확인 후 패스 판단 |")
+    L.append("| **C** | 점수제 총점 **30 미만**(예외 해당 없음) · 코어 부재 | 패스 — 버림/상점행 |")
     L.append("")
-    L.append("**매직 1줄/2줄 분기**")
+    L.append("**매직 1줄/2줄 분기 (점수제 룰이 꺼진 호환 경로)**")
     L.append("")
     L.append("| 매직 | 판정 | 행동 |")
     L.append("|---|---|---|")
@@ -1147,13 +1287,14 @@ def build_doc(rules, classes):
     L.append("| 2줄 | 코어 T1 + 살아있는 2줄 | **에센스(매직→희귀) 또는 제왕** (A) |")
     L.append("| 2줄 | 코어 T1 + 죽은 옵션 | 제왕 후 재평가, 1엑잘 미만이면 버림 (B) |")
     L.append("")
-    L.append("**단독 S급(초저확률) 예외**: 조합 2옵션이 아니어도 아래 단독 옵션 T1은 S로 띄운다 — 마법봉·지팡이 `+주문 스킬 레벨 T1`, 셉터 `+소환수 스킬 레벨 T1`, 목걸이 `+스킬 레벨 T1`·`정신력 T1`, 반지 `시전 속도 T1`(weight 1), 화살통 `추가 화살 T1`(weight 1), 허리띠 `플라스크 충전 T1`(weight 1), 방패 `모든 원소 저항 최대치 T1`, 장화 `이동 속도 35% T1` 등 각 부위 표 참조.")
+    L.append("**단독 S급(초저확률) 예외 (호환 경로 — 점수제 v0.2에서는 총점 70+와 단일 코어 B 예외표가 우선)**: 아래 단독 옵션 T1은 호환 경로에서 S로 띄운다 — 마법봉·지팡이 `+주문 스킬 레벨 T1`, 셉터 `+소환수 스킬 레벨 T1`, 목걸이 `+스킬 레벨 T1`·`정신력 T1`, 반지 `시전 속도 T1`(weight 1), 화살통 `추가 화살 T1`(weight 1), 허리띠 `플라스크 충전 T1`(weight 1), 방패 `모든 원소 저항 최대치 T1`, 장화 `이동 속도 35% T1` 등 각 부위 표 참조.")
     L.append("")
     L.append("**에센스/제왕 참고**: poe2db `/kr/Essence` 82종 기준 — 일반·상위 에센스는 매직→희귀 승급 + 확정 옵션 1개, **완벽한 에센스**는 희귀의 무작위 옵션 1개를 제거하고 확정 옵션으로 보강(예: 완벽한 마술의 에센스 → 마법봉 모든 주문 스킬 +2 / 지팡이 +3).")
     L.append("")
 
     order_groups = [
         ("무기", ["Bows", "Crossbows", "Spears", "Quarterstaves", "One Hand Swords", "Two Hand Swords", "One Hand Axes", "Two Hand Axes", "One Hand Maces", "Two Hand Maces", "Claws", "Daggers", "Flails", "Wands", "Staves", "Sceptres"]),
+        ("1.0 신규 무기 계열 (덫·부적)", ["Traps", "Talismans"]),
         ("보조 장비", ["Quivers", "Tower Shields", "Targes", "Bucklers", "Crest Shields", "Foci"]),
         ("방어구", ["Helmets", "Body Armours", "Gloves", "Boots"]),
         ("장신구", ["Amulets", "Rings", "Belts"]),
@@ -1237,7 +1378,7 @@ def build_doc(rules, classes):
                         L.append("- %s — %s" % (fam, s["note"]))
                 L.append("")
             # 매직 분기(부위별 핵심 T1 예시)
-            L.append("**매직 1줄/2줄 분기 기준**")
+            L.append("**매직 1줄/2줄 분기 기준 (점수제 룰이 꺼진 호환 경로 — 기본 룰셋은 점수제 v0.2가 우선)**")
             L.append("")
             ex_t1 = []
             for fam in cls["core_families"]:
@@ -1248,8 +1389,8 @@ def build_doc(rules, classes):
                         break
                 if len(ex_t1) >= 6:
                     break
-            L.append("- 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).")
-            L.append("- 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B).")
+            L.append("- [호환 경로] 1줄: 위 코어 T1 중 하나면 **확장(Augment) → 재평가(A)**, T2면 확장 후 보류(B), 그 외 버림(C).")
+            L.append("- [호환 경로] 2줄: 코어 조합 2옵션이 T1+T1/T1+T2면 **제왕/에센스(S)**, 코어 T1 + 살아있는 옵션이면 **에센스 또는 제왕(A)**, 코어 T1 + 죽은 옵션이면 제왕 후 재평가(B). 점수제 v0.2 적용 시에는 코어·서포트 기여점 합산으로 판정한다.")
             L.append("- 이 부위 코어 T1 예: " + " / ".join(ex_t1))
             L.append("")
             # 패밀리 표(전체 주요 패밀리: core+support, 상위 티어)

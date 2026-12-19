@@ -787,6 +787,26 @@ DEFAULT_SCORING = {
     "support_low_default": 2,
     "support_core_ratio": 0.6,
     "cuts": {"S": 70, "A": 55, "B": 30},
+    # 저항군(resistance_families) 합산 기여점 상한 — 저항 3줄만으로 A가 되지 않게 B(30점)에 머문다.
+    "resistance_cap": 30,
+    "resistance_families": [
+        "FireResistance",
+        "ColdResistance",
+        "LightningResistance",
+        "ChaosResistance",
+        "AllResistances",
+    ],
+    # 단일 코어 B 예외표: family → 허용 최대 티어 번호(T2=2면 T1~T2). 그 옵션 1줄만으로 시세 가치가 있는 것만.
+    "single_core_b_allowlist": {
+        "MovementVelocity": 2,
+        "IncreaseSocketedGemLevel": 2,
+        "LocalPhysicalDamagePercent": 2,
+        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 2,
+        "WeaponCasterDamagePrefix": 2,
+        "SpellDamage": 2,
+        "BaseSpirit": 2,
+        "LocalIncreasedSpiritPercent": 2,
+    },
     # 점수제 등급을 실제 최종 등급으로 쓸지 여부. rules 에 `grading.scoring.enabled` 또는
     # 클래스/변형 `archetypes` 가 정의되면 켜진다. 꺼져 있으면 기존 등급 규칙을 유지하고
     # 점수는 참고용으로만 계산·표시한다(기존 회귀 테스트 보호).
@@ -800,7 +820,9 @@ GRADE_RANK = {"S": 3, "A": 2, "B": 1, "C": 0}
 ROLE_KO = {"core": "코어", "support": "서포트", "dead": "무효", "other": "기타"}
 
 # 미지원 신규 클래스(기준표 미비) → C 로 뭉개지 말고 별도 '판정 보류' 상태로 표시한다(셰리·투들스 합의).
-HOLD_CLASS_ALIASES = {"덫", "함정", "trap", "traps", "부적", "talisman", "talismans"}
+# 2026-12-19 poe2db 1.0 재확인으로 덫(Traps, ItemClassesCode TrapTool)·부적(Talismans, ItemClassesCode Talisman)이
+# 실제 아이템 클래스로 존재함이 확인되어 기준표(rules-draft/rules-scoring)에 반영하고 보류를 해제했다.
+HOLD_CLASS_ALIASES = set()
 HOLD_GRADE = "보류"
 HOLD_LABEL = "판정 보류 (미지원 신규 클래스 — 추후 기준표 추가 예정)"
 
@@ -822,7 +844,10 @@ def merge_scoring_config(rules=None):
         raw = grading.get("scoring") or rules.data.get("scoring")
     if isinstance(raw, dict):
         for k, v in raw.items():
-            if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+            if k == "single_core_b_allowlist" and isinstance(v, dict):
+                # 예외표는 통째로 덮어쓴다(중간에 빈 표로 끌 수도 있게).
+                cfg[k] = dict(v)
+            elif isinstance(v, dict) and isinstance(cfg.get(k), dict):
                 merged = dict(cfg[k])
                 merged.update(v)
                 cfg[k] = merged
@@ -866,17 +891,35 @@ def grade_from_total(total, cuts=None):
     return "C"
 
 
+def grade_with_allowlist(total, allowlist_elig, cuts=None):
+    """점수 → 등급. 총점이 B컷 미만(C)이어도 단일 코어 B 예외표에 해당하면 B로 승격한다.
+
+    반환: (grade, promoted). 예외는 '끌어올리기'만 하며, 이 뒤에 씌우는 상한(필수옵·iLvl·불확정)은
+    여전히 최대 B로 내리기만 한다.
+    """
+    g = grade_from_total(total, cuts)
+    if g == "C" and allowlist_elig:
+        return "B", True
+    return g, False
+
+
 def compute_score(matches, core_families, support_families, dead_families=None, cfg=None):
     """매칭된 모드들 → 코어/서포트 인정점/총점/옵션별 기여점수.
 
     - 패밀리 단위로 1회만 계산한다(하이브리드 2줄은 매칭 레코드 1개 = 1개 모드, 이중 계산 없음).
+    - 저항군(resistance_families)의 코어/서포트 합산 기여점은 resistance_cap(기본 30)이 상한이다.
+      초과하면 저항 레코드들의 점수를 비례 축소하고 각 레코드에 uncapped_points / capped_by 를 남긴다.
     - T5 이하 코어는 줄마다 감쇠(100%→50%→25%…) + 합산 상한(기본 8점).
     - 서포트 인정점은 min(서포트 합, 코어 × 0.6) 비례 배분.
+    - 단일 코어 B 예외표: 코어 기여 레코드가 정확히 1개이고 그 패밀리가
+      single_core_b_allowlist 에 있으며 티어가 허용 최대 티어(예: 2 = T1~T2) 이하면
+      single_core_allowlist 후보로 남긴다(등급 승격은 grade_with_allowlist).
     """
     cfg = cfg or merge_scoring_config(None)
     core_set = set(core_families or [])
     sup_set = set(support_families or [])
     dead_set = set(dead_families or [])
+    res_set = set(cfg.get("resistance_families") or [])
 
     by_family = {}
     for m in matches or []:
@@ -903,7 +946,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         )
 
     low_from = int(cfg.get("core_low_from_tier", 5))
-    core_high = 0.0
+    core_high_recs = []
     core_low = []
     sup_recs = []
     for rec in records:
@@ -915,7 +958,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
             if pts is not None and tier < low_from:
                 rec["points"] = pts
                 rec["credited"] = pts
-                core_high += pts
+                core_high_recs.append(rec)
             else:
                 core_low.append(rec)
         elif fam in sup_set:
@@ -940,11 +983,50 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         weighted.append(float(base) * w)
     raw_low = sum(weighted)
     cap_low = float(cfg.get("core_low_cap", 8.0))
-    scale = (cap_low / raw_low) if (raw_low > cap_low and raw_low > 0) else 1.0
+    scale_low = (cap_low / raw_low) if (raw_low > cap_low and raw_low > 0) else 1.0
     for rec, wv in zip(core_low, weighted):
         rec["points"] = wv
-        rec["credited"] = wv * scale
-    core_score = core_high + sum(r["credited"] for r in core_low)
+        rec["credited"] = wv * scale_low
+
+    # ②-b 저항군 합산 상한: 코어/서포트를 불문하고 저항 패밀리 기여점 합을 cap 이하로 비례 축소
+    res_cap = cfg.get("resistance_cap")
+    res_recs = [
+        r
+        for r in records
+        if r["role"] in ("core", "support") and r["family"] in res_set and r["points"] > 0
+    ]
+    raw_res = sum(r["points"] for r in res_recs)
+    resistance_cap = {
+        "cap": res_cap,
+        "raw": round(raw_res, 4),
+        "total": round(raw_res, 4),
+        "applied": False,
+        "capped": [],
+    }
+    if res_cap is not None and raw_res > 0 and float(res_cap) < raw_res:
+        sc = float(res_cap) / raw_res
+        capped_rows = []
+        for r in res_recs:
+            before = r["points"]
+            before_credited = r["credited"]
+            r["uncapped_points"] = round(before, 4)
+            r["points"] = before * sc
+            r["credited"] = before_credited * sc
+            r["capped_by"] = "resistance_cap"
+            capped_rows.append(
+                {
+                    "family": r["family"],
+                    "tier": r["tier"],
+                    "role": r["role"],
+                    "raw": round(before, 4),
+                    "points_after": round(r["points"], 4),
+                }
+            )
+        resistance_cap["applied"] = True
+        resistance_cap["total"] = round(sum(r["points"] for r in res_recs), 4)
+        resistance_cap["capped"] = capped_rows
+
+    core_score = sum(r["credited"] for r in records if r["role"] == "core")
 
     # ③ 서포트 인정점 = min(서포트 합, 코어 × 0.6)
     sup_sum = sum(r["points"] for r in sup_recs)
@@ -956,6 +1038,16 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         for rec in sup_recs:
             rec["credited"] = 0.0
 
+    # ②-c 단일 코어 B 예외 후보(승격은 grade_with_allowlist 에서)
+    allow = cfg.get("single_core_b_allowlist") or {}
+    allow_elig = None
+    core_recs = [r for r in records if r["role"] == "core" and r["credited"] > 0]
+    if len(core_recs) == 1 and isinstance(allow, dict):
+        only = core_recs[0]
+        max_tier = allow.get(only["family"])
+        if max_tier is not None and only["tier"] <= int(max_tier):
+            allow_elig = {"family": only["family"], "tier": only["tier"], "max_tier": int(max_tier)}
+
     total_exact = core_score + credit
     records.sort(key=lambda r: (-r["credited"], r["tier"], r["family"]))
     return {
@@ -965,6 +1057,8 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         "total_exact": round(total_exact, 4),
         "total": int(round(total_exact)),
         "contributions": records,
+        "resistance_cap": resistance_cap,
+        "single_core_allowlist": allow_elig,
     }
 
 
@@ -1036,10 +1130,17 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None):
         r = compute_score(matches, a["core_families"], a["support_families"], a["dead_families"], cfg)
         r["archetype"] = a["name"]
         r["tag"] = a["tag"]
+        r["base_grade"], r["allowlist_promoted"] = grade_with_allowlist(
+            r["total"], r.get("single_core_allowlist"), cfg.get("cuts")
+        )
         results.append(r)
+    # 최고 1개 채택: 등급이 높은 쪽 우선(단일 코어 예외 승격 포함), 같으면 총점 우선
     best = results[0]
     for r in results[1:]:
-        if r["total_exact"] > best["total_exact"]:
+        if (GRADE_RANK.get(r["base_grade"], -1), r["total_exact"]) > (
+            GRADE_RANK.get(best["base_grade"], -1),
+            best["total_exact"],
+        ):
             best = r
     summary = [
         {
@@ -1047,7 +1148,7 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None):
             "tag": r["tag"],
             "total": r["total"],
             "total_exact": r["total_exact"],
-            "grade": grade_from_total(r["total"], cfg.get("cuts")),
+            "grade": r["base_grade"],
         }
         for r in results
     ]
@@ -1082,6 +1183,9 @@ def _public_score_state(state):
         "applied_caps": state.get("applied_caps") or [],
         "cuts": state.get("cuts") or dict(DEFAULT_SCORING["cuts"]),
         "support_ratio": state.get("support_ratio", 0.6),
+        "resistance_cap": best.get("resistance_cap"),
+        "single_core_allowlist": best.get("single_core_allowlist"),
+        "allowlist_promoted": bool(state.get("allowlist_promoted")),
         "contributions": best["contributions"],
     }
 
@@ -1285,7 +1389,10 @@ def grade_item(raw_text, rules):
         score_state["required_families"] = required
         score_state["missing_required"] = missing_required
         score_state["caps"] = compute_caps(ilvl_below, ilvl, cut_t2, out["uncertain"], missing_required)
-        score_state["base_grade"] = grade_from_total(score_state["best"]["total"], cfg.get("cuts"))
+        sb0 = score_state["best"]
+        score_state["base_grade"], score_state["allowlist_promoted"] = grade_with_allowlist(
+            sb0["total"], sb0.get("single_core_allowlist"), cfg.get("cuts")
+        )
         score_state["score_applied"] = bool(cfg.get("enabled") or score_state["explicit"])
 
     # --- 타락/분열 최우선 차단 -------------------------------------------
@@ -1348,6 +1455,33 @@ def grade_item(raw_text, rules):
                 int(cuts.get("B", 30)),
             )
         ]
+        if score_state.get("allowlist_promoted"):
+            al = sb.get("single_core_allowlist") or {}
+            reasons.append(
+                "단일 코어 B 예외 적용: %s T%d (허용 T%d 이하) — 총점 %d점 < B컷 %d이지만 B(시세 검색 후보)로 승격"
+                % (
+                    al.get("family"),
+                    int(al.get("tier", 0)),
+                    int(al.get("max_tier", 0)),
+                    sb["total"],
+                    int(cuts.get("B", 30)),
+                )
+            )
+        rc = sb.get("resistance_cap") or {}
+        if rc.get("applied"):
+            reasons.append(
+                "저항군 상한 적용: 저항 합산 %s → %s (상한 %s) — %s"
+                % (
+                    _fmt_pts(rc.get("raw")),
+                    _fmt_pts(rc.get("total")),
+                    _fmt_pts(rc.get("cap")),
+                    ", ".join(
+                        "%s T%d %s→%s"
+                        % (x["family"], x["tier"], _fmt_pts(x["raw"]), _fmt_pts(x["points_after"]))
+                        for x in rc.get("capped", [])
+                    ),
+                )
+            )
         if score_state.get("explicit") and len(score_state.get("archetypes") or []) > 1:
             reasons.append(
                 "아키타입 %d개 중 최고 1개 채택: %s (%s)"
@@ -1361,15 +1495,24 @@ def grade_item(raw_text, rules):
             )
         for c in sb["contributions"]:
             if c["role"] in ("core", "support") and (c["points"] > 0 or c["credited"] > 0):
+                capnote = ""
+                if c.get("capped_by") == "resistance_cap":
+                    capnote = " (저항군 상한 적용: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
                 if c["role"] == "support" and abs(c["credited"] - c["points"]) > 1e-9:
                     reasons.append(
-                        "%s T%d [서포트] +%s → 인정 +%s"
-                        % (c["family"], c["tier"], _fmt_pts(c["points"]), _fmt_pts(c["credited"]))
+                        "%s T%d [서포트] +%s → 인정 +%s%s"
+                        % (c["family"], c["tier"], _fmt_pts(c["points"]), _fmt_pts(c["credited"]), capnote)
                     )
                 else:
                     reasons.append(
-                        "%s T%d [%s] +%s"
-                        % (c["family"], c["tier"], ROLE_KO.get(c["role"], c["role"]), _fmt_pts(c["credited"]))
+                        "%s T%d [%s] +%s%s"
+                        % (
+                            c["family"],
+                            c["tier"],
+                            ROLE_KO.get(c["role"], c["role"]),
+                            _fmt_pts(c["credited"]),
+                            capnote,
+                        )
                     )
         for cap in applied_caps:
             reasons.append("상한 적용: " + cap["label"])
@@ -1924,22 +2067,48 @@ def _format_score_lines(res):
             "아키타입: "
             + ", ".join("%s %d점" % ((a.get("tag") or a.get("name")), a["total"]) for a in sc["archetypes"])
         )
+    rc = sc.get("resistance_cap") or {}
+    if rc.get("applied"):
+        lines.append(
+            "저항군 상한 적용: 합산 %s → %s (상한 %s)"
+            % (_fmt_pts(rc.get("raw")), _fmt_pts(rc.get("total")), _fmt_pts(rc.get("cap")))
+        )
+    if sc.get("allowlist_promoted"):
+        al = sc.get("single_core_allowlist") or {}
+        lines.append(
+            "단일 코어 B 예외: %s T%d (허용 T%d 이하) → B 승격"
+            % (al.get("family"), int(al.get("tier", 0)), int(al.get("max_tier", 0)))
+        )
     contribs = sc.get("contributions") or []
     if contribs:
         lines.append("기여점수:")
         for c in contribs:
             role = ROLE_KO.get(c["role"], c["role"])
             hyb = " (하이브리드 1모드)" if c.get("hybrid") else ""
+            capnote = ""
+            if c.get("capped_by") == "resistance_cap":
+                capnote = " (저항군 상한: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
             if c["role"] == "support":
-                if abs(c["credited"] - c["points"]) > 1e-9:
+                if abs(c["credited"] - c["points"]) > 1e-9 or capnote:
                     lines.append(
-                        "  · %s T%d [%s] +%s → 인정 +%s%s"
-                        % (c["family"], c["tier"], role, _fmt_pts(c["points"]), _fmt_pts(c["credited"]), hyb)
+                        "  · %s T%d [%s] +%s → 인정 +%s%s%s"
+                        % (
+                            c["family"],
+                            c["tier"],
+                            role,
+                            _fmt_pts(c["points"]),
+                            _fmt_pts(c["credited"]),
+                            capnote,
+                            hyb,
+                        )
                     )
                 else:
                     lines.append("  · %s T%d [%s] +%s%s" % (c["family"], c["tier"], role, _fmt_pts(c["points"]), hyb))
             elif c["role"] == "core":
-                lines.append("  · %s T%d [%s] +%s%s" % (c["family"], c["tier"], role, _fmt_pts(c["credited"]), hyb))
+                lines.append(
+                    "  · %s T%d [%s] +%s%s%s"
+                    % (c["family"], c["tier"], role, _fmt_pts(c["credited"]), capnote, hyb)
+                )
             else:
                 lines.append("  · %s T%d [%s] +0%s" % (c["family"], c["tier"], role, hyb))
     caps = sc.get("caps") or []

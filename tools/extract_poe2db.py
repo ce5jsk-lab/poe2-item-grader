@@ -39,6 +39,9 @@ CLASS_PAGES = {
     "Wands": ("마법봉", "weapon"),
     "Staves": ("지팡이", "weapon"),
     "Sceptres": ("셉터", "weapon"),
+    # 1.0 신규 무기 계열(2026-12-19 추가 확인): 덫(TrapTool)·부적(Talisman)
+    "Traps": ("덫", "weapon"),
+    "Talismans": ("부적", "weapon"),
     # 보조 장비
     "Quivers": ("화살통", "offhand"),
     "Tower_Shields": ("거대 방패", "offhand"),

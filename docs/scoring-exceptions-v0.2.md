@@ -34,3 +34,8 @@
 - `IncreasedPhysicalDamageReductionRatingPercent` (공통 서포트): 목걸이 물리 방어 수치 보강
 - `DefencesPercentAndStunThreshold` (공통 서포트): 장화/방패 방어·기절 보강
 - `ReducedExtraDamageFromCrits` (공통 서포트): 타지 치명타 피해 감소 방어 특화
+
+## 4. 엔진 반영 메모 (2026-12-19, 톰)
+- `overlay/poe2_grader.py` `compute_score`: 저항군(`resistance_families`)의 코어/서포트 합산 기여점이 `resistance_cap`을 넘으면 비례 축소한다. 해당 레코드에 `capped_by="resistance_cap"`·`uncapped_points`를 남기고, 결과 `score.resistance_cap`에 `raw`/`total`/`capped` 목록을 기록해 사유·기여점수 표시에 그대로 쓴다.
+- `grade_with_allowlist`: 코어 기여 레코드가 정확히 1개이고 그 패밀리가 `single_core_b_allowlist`에 있으며 티어가 허용 최대 티어(2 = T1~T2) 이하면 base 등급을 C→B로 승격한다. 승격 뒤에 필수옵 누락·iLvl 컷·불확정 티어 상한(최대 B, 내리기만)을 그대로 씌운다. 예외표에 없는 단일 코어는 C를 유지한다.
+- 1.0 poe2db 재확인 결과 `Traps`(`ItemClassesCode: TrapTool`, 베이스 22·패밀리 23)와 `Talismans`(`ItemClassesCode: Talisman`, 베이스 31·패밀리 27)는 실제 아이템 클래스로 존재한다 → 판정 보류를 해제하고 `rules/rules-draft.json`·`rules/rules-scoring.json`에 추가했다(카테고리 `trap` / `talisman`).

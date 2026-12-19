@@ -686,6 +686,8 @@ class ScoreEngineTests(GraderTestBase):
         super().setUpClass()
         with open(os.path.join(ROOT, "docs", "sample-ctrl-alt-c.txt"), encoding="utf-8") as f:
             cls.sample_text = f.read()
+        # 실제 기본 룰셋(점수제 enabled + v0.2 예외 설정 포함)으로 통합 검증할 때 쓴다.
+        cls.full_rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
 
     def score_rules(self, mutate=None):
         """점수제 등급을 켠 rules 사본(기본 룰셋은 기존 52개 회귀 보호를 위해 점수제 룰 미적용)."""
@@ -801,19 +803,23 @@ class ScoreEngineTests(GraderTestBase):
         text = self.build_item("Gloves", "Rare", "Sirenscale Gloves", 82, mods, requires="Level 80, 101 Int")
         res = G.grade_item(text, R)
         self.assertEqual(res["archetype_tag"], "공격")
-        self.assertEqual(res["total_score"], 81)
-        self.assertEqual(res["grade"], "S")
+        # 저항 T2+T2+T3 = 22+22+15 = 59 → 저항군 상한 30으로 축소. 공격 22(공속)+30 = 52점 B, 주문 30점 B.
+        self.assertEqual(res["total_score"], 52)
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["score"]["resistance_cap"]["applied"])
         self.assertEqual(len(res["score"]["archetypes"]), 2)
         scores = {a["name"]: a["total"] for a in res["score"]["archetypes"]}
-        self.assertEqual(scores, {"공격": 81, "주문": 59})
+        self.assertEqual(scores, {"공격": 52, "주문": 30})
         # 최고 1개(공격)만 채택 → 공격 전용 옵션이 코어로 기여
         contribs = {c["family"]: c for c in res["score_contributions"]}
         self.assertEqual(contribs["IncreasedAttackSpeed"]["role"], "core")
         self.assertEqual(contribs["IncreasedAttackSpeed"]["credited"], 22.0)
+        self.assertEqual(contribs["FireResistance"].get("capped_by"), "resistance_cap")
         out = G.format_result(res)
-        self.assertIn("81점 S (공격)", out)
-        self.assertIn("아키타입: 공격 81점, 주문 59점", out)
+        self.assertIn("52점 B (공격)", out)
+        self.assertIn("아키타입: 공격 52점, 주문 30점", out)
         self.assertIn("기여점수", out)
+        self.assertIn("저항군 상한 적용", out)
 
     # --- 하이브리드 1개 모드 1회 계산 ------------------------------------
     def test_hybrid_two_lines_counted_once(self):
@@ -907,10 +913,11 @@ class ScoreEngineTests(GraderTestBase):
     def test_required_option_missing_caps_to_b(self):
         R = self.score_rules()
         # 장화 이속(MovementVelocity) 누락 → 90점 S여도 최대 B
+        # (저항 2줄은 저항군 상한 30에 걸리므로 비저항 코어 3줄로 90점 S를 만든다)
         mods = [
             self.tier_text("Boots", "Boots_dex", "IncreasedLife", 1),
-            self.tier_text("Boots", "Boots_dex", "FireResistance", 1),
-            self.tier_text("Boots", "Boots_dex", "ColdResistance", 1),
+            self.tier_text("Boots", "Boots_dex", "DefencesPercent", 1),
+            self.tier_text("Boots", "Boots_dex", "BaseLocalDefences", 1),
         ]
         text = self.build_item("Boots", "Rare", "Drakeskin Boots", 82, mods, requires="Level 80, 108 Dex")
         res = G.grade_item(text, R)
@@ -920,19 +927,116 @@ class ScoreEngineTests(GraderTestBase):
         self.assertIn("missing_required", res["score"]["applied_caps"])
         self.assertEqual(res["grade"], "B")
 
-    # --- 덫 / 부적 판정 보류 -------------------------------------------
-    def test_traps_and_talismans_are_hold_not_unsupported(self):
-        for item_class in ["덫", "Traps", "부적", "Talismans"]:
-            text = self.build_item(item_class, "Rare", "Some Base", 82, ["x 1"])
-            res = G.grade_item(text, self.rules)
-            self.assertTrue(res["hold"], item_class)
-            self.assertEqual(res["status"], "hold", item_class)
-            self.assertEqual(res["grade"], "보류", item_class)
-            self.assertNotIn(res["grade"], ("?", "C"))
-            self.assertIn("판정 보류 (미지원 신규 클래스 — 추후 기준표 추가 예정)", res["grade_label"])
-            self.assertTrue(any("판정 보류" in r for r in res["reasons"]))
-            self.assertFalse(any("지원하지 않는" in r for r in res["reasons"]))
-            self.assertIn("판정 보류", G.format_result(res))
+    # --- v0.2 ① 저항군 합산 상한 30 (저항 3줄만으로 A가 되지 않는다) ----------
+    def test_resistance_cap_three_t1_lines_capped_to_30_and_stays_b(self):
+        R = self.full_rules
+        mods = [
+            self.tier_text("Helmets", "Helmets_str", "FireResistance", 1),
+            self.tier_text("Helmets", "Helmets_str", "ColdResistance", 1),
+            self.tier_text("Helmets", "Helmets_str", "LightningResistance", 1),
+        ]
+        text = self.build_item("Helmets", "Rare", "Imperial Greathelm", 82, mods, requires="Level 80, 115 Str")
+        res = G.grade_item(text, R)
+        self.assertEqual(res["total_score"], 30)
+        self.assertEqual(res["score"]["base_grade"], "B")
+        self.assertEqual(res["grade"], "B")
+        rc = res["score"]["resistance_cap"]
+        self.assertTrue(rc["applied"])
+        self.assertEqual(rc["cap"], 30)
+        self.assertEqual(rc["raw"], 90.0)
+        self.assertEqual(rc["total"], 30.0)
+        self.assertEqual({x["family"] for x in rc["capped"]}, {"FireResistance", "ColdResistance", "LightningResistance"})
+        capped = {c["family"]: c for c in res["score_contributions"] if c.get("capped_by") == "resistance_cap"}
+        self.assertEqual(len(capped), 3)
+        for c in capped.values():
+            self.assertAlmostEqual(c["credited"], 10.0, places=4)
+            self.assertEqual(c["uncapped_points"], 30.0)
+        out = G.format_result(res)
+        self.assertIn("저항군 상한 적용: 합산 90 → 30 (상한 30)", out)
+        self.assertIn("저항군 상한: 원래 30", out)
+        self.assertTrue(any("저항군 상한 적용" in r for r in res["reasons"]))
+        self.assertTrue(any("FireResistance T1 [코어] +10" in r for r in res["reasons"]))
+
+        # 생명력(코어 T1 30)이 함께 붙으면 저항 30 + 생명력 30 = 60 → A(55+)
+        mods_life = mods + [self.tier_text("Helmets", "Helmets_str", "IncreasedLife", 1)]
+        res2 = G.grade_item(
+            self.build_item("Helmets", "Rare", "Imperial Greathelm", 82, mods_life, requires="Level 80, 115 Str"), R
+        )
+        self.assertTrue(res2["score"]["resistance_cap"]["applied"])
+        self.assertEqual(res2["total_score"], 60)
+        self.assertEqual(res2["grade"], "A")
+
+        # 저항 1줄(T1 30)은 상한 이하 → 축소 없음
+        res1 = G.grade_item(
+            self.build_item("Helmets", "Rare", "Imperial Greathelm", 82, mods[:1], requires="Level 80, 115 Str"), R
+        )
+        self.assertFalse(res1["score"]["resistance_cap"]["applied"])
+        self.assertEqual(res1["total_score"], 30)
+
+    # --- v0.2 ② 단일 코어 B 예외표: T2 통과(B) vs T3 탈락(C) vs allowlist 외(C) ---
+    def test_single_core_b_allowlist_t2_pass_t3_fail_other_family_fail(self):
+        R = self.full_rules
+        # allowlist: MovementVelocity 허용 최대 티어 T2. T2=22점 < B컷 30이지만 B로 승격
+        res_b = G.grade_item(
+            self.build_item(
+                "Boots", "Rare", "Drakeskin Boots", 82,
+                [self.tier_text("Boots", "Boots_dex", "MovementVelocity", 2)],
+                requires="Level 80, 108 Dex",
+            ),
+            R,
+        )
+        self.assertEqual(res_b["total_score"], 22)
+        self.assertEqual(res_b["score"]["base_grade"], "B")
+        self.assertTrue(res_b["score"]["allowlist_promoted"])
+        self.assertEqual(
+            res_b["score"]["single_core_allowlist"], {"family": "MovementVelocity", "tier": 2, "max_tier": 2}
+        )
+        self.assertEqual(res_b["grade"], "B")
+        self.assertTrue(any("단일 코어 B 예외 적용" in r for r in res_b["reasons"]))
+        out_b = G.format_result(res_b)
+        self.assertIn("단일 코어 B 예외: MovementVelocity T2 (허용 T2 이하) → B 승격", out_b)
+
+        # T3=15점 → 예외표 티어 조건 미달, C 유지
+        res_t3 = G.grade_item(
+            self.build_item(
+                "Boots", "Rare", "Drakeskin Boots", 82,
+                [self.tier_text("Boots", "Boots_dex", "MovementVelocity", 3)],
+                requires="Level 80, 108 Dex",
+            ),
+            R,
+        )
+        self.assertEqual(res_t3["total_score"], 15)
+        self.assertEqual(res_t3["score"]["base_grade"], "C")
+        self.assertIsNone(res_t3["score"]["single_core_allowlist"])
+        self.assertFalse(res_t3["score"]["allowlist_promoted"])
+        self.assertEqual(res_t3["grade"], "C")
+
+        # allowlist 에 없는 패밀리의 단일 코어 T2 (Helmets DefencesPercent T2=22) → C 유지
+        res_other = G.grade_item(
+            self.build_item(
+                "Helmets", "Rare", "Imperial Greathelm", 82,
+                [self.tier_text("Helmets", "Helmets_str", "DefencesPercent", 2)],
+                requires="Level 80, 115 Str",
+            ),
+            R,
+        )
+        self.assertEqual(res_other["total_score"], 22)
+        self.assertEqual(res_other["score"]["base_grade"], "C")
+        self.assertIsNone(res_other["score"]["single_core_allowlist"])
+        self.assertEqual(res_other["grade"], "C")
+
+        # allowlist 밖에서도 T1 은 이미 30점 → 자연 B (승격 아님)
+        res_t1 = G.grade_item(
+            self.build_item(
+                "Boots", "Rare", "Drakeskin Boots", 82,
+                [self.tier_text("Boots", "Boots_dex", "MovementVelocity", 1)],
+                requires="Level 80, 108 Dex",
+            ),
+            R,
+        )
+        self.assertEqual(res_t1["total_score"], 30)
+        self.assertEqual(res_t1["grade"], "B")
+        self.assertFalse(res_t1["score"]["allowlist_promoted"])
 
     # --- 기존 룰셋(점수제 룰 미적용)에서도 점수는 계산·표시 -------------------
     def test_legacy_rules_attach_informational_score(self):
@@ -945,6 +1049,162 @@ class ScoreEngineTests(GraderTestBase):
         self.assertIn("점수(참고)", out)
         self.assertIn("기여점수", out)
         json.dumps(res, ensure_ascii=False)  # 결과 객체는 JSON 직렬화 가능해야 한다
+
+
+class NewClassRulesTests(GraderTestBase):
+    """poe2db 1.0 신규 클래스(덫 Traps / 부적 Talismans) 추출 반영·파싱·채점 회귀."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+        cls.legacy_rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-draft.json"))
+
+    def en_tier_text(self, canonical, variant, family, tier, mode="hi"):
+        fr = self.rules.classes[canonical]["variants"][variant]["families"][family]
+        cands = [t for t in fr["tiers"] if t["tier"] == tier and t.get("en")]
+        self.assertTrue(cands, "no en tier %s %s" % (family, tier))
+        return realize(cands[0]["en"], mode)
+
+    def test_scoring_config_reflects_v0_2_doc(self):
+        sc = self.rules.data["grading"]["scoring"]
+        self.assertEqual(sc["cuts"], {"S": 70, "A": 55, "B": 30})
+        self.assertEqual(sc["resistance_cap"], 30)
+        self.assertEqual(
+            set(sc["resistance_families"]),
+            {"FireResistance", "ColdResistance", "LightningResistance", "ChaosResistance", "AllResistances"},
+        )
+        self.assertEqual(
+            sc["single_core_b_allowlist"],
+            {
+                "MovementVelocity": 2,
+                "IncreaseSocketedGemLevel": 2,
+                "LocalPhysicalDamagePercent": 2,
+                "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 2,
+                "WeaponCasterDamagePrefix": 2,
+                "SpellDamage": 2,
+                "BaseSpirit": 2,
+                "LocalIncreasedSpiritPercent": 2,
+            },
+        )
+
+    def test_extracted_traps_and_talismans_present_in_rules(self):
+        for name in ("Traps", "Talismans"):
+            self.assertIn(name, self.rules.class_index)
+            self.assertIn(name, self.legacy_rules.class_index)
+        self.assertEqual(self.rules.canonical_class("덫"), "Traps")
+        self.assertEqual(self.rules.canonical_class("Traps"), "Traps")
+        self.assertEqual(self.rules.canonical_class("TrapTool"), "Traps")
+        self.assertEqual(self.rules.canonical_class("부적"), "Talismans")
+        self.assertEqual(self.rules.canonical_class("Talismans"), "Talismans")
+        self.assertEqual(self.rules.canonical_class("Talisman"), "Talismans")
+
+        traps = self.rules.classes["Traps"]["variants"]["Traps"]
+        tal = self.rules.classes["Talismans"]["variants"]["Talismans"]
+        self.assertEqual(len(traps["families"]), 23)
+        self.assertEqual(len(tal["families"]), 27)
+        tg = traps["families"]["TrapGlobalLimit"]
+        self.assertEqual([t["tier"] for t in tg["tiers"]], [1, 2])
+        self.assertEqual((tg["tiers"][0]["ilvl"], tg["tiers"][0]["kr"]), (70, "덫 제한 +2"))
+        tgsl = traps["families"]["IncreaseSocketedGemLevel"]["tiers"]
+        self.assertEqual((tgsl[0]["ilvl"], tgsl[0]["kr"]), (81, "모든 덫 스킬 레벨 +5"))
+        self.assertEqual(tgsl[0]["en"], "+5 to Level of all Trap Skills")
+        tcd = traps["families"]["TrapCooldownRecoveryWeapon"]["tiers"]
+        self.assertEqual(len(tcd), 3)
+        self.assertEqual((tal["families"]["IncreaseSocketedGemLevel"]["tiers"][0]["ilvl"], tal["families"]["IncreaseSocketedGemLevel"]["tiers"][0]["kr"]), (81, "모든 근접 스킬 레벨 +5"))
+        self.assertEqual(len(tal["families"]["DruidShapeshiftEffect"]["tiers"]), 2)
+        self.assertEqual(traps["ilvl_cut"]["core_t1"], 82)
+        self.assertEqual(traps["ilvl_cut"]["core_t2"], 75)
+        self.assertEqual(tal["ilvl_cut"]["core_t2"], 75)
+        self.assertTrue(traps["top_bases"])
+        self.assertTrue(tal["top_bases"])
+
+    def test_hold_list_released_for_traps_and_talismans(self):
+        for alias in ("덫", "Traps", "TrapTool", "Trap", "함정", "부적", "Talismans", "Talisman"):
+            self.assertFalse(G.is_hold_class(alias), alias)
+
+    def test_talismans_graded_not_held(self):
+        mods = [
+            self.tier_text("Talismans", "Talismans", "LocalPhysicalDamagePercent", 1),
+            self.tier_text("Talismans", "Talismans", "PhysicalDamage", 1),
+        ]
+        for ic, base in (("Talismans", "Maji Talisman"), ("부적", "마지 부적")):
+            res = G.grade_item(
+                self.build_item(ic, "Rare", base, 82, mods, requires="Level 80, 100 Str, 67 Int"), self.rules
+            )
+            self.assertFalse(res["hold"])
+            self.assertEqual(res["canonical_class"], "Talismans")
+            self.assertEqual(res["variant"], "Talismans")
+            self.assertEqual(res["total_score"], 60)
+            self.assertEqual(res["grade"], "A")
+            self.assertEqual(
+                {m["family"] for m in res["matches"]},
+                {"LocalPhysicalDamagePercent", "PhysicalDamage"},
+            )
+
+        # 영문 클라이언트 문구(Talismans ModsView en)도 매칭
+        en_mods = [
+            self.en_tier_text("Talismans", "Talismans", "LocalPhysicalDamagePercent", 1),
+            self.en_tier_text("Talismans", "Talismans", "PhysicalDamage", 1),
+        ]
+        res_en = G.grade_item(
+            self.build_item("Talismans", "Rare", "Maji Talisman", 82, en_mods, requires="Level 80, 100 Str, 67 Int"),
+            self.rules,
+        )
+        self.assertEqual(res_en["grade"], "A")
+        self.assertEqual(res_en["total_score"], 60)
+
+        # 기존 초안 룰셋(rules-draft, 점수제 꺼짐)에서도 지원 클래스로 해석된다
+        res_legacy = G.grade_item(
+            self.build_item("부적", "Rare", "마지 부적", 82, mods, requires="Level 80, 100 Str, 67 Int"),
+            self.legacy_rules,
+        )
+        self.assertEqual(res_legacy["canonical_class"], "Talismans")
+        self.assertIn(res_legacy["grade"], ("S", "A", "B", "C"))
+
+    def test_traps_parsing_and_scoring(self):
+        mods = [
+            self.tier_text("Traps", "Traps", "IncreaseSocketedGemLevel", 1),
+            self.tier_text("Traps", "Traps", "TrapCooldownRecoveryWeapon", 1),
+            self.tier_text("Traps", "Traps", "TrapGlobalLimit", 1),
+        ]
+        for ic, base in (("Traps", "Voltaic Trap"), ("덫", "전도성 덫")):
+            res = G.grade_item(
+                self.build_item(ic, "Rare", base, 82, mods, requires="Level 80, 91 Dex, 91 Int"), self.rules
+            )
+            self.assertFalse(res["hold"])
+            self.assertEqual(res["canonical_class"], "Traps")
+            self.assertEqual(res["variant"], "Traps")
+            self.assertEqual(res["total_score"], 90)
+            self.assertEqual(res["grade"], "S")  # 상위 베이스(전도성 덫) 게이트 통과
+            fams = {m["family"] for m in res["matches"]}
+            self.assertTrue({"IncreaseSocketedGemLevel", "TrapCooldownRecoveryWeapon", "TrapGlobalLimit"} <= fams)
+
+        # 단일 코어 B 예외표: 모든 덫 스킬 레벨 T2(+4 = 22점) → B 승격, T3(15점) → C
+        res_t2 = G.grade_item(
+            self.build_item(
+                "Traps", "Rare", "전도성 덫", 82,
+                [self.tier_text("Traps", "Traps", "IncreaseSocketedGemLevel", 2)],
+                requires="Level 80, 91 Dex, 91 Int",
+            ),
+            self.rules,
+        )
+        self.assertEqual(res_t2["total_score"], 22)
+        self.assertEqual(res_t2["score"]["base_grade"], "B")
+        self.assertTrue(res_t2["score"]["allowlist_promoted"])
+        self.assertEqual(res_t2["grade"], "B")
+        self.assertEqual(res_t2["score"]["single_core_allowlist"]["family"], "IncreaseSocketedGemLevel")
+
+        res_t3 = G.grade_item(
+            self.build_item(
+                "Traps", "Rare", "전도성 덫", 82,
+                [self.tier_text("Traps", "Traps", "IncreaseSocketedGemLevel", 3)],
+                requires="Level 80, 91 Dex, 91 Int",
+            ),
+            self.rules,
+        )
+        self.assertEqual(res_t3["total_score"], 15)
+        self.assertEqual(res_t3["grade"], "C")
+        self.assertIsNone(res_t3["score"]["single_core_allowlist"])
 
 
 class OverlayWindowsStyleTests(unittest.TestCase):

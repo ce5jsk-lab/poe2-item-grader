@@ -5,7 +5,8 @@
     "generated": "2026-12-19",
     "source": "poe2db.tw/kr 1.0 클래스 페이지(raw/ 스냅샷, 2026-12-19 (poe2db.tw/kr 1.0 / 일부 us 페이지))",
     "scope": "전 직업·전 부위 범용 엔드게임 기준 (특정 빌드 편향 배제)",
-    "status": "1단계 초안 — 수치·ilvl·티어는 poe2db 실제 데이터, 등급 컷/조합 규칙은 2026-12-19 셋톡 합의 초안",
+    "status": "v0.2 — 수치·ilvl·티어는 poe2db 실제 데이터, 등급은 연속식 60% 점수제(저항군 상한 30·단일 코어 B 예외표), 덫·부적 포함",
+    "scoring_doc": "docs/scoring-exceptions-v0.2.md",
     "data_files": {
       "classes": "data/classes/<slug>.json (원본 추출물)",
       "essences": "data/essences.json",
@@ -15,24 +16,24 @@
   "grading": {
     "grades": {
       "S": {
-        "label": "S급 — 제작/판매 후보",
-        "criteria": "베이스·ilvl 게이트 통과 + 코어 조합 2옵션이 T1+T1 또는 T1+T2 (T2+T2는 A), 또는 단독 S급 옵션 적중",
-        "action": "시세 확인 후 판매 / 제왕(매직) 또는 엑잘(희귀) 투자 후보"
+        "label": "시세 검색 후보 (S)",
+        "criteria": "연속식 점수제 총점 70점 이상 + 상위 엔드게임 베이스 게이트 통과 (옛 코어 조합 T1+T1 기준 폐기)",
+        "action": "시세 검색 후보 — 시세 확인 후 판매 / 엑잘(빈 접두·접미) 제작 판단"
       },
       "A": {
-        "label": "A급 — 투자 각",
-        "criteria": "코어 T1 1개 + 죽은 옵션 아닌 보조 1개 이상, 또는 코어 조합 T2+T2, 또는 매직 1줄에 코어 T1",
-        "action": "에센스/제왕 후보 (매직) · 엑잘/완벽한 에센스 후보 (희귀) · 판매 시세 확인"
+        "label": "시세 검색 후보 (A)",
+        "criteria": "연속식 점수제 총점 55~69점 (코어·서포트 인정점 합산, 저항군 상한 30 적용 후)",
+        "action": "시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인"
       },
       "B": {
-        "label": "B급 — 보류",
-        "criteria": "코어가 있으나 티어 T3 이하이거나 조합이 한쪽으로 안 모인 경우",
-        "action": "1엑잘 미만이면 버림/상점행"
+        "label": "애매·보류 (B)",
+        "criteria": "연속식 점수제 총점 30~54점, 또는 단일 코어 B 예외표(해당 패밀리 T1~T2) 해당. 필수옵 누락·iLvl 컷·불확정 티어 상한은 최대 B",
+        "action": "애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"
       },
       "C": {
-        "label": "C급 — 버림",
-        "criteria": "코어 부재, 죽은 옵션만 있는 경우, ilvl 컷 미달",
-        "action": "버림/상점행"
+        "label": "패스 (C)",
+        "criteria": "연속식 점수제 총점 30점 미만 (단일 코어 B 예외표 해당 없음) · 코어 부재",
+        "action": "패스 — 버림/상점행"
       },
       "X": {
         "label": "제작 불가(타락/분열)",
@@ -59,7 +60,35 @@
         "effect": "제작 추천 전면 차단(block_crafting=true). 판매/사용 가치만 표시.",
         "reason": "2026-12-19 셋톡 합의: 타락·분열은 제작 추천 자체를 끄고 판매/사용 가치만 보기"
       },
+      "score_engine_v0_2": {
+        "doc": "docs/scoring-exceptions-v0.2.md",
+        "cuts": {
+          "S": 70,
+          "A": 55,
+          "B": 30
+        },
+        "resistance_cap": 30,
+        "resistance_families": [
+          "FireResistance",
+          "ColdResistance",
+          "LightningResistance",
+          "ChaosResistance",
+          "AllResistances"
+        ],
+        "single_core_b_allowlist": {
+          "MovementVelocity": 2,
+          "IncreaseSocketedGemLevel": 2,
+          "LocalPhysicalDamagePercent": 2,
+          "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 2,
+          "WeaponCasterDamagePrefix": 2,
+          "SpellDamage": 2,
+          "BaseSpirit": 2,
+          "LocalIncreasedSpiritPercent": 2
+        },
+        "explanation": "저항군 합산 기여점은 30점 상한. 단일 코어 B 예외표는 해당 패밀리 T1~T2 1줄만으로도 B(시세 검색 후보)로 승격(상한은 최대 B 유지)."
+      },
       "magic_branch": {
+        "note": "점수제 엔진(v0.2) 적용 시 매직도 동일 점수제로 판정한다. 아래 분기는 점수제 룰이 꺼진 호환 경로용.",
         "one_line": {
           "core_t1": {
             "grade": "A",
@@ -95,19 +124,19 @@
         "standalone_s": {
           "grade": "S",
           "action": "판매/제왕 후보"
-        },
-        "note": "매직 1줄에 핵심 T1이 떴으면 확장(Augment)으로 2줄을 만들어 재평가, 2줄이면 바로 에센스(매직→희귀) 또는 제왕 분기"
+        }
       },
       "rare": {
-        "s": "게이트 통과 + 코어 조합 T1+T1 또는 T1+T2 (T2+T2는 A)",
-        "a": "코어 T1 1개 + 비-죽은 옵션, 또는 코어 조합 T2+T2",
-        "b": "코어 존재하나 T3 이하 또는 조합 미완",
-        "c": "코어 부재 / 죽은 옵션만 / ilvl 컷 미달",
-        "dead_option": "코어·보조 패밀리 어디에도 속하지 않는 옵션(예: 시야 반경, 허약한 부가 옵션)"
+        "s": "점수제 총점 70+ (상위 엔드게임 베이스 게이트 통과)",
+        "a": "점수제 총점 55~69",
+        "b": "점수제 총점 30~54 또는 단일 코어 B 예외표(T1~T2) 해당",
+        "c": "점수제 총점 30 미만 (예외 해당 없음) / 코어 부재",
+        "dead_option": "코어·보조 패밀리 어디에도 속하지 않는 옵션(예: 시야 반경, 허약한 부가 옵션)",
+        "legacy_note": "옛 코어 조합 T1+T1 = S 기준은 2026-12-19 v0.2에서 폐기 — 점수제 룰이 꺼진 호환 경로에서만 기존 등급 규칙을 참고한다."
       },
       "ilvl_gate": {
         "note": "ilvl 게이트는 핵심 패밀리 T1/T2가 열리는 최소 아이템 레벨(core_t1/core_t2). 개별 패밀리 최소 ilvl은 families.tiers[].ilvl 에 그대로 들어 있음.",
-        "below_cut": "core_t2 미만이면 상위 티어 조합 불가 → C(버림) 또는 B(보류)"
+        "below_cut": "core_t2 미만이면 상위 티어 조합 불가 → 상한 B (점수제 등급 기준, 내리기만 함)"
       },
       "normal_rarity": {
         "top_base": {
@@ -354,6 +383,34 @@
         "셉터",
         "Sceptres",
         "셉터"
+      ]
+    },
+    "Traps": {
+      "name_kr": "덫",
+      "category": "trap",
+      "variants": [
+        "Traps"
+      ],
+      "aliases": [
+        "Trap",
+        "TrapTool",
+        "Trap Tool",
+        "함정",
+        "Traps",
+        "덫"
+      ]
+    },
+    "Talismans": {
+      "name_kr": "부적",
+      "category": "talisman",
+      "variants": [
+        "Talismans"
+      ],
+      "aliases": [
+        "Talisman",
+        "부적",
+        "Talismans",
+        "부적"
       ]
     },
     "Quivers": {
@@ -2219,7 +2276,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -4203,7 +4263,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -6248,7 +6311,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -8225,7 +8291,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -10245,7 +10314,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -12288,7 +12360,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -14090,7 +14165,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -15892,7 +15970,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -17914,7 +17995,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -19951,7 +20035,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -21753,7 +21840,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -23721,7 +23811,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -25588,7 +25681,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -27418,7 +27514,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -29296,7 +29395,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -31058,7 +31160,3874 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
+          ],
+          "support_families": [
+            "Strength",
+            "Dexterity",
+            "Intelligence",
+            "AllAttributes",
+            "IncreasedMana",
+            "MaximumManaIncreasePercent",
+            "ManaRegeneration",
+            "LifeRegeneration",
+            "StunThreshold",
+            "IncreasedEnergyShield",
+            "EnergyShieldPercent",
+            "EvasionRatingPercent",
+            "IncreasedEvasionRating",
+            "ReducedAilmentDuration",
+            "BeltFlaskChargesGained",
+            "BeltCharmChargesGained",
+            "BeltFlaskChargesUsed",
+            "BeltCharmChargesUsed",
+            "BeltFlaskRecoveryRate",
+            "FlaskChargeGeneration",
+            "BeltCharmDuration",
+            "IncreasedPhysicalDamageReductionRating",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix",
+            "IncreasedPhysicalDamageReductionRatingPercent",
+            "DefencesPercentAndStunThreshold",
+            "ReducedExtraDamageFromCrits",
+            "IncreasedAccuracy",
+            "ProjectileSpeed",
+            "LifeLeech",
+            "ManaLeech",
+            "LifeGainedFromEnemyDeath",
+            "ManaGainedFromEnemyDeath",
+            "AilmentEffect",
+            "StunDamageIncrease",
+            "ArmourBreak",
+            "MaximumRage",
+            "GloryGeneration",
+            "PercentDamageGoesToMana",
+            "DamageTakenGainedAsLife",
+            "AdditionalChargeChance",
+            "GrenadeCooldownUse",
+            "FissureChance",
+            "MaximumDarkness"
+          ],
+          "dead_families": [
+            "LightRadiusAndAccuracy",
+            "LightRadiusAndManaRegeneration",
+            "LifeGainPerTarget",
+            "Thorns",
+            "LocalAttributeRequirements",
+            "MovementVelocityPenalty",
+            "WeaponCasterDamagePrefix",
+            "SpellDamage",
+            "SpellDamageAndMana",
+            "IncreasedCastSpeed",
+            "MinionLife"
+          ]
+        },
+        "spell": {
+          "name": "주문",
+          "tag": "주문",
+          "core_families": [
+            "IncreasedLife",
+            "MaximumLifeIncreasePercent",
+            "MovementVelocity",
+            "DefencesPercent",
+            "BaseLocalDefences",
+            "BaseLocalDefencesAndLife",
+            "BaseLocalDefencesAndDefencePercent",
+            "BaseLocalDefencesAndMana",
+            "FireResistance",
+            "ColdResistance",
+            "LightningResistance",
+            "ChaosResistance",
+            "AllResistances",
+            "MaximumResistances",
+            "MaximumChaosResistance",
+            "MaximumFireResist",
+            "MaximumColdResist",
+            "MaximumLightningResistance",
+            "IncreasedShieldBlockPercentage",
+            "ReducedPhysicalDamageTaken",
+            "ArmourAppliesToElementalDamage",
+            "EvasionAppliesToDeflection",
+            "EnergyShieldRegeneration",
+            "BaseSpirit",
+            "WeaponCasterDamagePrefix",
+            "SpellDamage",
+            "SpellDamageAndMana",
+            "IncreasedCastSpeed",
+            "SpellCriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier",
+            "IncreaseSocketedGemLevel",
+            "IncreasedChaosDamage",
+            "FireDamagePercentage",
+            "ColdDamagePercentage",
+            "LightningDamagePercentage",
+            "SpellsFire2AdditionalProjectileChance",
+            "IncreasedDecay",
+            "WitheredEffect"
+          ],
+          "support_families": [
+            "Strength",
+            "Dexterity",
+            "Intelligence",
+            "AllAttributes",
+            "IncreasedMana",
+            "MaximumManaIncreasePercent",
+            "ManaRegeneration",
+            "LifeRegeneration",
+            "StunThreshold",
+            "IncreasedEnergyShield",
+            "EnergyShieldPercent",
+            "EvasionRatingPercent",
+            "IncreasedEvasionRating",
+            "ReducedAilmentDuration",
+            "BeltFlaskChargesGained",
+            "BeltCharmChargesGained",
+            "BeltFlaskChargesUsed",
+            "BeltCharmChargesUsed",
+            "BeltFlaskRecoveryRate",
+            "FlaskChargeGeneration",
+            "BeltCharmDuration",
+            "IncreasedPhysicalDamageReductionRating",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix",
+            "IncreasedPhysicalDamageReductionRatingPercent",
+            "DefencesPercentAndStunThreshold",
+            "ReducedExtraDamageFromCrits",
+            "FreezeDamageIncrease",
+            "IgniteChanceIncrease",
+            "ShockChanceIncrease",
+            "CurseEffectiveness",
+            "ExposureEffect",
+            "ElementalInfusion"
+          ],
+          "dead_families": [
+            "LightRadiusAndAccuracy",
+            "LightRadiusAndManaRegeneration",
+            "LifeGainPerTarget",
+            "Thorns",
+            "LocalAttributeRequirements",
+            "MovementVelocityPenalty",
+            "PhysicalDamage",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "IncreasedAttackSpeed",
+            "IncreasedAccuracy",
+            "MinionLife"
+          ]
+        },
+        "minion": {
+          "name": "소환",
+          "tag": "소환",
+          "core_families": [
+            "IncreasedLife",
+            "MaximumLifeIncreasePercent",
+            "MovementVelocity",
+            "DefencesPercent",
+            "BaseLocalDefences",
+            "BaseLocalDefencesAndLife",
+            "BaseLocalDefencesAndDefencePercent",
+            "BaseLocalDefencesAndMana",
+            "FireResistance",
+            "ColdResistance",
+            "LightningResistance",
+            "ChaosResistance",
+            "AllResistances",
+            "MaximumResistances",
+            "MaximumChaosResistance",
+            "MaximumFireResist",
+            "MaximumColdResist",
+            "MaximumLightningResistance",
+            "IncreasedShieldBlockPercentage",
+            "ReducedPhysicalDamageTaken",
+            "ArmourAppliesToElementalDamage",
+            "EvasionAppliesToDeflection",
+            "EnergyShieldRegeneration",
+            "BaseSpirit",
+            "MinionLife",
+            "AllDamage",
+            "LocalIncreasedSpiritPercent",
+            "LocalIncreasedSpiritAndMana",
+            "IncreaseSocketedGemLevel",
+            "PresenceRadius",
+            "IncreasedCastSpeed"
+          ],
+          "support_families": [
+            "Strength",
+            "Dexterity",
+            "Intelligence",
+            "AllAttributes",
+            "IncreasedMana",
+            "MaximumManaIncreasePercent",
+            "ManaRegeneration",
+            "LifeRegeneration",
+            "StunThreshold",
+            "IncreasedEnergyShield",
+            "EnergyShieldPercent",
+            "EvasionRatingPercent",
+            "IncreasedEvasionRating",
+            "ReducedAilmentDuration",
+            "BeltFlaskChargesGained",
+            "BeltCharmChargesGained",
+            "BeltFlaskChargesUsed",
+            "BeltCharmChargesUsed",
+            "BeltFlaskRecoveryRate",
+            "FlaskChargeGeneration",
+            "BeltCharmDuration",
+            "IncreasedPhysicalDamageReductionRating",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix",
+            "IncreasedPhysicalDamageReductionRatingPercent",
+            "DefencesPercentAndStunThreshold",
+            "ReducedExtraDamageFromCrits",
+            "IncreasedAttackSpeed",
+            "CriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier"
+          ],
+          "dead_families": [
+            "LightRadiusAndAccuracy",
+            "LightRadiusAndManaRegeneration",
+            "LifeGainPerTarget",
+            "Thorns",
+            "LocalAttributeRequirements",
+            "MovementVelocityPenalty",
+            "PhysicalDamage",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "SpellDamage",
+            "WeaponCasterDamagePrefix"
+          ]
+        }
+      }
+    },
+    "Traps": {
+      "name_kr": "덫",
+      "category": "trap",
+      "aliases": [
+        "Trap",
+        "TrapTool",
+        "Trap Tool",
+        "함정",
+        "덫"
+      ],
+      "core_families": [
+        "LocalPhysicalDamagePercent",
+        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+        "PhysicalDamage",
+        "IncreasedWeaponElementalDamagePercent",
+        "FireDamage",
+        "ColdDamage",
+        "LightningDamage",
+        "IncreasedAttackSpeed",
+        "CriticalStrikeChanceIncrease",
+        "CriticalStrikeMultiplier",
+        "IncreaseSocketedGemLevel",
+        "TrapCooldownRecoveryWeapon",
+        "TrapGlobalLimit"
+      ],
+      "support_families": [
+        "IncreasedAccuracy",
+        "Dexterity",
+        "Intelligence",
+        "LifeLeech",
+        "ManaLeech",
+        "LifeGainedFromEnemyDeath",
+        "ManaGainedFromEnemyDeath"
+      ],
+      "combos": [
+        {
+          "name": "덫 스킬 레벨 + 덫 쿨타임 회복",
+          "families": [
+            "IncreaseSocketedGemLevel",
+            "TrapCooldownRecoveryWeapon"
+          ]
+        },
+        {
+          "name": "덫 스킬 레벨 + 덫 제한",
+          "families": [
+            "IncreaseSocketedGemLevel",
+            "TrapGlobalLimit"
+          ]
+        },
+        {
+          "name": "덫 쿨타임 회복 + 덫 제한",
+          "families": [
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit"
+          ]
+        },
+        {
+          "name": "물리 핵심 2종(물리% + 플랫 물리)",
+          "families": [
+            "LocalPhysicalDamagePercent",
+            "PhysicalDamage"
+          ]
+        },
+        {
+          "name": "물리% + 공격 속도",
+          "families": [
+            "LocalPhysicalDamagePercent",
+            "IncreasedAttackSpeed"
+          ]
+        },
+        {
+          "name": "원소 공격(원소 피해% + 원소 플랫)",
+          "families": [
+            "IncreasedWeaponElementalDamagePercent",
+            [
+              "FireDamage",
+              "ColdDamage",
+              "LightningDamage"
+            ]
+          ]
+        }
+      ],
+      "standalone_s": [
+        {
+          "family": "IncreaseSocketedGemLevel",
+          "tier": 1,
+          "note": "모든 덫 스킬 레벨 +5 (T1, ilvl81, weight 1) — 단독 S급"
+        },
+        {
+          "family": "TrapGlobalLimit",
+          "tier": 1,
+          "note": "덫 제한 +2 (T1, ilvl70, weight 1) — 단독 S급"
+        },
+        {
+          "family": "TrapCooldownRecoveryWeapon",
+          "tier": 1,
+          "note": "덫 투척 재사용 대기시간 회복 속도 32~38% (T1, ilvl80, weight 1) — 단독 S급"
+        }
+      ],
+      "dead_families": [
+        "LightRadiusAndAccuracy",
+        "LifeGainPerTarget",
+        "LocalAttributeRequirements"
+      ],
+      "variants": {
+        "Traps": {
+          "name_kr": "덫",
+          "ilvl_cut": {
+            "core_t1": 82,
+            "core_t2": 75,
+            "any_t1_min": 37
+          },
+          "core_families": [
+            "LocalPhysicalDamagePercent",
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+            "PhysicalDamage",
+            "IncreasedWeaponElementalDamagePercent",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "IncreasedAttackSpeed",
+            "CriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier",
+            "IncreaseSocketedGemLevel",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit"
+          ],
+          "top_bases": [
+            {
+              "slug": "Mechanised_Trap",
+              "name_kr": "기계식 덫",
+              "name_en": "Mechanised Trap",
+              "req_level": 79,
+              "implicit": "스킬 부여: 파편 덫",
+              "properties": [
+                "물리 피해: 41-75",
+                "치명타 명중 확률: 10%",
+                "초당 공격 횟수: 1.75"
+              ]
+            },
+            {
+              "slug": "Masterwork_Trap",
+              "name_kr": "걸작 덫",
+              "name_en": "Masterwork Trap",
+              "req_level": 78,
+              "implicit": "스킬 부여: 파편 덫",
+              "properties": [
+                "물리 피해: 43-71",
+                "치명타 명중 확률: 10%",
+                "초당 공격 횟수: 1.7"
+              ]
+            },
+            {
+              "slug": "Voltaic_Trap",
+              "name_kr": "전도성 덫",
+              "name_en": "Voltaic Trap",
+              "req_level": 78,
+              "implicit": "스킬 부여: 파편 덫",
+              "properties": [
+                "물리 피해: 25.5-76.5",
+                "번개 피해: 8.5-25.5",
+                "치명타 명중 확률: 10%",
+                "초당 공격 횟수: 1.75"
+              ]
+            },
+            {
+              "slug": "Heavy_Trap",
+              "name_kr": "묵직한 덫",
+              "name_en": "Heavy Trap",
+              "req_level": 77,
+              "implicit": "스킬 부여: 파편 덫",
+              "properties": [
+                "물리 피해: 59-88",
+                "치명타 명중 확률: 10%",
+                "초당 공격 횟수: 1.5"
+              ]
+            },
+            {
+              "slug": "Hook_Trap",
+              "name_kr": "갈고리 덫",
+              "name_en": "Hook Trap",
+              "req_level": 76,
+              "implicit": "스킬 부여: 파편 덫",
+              "properties": [
+                "물리 피해: 40-67",
+                "치명타 명중 확률: 10%",
+                "초당 공격 횟수: 1.7"
+              ]
+            },
+            {
+              "slug": "Arsonists_Trap",
+              "name_kr": "방화범의 덫",
+              "name_en": "Arsonists Trap",
+              "req_level": 75,
+              "implicit": "스킬 부여: 파편 덫",
+              "properties": [
+                "물리 피해: 38.35-63.7",
+                "화염 피해: 20.65-34.3",
+                "치명타 명중 확률: 10%",
+                "초당 공격 횟수: 1.65"
+              ]
+            }
+          ],
+          "base_names": {
+            "Basket Trap": {
+              "slug": "Basket_Trap",
+              "name_en": "Basket Trap"
+            },
+            "Clay Trap": {
+              "slug": "Clay_Trap",
+              "name_en": "Clay Trap"
+            },
+            "Clamping Trap": {
+              "slug": "Clamping_Trap",
+              "name_en": "Clamping Trap"
+            },
+            "Urn Trap": {
+              "slug": "Urn_Trap",
+              "name_en": "Urn Trap"
+            },
+            "Brazier Trap": {
+              "slug": "Brazier_Trap",
+              "name_en": "Brazier Trap"
+            },
+            "Bladed Trap": {
+              "slug": "Bladed_Trap",
+              "name_en": "Bladed Trap"
+            },
+            "Spike Trap": {
+              "slug": "Spike_Trap",
+              "name_en": "Spike Trap"
+            },
+            "Conduit Trap": {
+              "slug": "Conduit_Trap",
+              "name_en": "Conduit Trap"
+            },
+            "Snare Trap": {
+              "slug": "Snare_Trap",
+              "name_en": "Snare Trap"
+            },
+            "Lead Trap": {
+              "slug": "Lead_Trap",
+              "name_en": "Lead Trap"
+            },
+            "Medallion Trap": {
+              "slug": "Medallion_Trap",
+              "name_en": "Medallion Trap"
+            },
+            "Clockwork Trap": {
+              "slug": "Clockwork_Trap",
+              "name_en": "Clockwork Trap"
+            },
+            "Refined Trap": {
+              "slug": "Refined_Trap",
+              "name_en": "Refined Trap"
+            },
+            "Jaw Trap": {
+              "slug": "Jaw_Trap",
+              "name_en": "Jaw Trap"
+            },
+            "Amphora Trap": {
+              "slug": "Amphora_Trap",
+              "name_en": "Amphora Trap"
+            },
+            "Arsonists Trap": {
+              "slug": "Arsonists_Trap",
+              "name_en": "Arsonists Trap"
+            },
+            "Lethal Trap": {
+              "slug": "Lethal_Trap",
+              "name_en": "Lethal Trap"
+            },
+            "Voltaic Trap": {
+              "slug": "Voltaic_Trap",
+              "name_en": "Voltaic Trap"
+            },
+            "Hook Trap": {
+              "slug": "Hook_Trap",
+              "name_en": "Hook Trap"
+            },
+            "Heavy Trap": {
+              "slug": "Heavy_Trap",
+              "name_en": "Heavy Trap"
+            },
+            "Mechanised Trap": {
+              "slug": "Mechanised_Trap",
+              "name_en": "Mechanised Trap"
+            },
+            "Masterwork Trap": {
+              "slug": "Masterwork_Trap",
+              "name_en": "Masterwork Trap"
+            }
+          },
+          "families": {
+            "ColdDamage": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "원소",
+                "냉기",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "냉기 피해 (102—114)~(154—173) 추가",
+                  "en": "Adds (102—114) to (154—173) Cold Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 75,
+                  "kr": "냉기 피해 (77—98)~(115—148) 추가",
+                  "en": "Adds (77—98) to (115—148) Cold Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 65,
+                  "kr": "냉기 피해 (55—74)~(84—111) 추가",
+                  "en": "Adds (55—74) to (84—111) Cold Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 60,
+                  "kr": "냉기 피해 (42—53)~(64—81) 추가",
+                  "en": "Adds (42—53) to (64—81) Cold Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 54,
+                  "kr": "냉기 피해 (29—40)~(45—61) 추가",
+                  "en": "Adds (29—40) to (45—61) Cold Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 46,
+                  "kr": "냉기 피해 (23—28)~(35—43) 추가",
+                  "en": "Adds (23—28) to (35—43) Cold Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 33,
+                  "kr": "냉기 피해 (15—22)~(23—32) 추가",
+                  "en": "Adds (15—22) to (23—32) Cold Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 16,
+                  "kr": "냉기 피해 (9—13)~(14—22) 추가",
+                  "en": "Adds (9—13) to (14—22) Cold Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 8,
+                  "kr": "냉기 피해 (5—8)~(8—13) 추가",
+                  "en": "Adds (5—8) to (8—13) Cold Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 10,
+                  "ilvl": 1,
+                  "kr": "냉기 피해 (2—3)~(4—6) 추가",
+                  "en": "Adds (2—3) to (4—6) Cold Damage",
+                  "weight": 1
+                }
+              ]
+            },
+            "CriticalStrikeChanceIncrease": {
+              "gen": "suffix",
+              "tags": [
+                "공격",
+                "치명타"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 73,
+                  "kr": "치명타 확률 (57—66)% 증가",
+                  "en": "(57—66)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 59,
+                  "kr": "치명타 확률 (47—56)% 증가",
+                  "en": "(47—56)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 44,
+                  "kr": "치명타 확률 (37—46)% 증가",
+                  "en": "(37—46)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 30,
+                  "kr": "치명타 확률 (27—36)% 증가",
+                  "en": "(27—36)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 20,
+                  "kr": "치명타 확률 (17—26)% 증가",
+                  "en": "(17—26)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 1,
+                  "kr": "치명타 확률 (10—16)% 증가",
+                  "en": "(10—16)% increased Critical Hit Chance",
+                  "weight": 1
+                }
+              ]
+            },
+            "CriticalStrikeMultiplier": {
+              "gen": "suffix",
+              "tags": [
+                "피해",
+                "공격",
+                "치명타"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 73,
+                  "kr": "치명타 피해 보너스 +(23—25)%",
+                  "en": "+(23—25)% to Critical Damage Bonus",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 59,
+                  "kr": "치명타 피해 보너스 +(20—22)%",
+                  "en": "+(20—22)% to Critical Damage Bonus",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 44,
+                  "kr": "치명타 피해 보너스 +(17—19)%",
+                  "en": "+(17—19)% to Critical Damage Bonus",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 30,
+                  "kr": "치명타 피해 보너스 +(14—16)%",
+                  "en": "+(14—16)% to Critical Damage Bonus",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 21,
+                  "kr": "치명타 피해 보너스 +(12—13)%",
+                  "en": "+(12—13)% to Critical Damage Bonus",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 8,
+                  "kr": "치명타 피해 보너스 +(10—11)%",
+                  "en": "+(10—11)% to Critical Damage Bonus",
+                  "weight": 1
+                }
+              ]
+            },
+            "Dexterity": {
+              "gen": "suffix",
+              "tags": [
+                "능력치"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 74,
+                  "kr": "민첩 +(31—33)",
+                  "en": "+(31—33) to Dexterity",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 66,
+                  "kr": "민첩 +(28—30)",
+                  "en": "+(28—30) to Dexterity",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 55,
+                  "kr": "민첩 +(25—27)",
+                  "en": "+(25—27) to Dexterity",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 44,
+                  "kr": "민첩 +(21—24)",
+                  "en": "+(21—24) to Dexterity",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 33,
+                  "kr": "민첩 +(17—20)",
+                  "en": "+(17—20) to Dexterity",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 22,
+                  "kr": "민첩 +(13—16)",
+                  "en": "+(13—16) to Dexterity",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 11,
+                  "kr": "민첩 +(9—12)",
+                  "en": "+(9—12) to Dexterity",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "민첩 +(5—8)",
+                  "en": "+(5—8) to Dexterity",
+                  "weight": 1
+                }
+              ]
+            },
+            "FireDamage": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "원소",
+                "화염",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "화염 피해 (123—143)~(187—216) 추가",
+                  "en": "Adds (123—143) to (187—216) Fire Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 75,
+                  "kr": "화염 피해 (93—119)~(142—182) 추가",
+                  "en": "Adds (93—119) to (142—182) Fire Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 65,
+                  "kr": "화염 피해 (67—89)~(102—137) 추가",
+                  "en": "Adds (67—89) to (102—137) Fire Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 60,
+                  "kr": "화염 피해 (51—64)~(77—98) 추가",
+                  "en": "Adds (51—64) to (77—98) Fire Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 54,
+                  "kr": "화염 피해 (36—49)~(54—74) 추가",
+                  "en": "Adds (36—49) to (54—74) Fire Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 46,
+                  "kr": "화염 피해 (27—34)~(41—52) 추가",
+                  "en": "Adds (27—34) to (41—52) Fire Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 33,
+                  "kr": "화염 피해 (17—25)~(27—39) 추가",
+                  "en": "Adds (17—25) to (27—39) Fire Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 16,
+                  "kr": "화염 피해 (10—16)~(17—26) 추가",
+                  "en": "Adds (10—16) to (17—26) Fire Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 8,
+                  "kr": "화염 피해 (5—9)~(9—15) 추가",
+                  "en": "Adds (5—9) to (9—15) Fire Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 10,
+                  "ilvl": 1,
+                  "kr": "화염 피해 (2—4)~(5—7) 추가",
+                  "en": "Adds (2—4) to (5—7) Fire Damage",
+                  "weight": 1
+                }
+              ]
+            },
+            "IncreaseSocketedGemLevel": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "모든 덫 스킬 레벨 +5",
+                  "en": "+5 to Level of all Trap Skills",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 55,
+                  "kr": "모든 덫 스킬 레벨 +4",
+                  "en": "+4 to Level of all Trap Skills",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 36,
+                  "kr": "모든 덫 스킬 레벨 +3",
+                  "en": "+3 to Level of all Trap Skills",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 18,
+                  "kr": "모든 덫 스킬 레벨 +2",
+                  "en": "+2 to Level of all Trap Skills",
+                  "weight": 1
+                }
+              ]
+            },
+            "IncreasedAccuracy": {
+              "gen": "prefix",
+              "tags": [
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 82,
+                  "kr": "정확도 +(551—650)",
+                  "en": "+(551—650) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 76,
+                  "kr": "정확도 +(451—550)",
+                  "en": "+(451—550) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 67,
+                  "kr": "정확도 +(347—450)",
+                  "en": "+(347—450) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 58,
+                  "kr": "정확도 +(237—346)",
+                  "en": "+(237—346) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 48,
+                  "kr": "정확도 +(168—236)",
+                  "en": "+(168—236) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 36,
+                  "kr": "정확도 +(124—167)",
+                  "en": "+(124—167) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 26,
+                  "kr": "정확도 +(85—123)",
+                  "en": "+(85—123) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 18,
+                  "kr": "정확도 +(61—84)",
+                  "en": "+(61—84) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 13,
+                  "kr": "정확도 +(33—60)",
+                  "en": "+(33—60) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 10,
+                  "ilvl": 8,
+                  "kr": "정확도 +(11—32)",
+                  "en": "+(11—32) to Accuracy Rating",
+                  "weight": 1
+                }
+              ]
+            },
+            "IncreasedAttackSpeed": {
+              "gen": "suffix",
+              "tags": [
+                "공격",
+                "속도"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 37,
+                  "kr": "공격 속도 (17—19)% 증가",
+                  "en": "(17—19)% increased Attack Speed",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 30,
+                  "kr": "공격 속도 (14—16)% 증가",
+                  "en": "(14—16)% increased Attack Speed",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 22,
+                  "kr": "공격 속도 (11—13)% 증가",
+                  "en": "(11—13)% increased Attack Speed",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 11,
+                  "kr": "공격 속도 (8—10)% 증가",
+                  "en": "(8—10)% increased Attack Speed",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 1,
+                  "kr": "공격 속도 (5—7)% 증가",
+                  "en": "(5—7)% increased Attack Speed",
+                  "weight": 1
+                }
+              ]
+            },
+            "IncreasedWeaponElementalDamagePercent": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "원소",
+                "화염",
+                "냉기",
+                "번개"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "공격 스킬의 원소 피해 (120—139)% 증가",
+                  "en": "(120—139)% increased Elemental Damage with Attacks",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 60,
+                  "kr": "공격 스킬의 원소 피해 (100—119)% 증가",
+                  "en": "(100—119)% increased Elemental Damage with Attacks",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 46,
+                  "kr": "공격 스킬의 원소 피해 (86—99)% 증가",
+                  "en": "(86—99)% increased Elemental Damage with Attacks",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 33,
+                  "kr": "공격 스킬의 원소 피해 (72—85)% 증가",
+                  "en": "(72—85)% increased Elemental Damage with Attacks",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 16,
+                  "kr": "공격 스킬의 원소 피해 (48—71)% 증가",
+                  "en": "(48—71)% increased Elemental Damage with Attacks",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 4,
+                  "kr": "공격 스킬의 원소 피해 (34—47)% 증가",
+                  "en": "(34—47)% increased Elemental Damage with Attacks",
+                  "weight": 1
+                }
+              ]
+            },
+            "Intelligence": {
+              "gen": "suffix",
+              "tags": [
+                "능력치"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 74,
+                  "kr": "지능 +(31—33)",
+                  "en": "+(31—33) to Intelligence",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 66,
+                  "kr": "지능 +(28—30)",
+                  "en": "+(28—30) to Intelligence",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 55,
+                  "kr": "지능 +(25—27)",
+                  "en": "+(25—27) to Intelligence",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 44,
+                  "kr": "지능 +(21—24)",
+                  "en": "+(21—24) to Intelligence",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 33,
+                  "kr": "지능 +(17—20)",
+                  "en": "+(17—20) to Intelligence",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 22,
+                  "kr": "지능 +(13—16)",
+                  "en": "+(13—16) to Intelligence",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 11,
+                  "kr": "지능 +(9—12)",
+                  "en": "+(9—12) to Intelligence",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "지능 +(5—8)",
+                  "en": "+(5—8) to Intelligence",
+                  "weight": 1
+                }
+              ]
+            },
+            "LifeGainPerTarget": {
+              "gen": "suffix",
+              "tags": [
+                "생명력",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 40,
+                  "kr": "명중한 적 하나당 생명력 5 획득",
+                  "en": "Grants 5 Life per Enemy Hit",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 30,
+                  "kr": "명중한 적 하나당 생명력 4 획득",
+                  "en": "Grants 4 Life per Enemy Hit",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 20,
+                  "kr": "명중한 적 하나당 생명력 3 획득",
+                  "en": "Grants 3 Life per Enemy Hit",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 8,
+                  "kr": "명중한 적 하나당 생명력 2 획득",
+                  "en": "Grants 2 Life per Enemy Hit",
+                  "weight": 1
+                }
+              ]
+            },
+            "LifeGainedFromEnemyDeath": {
+              "gen": "suffix",
+              "tags": [
+                "생명력"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 77,
+                  "kr": "처치한 적 하나당 생명력 (69—84) 획득",
+                  "en": "Gain (69—84) Life per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 66,
+                  "kr": "처치한 적 하나당 생명력 (54—68) 획득",
+                  "en": "Gain (54—68) Life per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 55,
+                  "kr": "처치한 적 하나당 생명력 (41—53) 획득",
+                  "en": "Gain (41—53) Life per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 44,
+                  "kr": "처치한 적 하나당 생명력 (29—40) 획득",
+                  "en": "Gain (29—40) Life per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 33,
+                  "kr": "처치한 적 하나당 생명력 (19—28) 획득",
+                  "en": "Gain (19—28) Life per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 22,
+                  "kr": "처치한 적 하나당 생명력 (10—18) 획득",
+                  "en": "Gain (10—18) Life per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 11,
+                  "kr": "처치한 적 하나당 생명력 (7—9) 획득",
+                  "en": "Gain (7—9) Life per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "처치한 적 하나당 생명력 (4—6) 획득",
+                  "en": "Gain (4—6) Life per enemy killed",
+                  "weight": 1
+                }
+              ]
+            },
+            "LifeLeech": {
+              "gen": "suffix",
+              "tags": [
+                "생명력",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 65,
+                  "kr": "물리 공격 피해의 (9—9.9)%를 생명력으로 흡수",
+                  "en": "Leeches (9—9.9)% of Physical Damage as Life",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 54,
+                  "kr": "물리 공격 피해의 (8—8.9)%를 생명력으로 흡수",
+                  "en": "Leeches (8—8.9)% of Physical Damage as Life",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 38,
+                  "kr": "물리 공격 피해의 (7—7.9)%를 생명력으로 흡수",
+                  "en": "Leeches (7—7.9)% of Physical Damage as Life",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 21,
+                  "kr": "물리 공격 피해의 (6—6.9)%를 생명력으로 흡수",
+                  "en": "Leeches (6—6.9)% of Physical Damage as Life",
+                  "weight": 1
+                }
+              ]
+            },
+            "LightRadiusAndAccuracy": {
+              "gen": "suffix",
+              "tags": [
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 30,
+                  "kr": "정확도 +(41—60) / 시야 반경 15% 증가",
+                  "en": "+(41—60) to Accuracy Rating / 15% increased Light Radius",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 15,
+                  "kr": "정확도 +(21—40) / 시야 반경 10% 증가",
+                  "en": "+(21—40) to Accuracy Rating / 10% increased Light Radius",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 8,
+                  "kr": "정확도 +(10—20) / 시야 반경 5% 증가",
+                  "en": "+(10—20) to Accuracy Rating / 5% increased Light Radius",
+                  "weight": 1
+                }
+              ]
+            },
+            "LightningDamage": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "원소",
+                "번개",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "번개 피해 (1—18)~(283—328) 추가",
+                  "en": "Adds (1—18) to (283—328) Lightning Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 75,
+                  "kr": "번개 피해 (1—15)~(219—275) 추가",
+                  "en": "Adds (1—15) to (219—275) Lightning Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 65,
+                  "kr": "번개 피해 (1—12)~(154—212) 추가",
+                  "en": "Adds (1—12) to (154—212) Lightning Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 60,
+                  "kr": "번개 피해 (1—8)~(117—149) 추가",
+                  "en": "Adds (1—8) to (117—149) Lightning Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 54,
+                  "kr": "번개 피해 (1—6)~(85—112) 추가",
+                  "en": "Adds (1—6) to (85—112) Lightning Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 46,
+                  "kr": "번개 피해 (1—4)~(73—81) 추가",
+                  "en": "Adds (1—4) to (73—81) Lightning Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 33,
+                  "kr": "번개 피해 (1—4)~(48—70) 추가",
+                  "en": "Adds (1—4) to (48—70) Lightning Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 16,
+                  "kr": "번개 피해 (1—3)~(28—40) 추가",
+                  "en": "Adds (1—3) to (28—40) Lightning Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 8,
+                  "kr": "번개 피해 (1—2)~(17—25) 추가",
+                  "en": "Adds (1—2) to (17—25) Lightning Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 10,
+                  "ilvl": 1,
+                  "kr": "번개 피해 1~(6—10) 추가",
+                  "en": "Adds 1 to (6—10) Lightning Damage",
+                  "weight": 1
+                }
+              ]
+            },
+            "LocalAttributeRequirements": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 60,
+                  "kr": "능력치 요구사항 35% 감소",
+                  "en": "35% reduced Attribute Requirements",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 52,
+                  "kr": "능력치 요구사항 30% 감소",
+                  "en": "30% reduced Attribute Requirements",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 40,
+                  "kr": "능력치 요구사항 25% 감소",
+                  "en": "25% reduced Attribute Requirements",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 32,
+                  "kr": "능력치 요구사항 20% 감소",
+                  "en": "20% reduced Attribute Requirements",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 24,
+                  "kr": "능력치 요구사항 15% 감소",
+                  "en": "15% reduced Attribute Requirements",
+                  "weight": 1
+                }
+              ]
+            },
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "물리 피해 (75—79)% 증가 / 정확도 +(175—200)",
+                  "en": "(75—79)% increased Physical Damage / +(175—200) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 70,
+                  "kr": "물리 피해 (65—74)% 증가 / 정확도 +(150—174)",
+                  "en": "(65—74)% increased Physical Damage / +(150—174) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 65,
+                  "kr": "물리 피해 (55—64)% 증가 / 정확도 +(124—149)",
+                  "en": "(55—64)% increased Physical Damage / +(124—149) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 54,
+                  "kr": "물리 피해 (45—54)% 증가 / 정확도 +(98—123)",
+                  "en": "(45—54)% increased Physical Damage / +(98—123) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 38,
+                  "kr": "물리 피해 (35—44)% 증가 / 정확도 +(73—97)",
+                  "en": "(35—44)% increased Physical Damage / +(73—97) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 23,
+                  "kr": "물리 피해 (25—34)% 증가 / 정확도 +(47—72)",
+                  "en": "(25—34)% increased Physical Damage / +(47—72) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 14,
+                  "kr": "물리 피해 (20—24)% 증가 / 정확도 +(21—46)",
+                  "en": "(20—24)% increased Physical Damage / +(21—46) to Accuracy Rating",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 8,
+                  "kr": "물리 피해 (15—19)% 증가 / 정확도 +(16—20)",
+                  "en": "(15—19)% increased Physical Damage / +(16—20) to Accuracy Rating",
+                  "weight": 1
+                }
+              ]
+            },
+            "LocalPhysicalDamagePercent": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 82,
+                  "kr": "물리 피해 (170—179)% 증가",
+                  "en": "(170—179)% increased Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 75,
+                  "kr": "물리 피해 (155—169)% 증가",
+                  "en": "(155—169)% increased Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 60,
+                  "kr": "물리 피해 (135—154)% 증가",
+                  "en": "(135—154)% increased Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 46,
+                  "kr": "물리 피해 (110—134)% 증가",
+                  "en": "(110—134)% increased Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 33,
+                  "kr": "물리 피해 (85—109)% 증가",
+                  "en": "(85—109)% increased Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 16,
+                  "kr": "물리 피해 (65—84)% 증가",
+                  "en": "(65—84)% increased Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 8,
+                  "kr": "물리 피해 (50—64)% 증가",
+                  "en": "(50—64)% increased Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "물리 피해 (40—49)% 증가",
+                  "en": "(40—49)% increased Physical Damage",
+                  "weight": 1
+                }
+              ]
+            },
+            "ManaGainedFromEnemyDeath": {
+              "gen": "suffix",
+              "tags": [
+                "마나"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 78,
+                  "kr": "처치한 적 하나당 마나 (36—45) 획득",
+                  "en": "Gain (36—45) Mana per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 67,
+                  "kr": "처치한 적 하나당 마나 (28—35) 획득",
+                  "en": "Gain (28—35) Mana per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 56,
+                  "kr": "처치한 적 하나당 마나 (21—27) 획득",
+                  "en": "Gain (21—27) Mana per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 45,
+                  "kr": "처치한 적 하나당 마나 (15—20) 획득",
+                  "en": "Gain (15—20) Mana per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 34,
+                  "kr": "처치한 적 하나당 마나 (10—14) 획득",
+                  "en": "Gain (10—14) Mana per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 23,
+                  "kr": "처치한 적 하나당 마나 (6—9) 획득",
+                  "en": "Gain (6—9) Mana per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 12,
+                  "kr": "처치한 적 하나당 마나 (4—5) 획득",
+                  "en": "Gain (4—5) Mana per enemy killed",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "처치한 적 하나당 마나 (2—3) 획득",
+                  "en": "Gain (2—3) Mana per enemy killed",
+                  "weight": 1
+                }
+              ]
+            },
+            "ManaLeech": {
+              "gen": "suffix",
+              "tags": [
+                "마나",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 65,
+                  "kr": "물리 공격 피해의 (8—8.9)%를 마나로 흡수",
+                  "en": "Leeches (8—8.9)% of Physical Damage as Mana",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 54,
+                  "kr": "물리 공격 피해의 (7—7.9)%를 마나로 흡수",
+                  "en": "Leeches (7—7.9)% of Physical Damage as Mana",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 38,
+                  "kr": "물리 공격 피해의 (6—6.9)%를 마나로 흡수",
+                  "en": "Leeches (6—6.9)% of Physical Damage as Mana",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 21,
+                  "kr": "물리 공격 피해의 (5—5.9)%를 마나로 흡수",
+                  "en": "Leeches (5—5.9)% of Physical Damage as Mana",
+                  "weight": 1
+                }
+              ]
+            },
+            "PhysicalDamage": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 75,
+                  "kr": "물리 피해 (34—51)~(58—86) 추가",
+                  "en": "Adds (34—51) to (58—86) Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 65,
+                  "kr": "물리 피해 (27—41)~(46—69) 추가",
+                  "en": "Adds (27—41) to (46—69) Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 60,
+                  "kr": "물리 피해 (21—32)~(36—54) 추가",
+                  "en": "Adds (21—32) to (36—54) Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 54,
+                  "kr": "물리 피해 (17—27)~(30—45) 추가",
+                  "en": "Adds (17—27) to (30—45) Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 46,
+                  "kr": "물리 피해 (13—20)~(23—34) 추가",
+                  "en": "Adds (13—20) to (23—34) Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 33,
+                  "kr": "물리 피해 (10—16)~(18—28) 추가",
+                  "en": "Adds (10—16) to (18—28) Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 16,
+                  "kr": "물리 피해 (7—11)~(14—21) 추가",
+                  "en": "Adds (7—11) to (14—21) Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 8,
+                  "kr": "물리 피해 (5—8)~(9—14) 추가",
+                  "en": "Adds (5—8) to (9—14) Physical Damage",
+                  "weight": 1
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 1,
+                  "kr": "물리 피해 (2—3)~(5—7) 추가",
+                  "en": "Adds (2—3) to (5—7) Physical Damage",
+                  "weight": 1
+                }
+              ]
+            },
+            "TrapCooldownRecoveryWeapon": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 80,
+                  "kr": "덫 투척에 대한 재사용 대기시간 회복 속도 (32—38)% 증가",
+                  "en": "(32—38)% increased Cooldown Recovery Rate for throwing Traps",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 66,
+                  "kr": "덫 투척에 대한 재사용 대기시간 회복 속도 (24—31)% 증가",
+                  "en": "(24—31)% increased Cooldown Recovery Rate for throwing Traps",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 42,
+                  "kr": "덫 투척에 대한 재사용 대기시간 회복 속도 (15—23)% 증가",
+                  "en": "(15—23)% increased Cooldown Recovery Rate for throwing Traps",
+                  "weight": 1
+                }
+              ]
+            },
+            "TrapGlobalLimit": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 70,
+                  "kr": "덫 제한 +2",
+                  "en": "+2 to Trap Limit",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 50,
+                  "kr": "덫 제한 +1",
+                  "en": "+1 to Trap Limit",
+                  "weight": 1
+                }
+              ]
+            }
+          }
+        }
+      },
+      "essence_offers": [
+        {
+          "slug": "Greater_Essence_of_Abrasion",
+          "name_kr": "상위 마모의 에센스",
+          "family": "PhysicalDamage",
+          "note": "물리 플랫 추가",
+          "mods": [
+            "양손 근접 무기, 덫 또는 석궁: 물리 피해 (21—32)~(36—54) 추가"
+          ]
+        },
+        {
+          "slug": "Greater_Essence_of_Flames",
+          "name_kr": "상위 화염의 에센스",
+          "family": "FireDamage",
+          "note": "화염 플랫 추가",
+          "mods": [
+            "양손 근접 무기, 덫 또는 석궁: 화염 피해 (51—64)~(77—98) 추가"
+          ]
+        },
+        {
+          "slug": "Greater_Essence_of_Ice",
+          "name_kr": "상위 얼음의 에센스",
+          "family": "ColdDamage",
+          "note": "냉기 플랫 추가",
+          "mods": [
+            "양손 근접 무기, 덫 또는 석궁: 냉기 피해 (42—53)~(64—81) 추가"
+          ]
+        },
+        {
+          "slug": "Greater_Essence_of_Electricity",
+          "name_kr": "상위 전기의 에센스",
+          "family": "LightningDamage",
+          "note": "번개 플랫 추가",
+          "mods": [
+            "양손 근접 무기, 덫 또는 석궁: 번개 피해 (1—8)~(117—149) 추가"
+          ]
+        }
+      ],
+      "archetypes": {
+        "attack": {
+          "name": "공격",
+          "tag": "공격",
+          "core_families": [
+            "IncreasedLife",
+            "MaximumLifeIncreasePercent",
+            "MovementVelocity",
+            "DefencesPercent",
+            "BaseLocalDefences",
+            "BaseLocalDefencesAndLife",
+            "BaseLocalDefencesAndDefencePercent",
+            "BaseLocalDefencesAndMana",
+            "FireResistance",
+            "ColdResistance",
+            "LightningResistance",
+            "ChaosResistance",
+            "AllResistances",
+            "MaximumResistances",
+            "MaximumChaosResistance",
+            "MaximumFireResist",
+            "MaximumColdResist",
+            "MaximumLightningResistance",
+            "IncreasedShieldBlockPercentage",
+            "ReducedPhysicalDamageTaken",
+            "ArmourAppliesToElementalDamage",
+            "EvasionAppliesToDeflection",
+            "EnergyShieldRegeneration",
+            "BaseSpirit",
+            "LocalPhysicalDamagePercent",
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+            "PhysicalDamage",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "IncreasedWeaponElementalDamagePercent",
+            "IncreasedAttackSpeed",
+            "CriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier",
+            "IncreaseSocketedGemLevel",
+            "DamageWithWeaponTypeSkill",
+            "AdditionalArrows",
+            "ChanceToPierce",
+            "AdditionalAmmo",
+            "AdditionalShadeLimit",
+            "AftershockChance",
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
+          ],
+          "support_families": [
+            "Strength",
+            "Dexterity",
+            "Intelligence",
+            "AllAttributes",
+            "IncreasedMana",
+            "MaximumManaIncreasePercent",
+            "ManaRegeneration",
+            "LifeRegeneration",
+            "StunThreshold",
+            "IncreasedEnergyShield",
+            "EnergyShieldPercent",
+            "EvasionRatingPercent",
+            "IncreasedEvasionRating",
+            "ReducedAilmentDuration",
+            "BeltFlaskChargesGained",
+            "BeltCharmChargesGained",
+            "BeltFlaskChargesUsed",
+            "BeltCharmChargesUsed",
+            "BeltFlaskRecoveryRate",
+            "FlaskChargeGeneration",
+            "BeltCharmDuration",
+            "IncreasedPhysicalDamageReductionRating",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix",
+            "IncreasedPhysicalDamageReductionRatingPercent",
+            "DefencesPercentAndStunThreshold",
+            "ReducedExtraDamageFromCrits",
+            "IncreasedAccuracy",
+            "ProjectileSpeed",
+            "LifeLeech",
+            "ManaLeech",
+            "LifeGainedFromEnemyDeath",
+            "ManaGainedFromEnemyDeath",
+            "AilmentEffect",
+            "StunDamageIncrease",
+            "ArmourBreak",
+            "MaximumRage",
+            "GloryGeneration",
+            "PercentDamageGoesToMana",
+            "DamageTakenGainedAsLife",
+            "AdditionalChargeChance",
+            "GrenadeCooldownUse",
+            "FissureChance",
+            "MaximumDarkness"
+          ],
+          "dead_families": [
+            "LightRadiusAndAccuracy",
+            "LightRadiusAndManaRegeneration",
+            "LifeGainPerTarget",
+            "Thorns",
+            "LocalAttributeRequirements",
+            "MovementVelocityPenalty",
+            "WeaponCasterDamagePrefix",
+            "SpellDamage",
+            "SpellDamageAndMana",
+            "IncreasedCastSpeed",
+            "MinionLife"
+          ]
+        },
+        "spell": {
+          "name": "주문",
+          "tag": "주문",
+          "core_families": [
+            "IncreasedLife",
+            "MaximumLifeIncreasePercent",
+            "MovementVelocity",
+            "DefencesPercent",
+            "BaseLocalDefences",
+            "BaseLocalDefencesAndLife",
+            "BaseLocalDefencesAndDefencePercent",
+            "BaseLocalDefencesAndMana",
+            "FireResistance",
+            "ColdResistance",
+            "LightningResistance",
+            "ChaosResistance",
+            "AllResistances",
+            "MaximumResistances",
+            "MaximumChaosResistance",
+            "MaximumFireResist",
+            "MaximumColdResist",
+            "MaximumLightningResistance",
+            "IncreasedShieldBlockPercentage",
+            "ReducedPhysicalDamageTaken",
+            "ArmourAppliesToElementalDamage",
+            "EvasionAppliesToDeflection",
+            "EnergyShieldRegeneration",
+            "BaseSpirit",
+            "WeaponCasterDamagePrefix",
+            "SpellDamage",
+            "SpellDamageAndMana",
+            "IncreasedCastSpeed",
+            "SpellCriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier",
+            "IncreaseSocketedGemLevel",
+            "IncreasedChaosDamage",
+            "FireDamagePercentage",
+            "ColdDamagePercentage",
+            "LightningDamagePercentage",
+            "SpellsFire2AdditionalProjectileChance",
+            "IncreasedDecay",
+            "WitheredEffect"
+          ],
+          "support_families": [
+            "Strength",
+            "Dexterity",
+            "Intelligence",
+            "AllAttributes",
+            "IncreasedMana",
+            "MaximumManaIncreasePercent",
+            "ManaRegeneration",
+            "LifeRegeneration",
+            "StunThreshold",
+            "IncreasedEnergyShield",
+            "EnergyShieldPercent",
+            "EvasionRatingPercent",
+            "IncreasedEvasionRating",
+            "ReducedAilmentDuration",
+            "BeltFlaskChargesGained",
+            "BeltCharmChargesGained",
+            "BeltFlaskChargesUsed",
+            "BeltCharmChargesUsed",
+            "BeltFlaskRecoveryRate",
+            "FlaskChargeGeneration",
+            "BeltCharmDuration",
+            "IncreasedPhysicalDamageReductionRating",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix",
+            "IncreasedPhysicalDamageReductionRatingPercent",
+            "DefencesPercentAndStunThreshold",
+            "ReducedExtraDamageFromCrits",
+            "FreezeDamageIncrease",
+            "IgniteChanceIncrease",
+            "ShockChanceIncrease",
+            "CurseEffectiveness",
+            "ExposureEffect",
+            "ElementalInfusion"
+          ],
+          "dead_families": [
+            "LightRadiusAndAccuracy",
+            "LightRadiusAndManaRegeneration",
+            "LifeGainPerTarget",
+            "Thorns",
+            "LocalAttributeRequirements",
+            "MovementVelocityPenalty",
+            "PhysicalDamage",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "IncreasedAttackSpeed",
+            "IncreasedAccuracy",
+            "MinionLife"
+          ]
+        },
+        "minion": {
+          "name": "소환",
+          "tag": "소환",
+          "core_families": [
+            "IncreasedLife",
+            "MaximumLifeIncreasePercent",
+            "MovementVelocity",
+            "DefencesPercent",
+            "BaseLocalDefences",
+            "BaseLocalDefencesAndLife",
+            "BaseLocalDefencesAndDefencePercent",
+            "BaseLocalDefencesAndMana",
+            "FireResistance",
+            "ColdResistance",
+            "LightningResistance",
+            "ChaosResistance",
+            "AllResistances",
+            "MaximumResistances",
+            "MaximumChaosResistance",
+            "MaximumFireResist",
+            "MaximumColdResist",
+            "MaximumLightningResistance",
+            "IncreasedShieldBlockPercentage",
+            "ReducedPhysicalDamageTaken",
+            "ArmourAppliesToElementalDamage",
+            "EvasionAppliesToDeflection",
+            "EnergyShieldRegeneration",
+            "BaseSpirit",
+            "MinionLife",
+            "AllDamage",
+            "LocalIncreasedSpiritPercent",
+            "LocalIncreasedSpiritAndMana",
+            "IncreaseSocketedGemLevel",
+            "PresenceRadius",
+            "IncreasedCastSpeed"
+          ],
+          "support_families": [
+            "Strength",
+            "Dexterity",
+            "Intelligence",
+            "AllAttributes",
+            "IncreasedMana",
+            "MaximumManaIncreasePercent",
+            "ManaRegeneration",
+            "LifeRegeneration",
+            "StunThreshold",
+            "IncreasedEnergyShield",
+            "EnergyShieldPercent",
+            "EvasionRatingPercent",
+            "IncreasedEvasionRating",
+            "ReducedAilmentDuration",
+            "BeltFlaskChargesGained",
+            "BeltCharmChargesGained",
+            "BeltFlaskChargesUsed",
+            "BeltCharmChargesUsed",
+            "BeltFlaskRecoveryRate",
+            "FlaskChargeGeneration",
+            "BeltCharmDuration",
+            "IncreasedPhysicalDamageReductionRating",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix",
+            "IncreasedPhysicalDamageReductionRatingPercent",
+            "DefencesPercentAndStunThreshold",
+            "ReducedExtraDamageFromCrits",
+            "IncreasedAttackSpeed",
+            "CriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier"
+          ],
+          "dead_families": [
+            "LightRadiusAndAccuracy",
+            "LightRadiusAndManaRegeneration",
+            "LifeGainPerTarget",
+            "Thorns",
+            "LocalAttributeRequirements",
+            "MovementVelocityPenalty",
+            "PhysicalDamage",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "SpellDamage",
+            "WeaponCasterDamagePrefix"
+          ]
+        }
+      }
+    },
+    "Talismans": {
+      "name_kr": "부적",
+      "category": "talisman",
+      "aliases": [
+        "Talisman",
+        "부적",
+        "부적"
+      ],
+      "core_families": [
+        "LocalPhysicalDamagePercent",
+        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+        "PhysicalDamage",
+        "IncreasedWeaponElementalDamagePercent",
+        "FireDamage",
+        "ColdDamage",
+        "LightningDamage",
+        "IncreasedAttackSpeed",
+        "CriticalStrikeChanceIncrease",
+        "CriticalStrikeMultiplier",
+        "IncreaseSocketedGemLevel",
+        "WarcriesExertAnAdditionalAttack",
+        "DruidShapeshiftEffect"
+      ],
+      "support_families": [
+        "IncreasedAccuracy",
+        "Strength",
+        "Intelligence",
+        "LifeLeech",
+        "ManaLeech",
+        "LifeGainedFromEnemyDeath",
+        "ManaGainedFromEnemyDeath",
+        "StunDamageIncrease",
+        "MaximumRage",
+        "GloryGeneration",
+        "AdditionalChargeChance"
+      ],
+      "combos": [
+        {
+          "name": "물리 핵심 2종(물리% + 플랫 물리)",
+          "families": [
+            "LocalPhysicalDamagePercent",
+            "PhysicalDamage"
+          ]
+        },
+        {
+          "name": "물리 하이브리드(물리%+정확도 + 플랫 물리)",
+          "families": [
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+            "PhysicalDamage"
+          ]
+        },
+        {
+          "name": "원소 공격(원소 피해% + 원소 플랫)",
+          "families": [
+            "IncreasedWeaponElementalDamagePercent",
+            [
+              "FireDamage",
+              "ColdDamage",
+              "LightningDamage"
+            ]
+          ]
+        },
+        {
+          "name": "물리% + 공격 속도",
+          "families": [
+            "LocalPhysicalDamagePercent",
+            "IncreasedAttackSpeed"
+          ]
+        },
+        {
+          "name": "물리% + 치명타 확률",
+          "families": [
+            "LocalPhysicalDamagePercent",
+            "CriticalStrikeChanceIncrease"
+          ]
+        },
+        {
+          "name": "근접 스킬 레벨 + 공격 속도",
+          "families": [
+            "IncreaseSocketedGemLevel",
+            "IncreasedAttackSpeed"
+          ]
+        },
+        {
+          "name": "형태 변환 보너스% + 공격 속도",
+          "families": [
+            "DruidShapeshiftEffect",
+            "IncreasedAttackSpeed"
+          ]
+        }
+      ],
+      "standalone_s": [
+        {
+          "family": "IncreaseSocketedGemLevel",
+          "tier": 1,
+          "note": "모든 근접 스킬 레벨 +5 (T1, ilvl81, weight 100) — 단독 S급"
+        },
+        {
+          "family": "LocalPhysicalDamagePercent",
+          "tier": 1,
+          "note": "물리 피해 170~179% T1 (weight 25) — 단독으로도 판매 가치"
+        }
+      ],
+      "dead_families": [
+        "LightRadiusAndAccuracy",
+        "LifeGainPerTarget",
+        "LocalAttributeRequirements"
+      ],
+      "variants": {
+        "Talismans": {
+          "name_kr": "부적",
+          "ilvl_cut": {
+            "core_t1": 82,
+            "core_t2": 75,
+            "any_t1_min": 45
+          },
+          "core_families": [
+            "LocalPhysicalDamagePercent",
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+            "PhysicalDamage",
+            "IncreasedWeaponElementalDamagePercent",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "IncreasedAttackSpeed",
+            "CriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier",
+            "IncreaseSocketedGemLevel",
+            "WarcriesExertAnAdditionalAttack",
+            "DruidShapeshiftEffect"
+          ],
+          "top_bases": [
+            {
+              "slug": "Maji_Talisman",
+              "name_kr": "마지 부적",
+              "name_en": "Maji Talisman",
+              "req_level": 79,
+              "implicit": "격노 최대치 +(7—10)",
+              "properties": [
+                "물리 피해: 62-115",
+                "치명타 명중 확률: 8%",
+                "초당 공격 횟수: 1.2",
+                "무기 범위: 1.2"
+              ]
+            },
+            {
+              "slug": "Fungal_Talisman",
+              "name_kr": "버섯 부적",
+              "name_en": "Fungal Talisman",
+              "req_level": 78,
+              "implicit": "",
+              "properties": [
+                "물리 피해: 70-117",
+                "치명타 명중 확률: 8%",
+                "초당 공격 횟수: 1.3",
+                "무기 범위: 1.2"
+              ]
+            },
+            {
+              "slug": "Jade_Talisman",
+              "name_kr": "비취 부적",
+              "name_en": "Jade Talisman",
+              "req_level": 78,
+              "implicit": "",
+              "properties": [
+                "물리 피해: 92-138",
+                "치명타 명중 확률: 5%",
+                "초당 공격 횟수: 1.1",
+                "무기 범위: 1.2"
+              ]
+            },
+            {
+              "slug": "Fang_Talisman",
+              "name_kr": "송곳니 부적",
+              "name_en": "Fang Talisman",
+              "req_level": 77,
+              "implicit": "소환수가 주는 피해 (30—50)% 증가",
+              "properties": [
+                "물리 피해: 74-124",
+                "치명타 명중 확률: 8%",
+                "초당 공격 횟수: 1.2",
+                "무기 범위: 1.2"
+              ]
+            },
+            {
+              "slug": "Thunder_Talisman",
+              "name_kr": "천둥 부적",
+              "name_en": "Thunder Talisman",
+              "req_level": 77,
+              "implicit": "",
+              "properties": [
+                "물리 피해: 27.3-155.4",
+                "번개 피해: 11.7-66.6",
+                "치명타 명중 확률: 8%",
+                "초당 공격 횟수: 1.2",
+                "무기 범위: 1.2"
+              ]
+            },
+            {
+              "slug": "Alpha_Talisman",
+              "name_kr": "우두머리 부적",
+              "name_en": "Alpha Talisman",
+              "req_level": 75,
+              "implicit": "막기 확률 +(14—18)%",
+              "properties": [
+                "물리 피해: 71-107",
+                "치명타 명중 확률: 9%",
+                "초당 공격 횟수: 1.25",
+                "무기 범위: 1.2"
+              ]
+            }
+          ],
+          "base_names": {
+            "Changeling Talisman": {
+              "slug": "Changeling_Talisman",
+              "name_en": "Changeling Talisman"
+            },
+            "Nettle Talisman": {
+              "slug": "Nettle_Talisman",
+              "name_en": "Nettle Talisman"
+            },
+            "Cinderbark Talisman": {
+              "slug": "Cinderbark_Talisman",
+              "name_en": "Cinderbark Talisman"
+            },
+            "Familial Talisman": {
+              "slug": "Familial_Talisman",
+              "name_en": "Familial Talisman"
+            },
+            "Frenzied Talisman": {
+              "slug": "Frenzied_Talisman",
+              "name_en": "Frenzied Talisman"
+            },
+            "Primal Talisman": {
+              "slug": "Primal_Talisman",
+              "name_en": "Primal Talisman"
+            },
+            "Rabid Talisman": {
+              "slug": "Rabid_Talisman",
+              "name_en": "Rabid Talisman"
+            },
+            "Vicious Talisman": {
+              "slug": "Vicious_Talisman",
+              "name_en": "Vicious Talisman"
+            },
+            "Voltfang Talisman": {
+              "slug": "Voltfang_Talisman",
+              "name_en": "Voltfang Talisman"
+            },
+            "Lumbering Talisman": {
+              "slug": "Lumbering_Talisman",
+              "name_en": "Lumbering Talisman"
+            },
+            "Roaring Talisman": {
+              "slug": "Roaring_Talisman",
+              "name_en": "Roaring Talisman"
+            },
+            "Wingbeat Talisman": {
+              "slug": "Wingbeat_Talisman",
+              "name_en": "Wingbeat Talisman"
+            },
+            "Condemned Talisman": {
+              "slug": "Condemned_Talisman",
+              "name_en": "Condemned Talisman"
+            },
+            "Howling Talisman": {
+              "slug": "Howling_Talisman",
+              "name_en": "Howling Talisman"
+            },
+            "Fury Talisman": {
+              "slug": "Fury_Talisman",
+              "name_en": "Fury Talisman"
+            },
+            "Cruel Talisman": {
+              "slug": "Cruel_Talisman",
+              "name_en": "Cruel Talisman"
+            },
+            "Runeforged Changeling Talisman": {
+              "slug": "Runeforged_Changeling_Talisman",
+              "name_en": "Runeforged Changeling Talisman"
+            },
+            "Runeforged Nettle Talisman": {
+              "slug": "Runeforged_Nettle_Talisman",
+              "name_en": "Runeforged Nettle Talisman"
+            },
+            "Runemastered Nettle Talisman": {
+              "slug": "Runemastered_Nettle_Talisman",
+              "name_en": "Runemastered Nettle Talisman"
+            },
+            "Runeforged Familial Talisman": {
+              "slug": "Runeforged_Familial_Talisman",
+              "name_en": "Runeforged Familial Talisman"
+            },
+            "Runemastered Familial Talisman": {
+              "slug": "Runemastered_Familial_Talisman",
+              "name_en": "Runemastered Familial Talisman"
+            },
+            "Runeforged Vicious Talisman": {
+              "slug": "Runeforged_Vicious_Talisman",
+              "name_en": "Runeforged Vicious Talisman"
+            },
+            "Spiny Talisman": {
+              "slug": "Spiny_Talisman",
+              "name_en": "Spiny Talisman"
+            },
+            "Ashbark Talisman": {
+              "slug": "Ashbark_Talisman",
+              "name_en": "Ashbark Talisman"
+            },
+            "Fang Talisman": {
+              "slug": "Fang_Talisman",
+              "name_en": "Fang Talisman"
+            },
+            "Fungal Talisman": {
+              "slug": "Fungal_Talisman",
+              "name_en": "Fungal Talisman"
+            },
+            "Alpha Talisman": {
+              "slug": "Alpha_Talisman",
+              "name_en": "Alpha Talisman"
+            },
+            "Maji Talisman": {
+              "slug": "Maji_Talisman",
+              "name_en": "Maji Talisman"
+            },
+            "Wildwood Talisman": {
+              "slug": "Wildwood_Talisman",
+              "name_en": "Wildwood Talisman"
+            },
+            "Thunder Talisman": {
+              "slug": "Thunder_Talisman",
+              "name_en": "Thunder Talisman"
+            },
+            "Jade Talisman": {
+              "slug": "Jade_Talisman",
+              "name_en": "Jade Talisman"
+            }
+          },
+          "families": {
+            "AdditionalChargeChance": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 50,
+                  "kr": "인내 충전 획득 시 (30—50)% 확률로 인내 충전 1개 추가 획득",
+                  "en": "(30—50)% chance when you gain an Endurance Charge to gain an additional Endurance Charge",
+                  "weight": 1
+                },
+                {
+                  "tier": 1,
+                  "ilvl": 50,
+                  "kr": "권능 충전 획득 시 (30—50)% 확률로 권능 충전 1개 추가 획득",
+                  "en": "(30—50)% chance when you gain a Power Charge to gain an additional Power Charge",
+                  "weight": 1
+                }
+              ]
+            },
+            "ColdDamage": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "원소",
+                "냉기",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "냉기 피해 (102—114)~(154—173) 추가",
+                  "en": "Adds (102—114) to (154—173) Cold Damage",
+                  "weight": 100
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 75,
+                  "kr": "냉기 피해 (77—98)~(115—148) 추가",
+                  "en": "Adds (77—98) to (115—148) Cold Damage",
+                  "weight": 250
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 65,
+                  "kr": "냉기 피해 (55—74)~(84—111) 추가",
+                  "en": "Adds (55—74) to (84—111) Cold Damage",
+                  "weight": 400
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 60,
+                  "kr": "냉기 피해 (42—53)~(64—81) 추가",
+                  "en": "Adds (42—53) to (64—81) Cold Damage",
+                  "weight": 600
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 54,
+                  "kr": "냉기 피해 (29—40)~(45—61) 추가",
+                  "en": "Adds (29—40) to (45—61) Cold Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 46,
+                  "kr": "냉기 피해 (23—28)~(35—43) 추가",
+                  "en": "Adds (23—28) to (35—43) Cold Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 33,
+                  "kr": "냉기 피해 (15—22)~(23—32) 추가",
+                  "en": "Adds (15—22) to (23—32) Cold Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 16,
+                  "kr": "냉기 피해 (9—13)~(14—22) 추가",
+                  "en": "Adds (9—13) to (14—22) Cold Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 8,
+                  "kr": "냉기 피해 (5—8)~(8—13) 추가",
+                  "en": "Adds (5—8) to (8—13) Cold Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 10,
+                  "ilvl": 1,
+                  "kr": "냉기 피해 (2—3)~(4—6) 추가",
+                  "en": "Adds (2—3) to (4—6) Cold Damage",
+                  "weight": 1000
+                }
+              ]
+            },
+            "CriticalStrikeChanceIncrease": {
+              "gen": "suffix",
+              "tags": [
+                "공격",
+                "치명타"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 73,
+                  "kr": "치명타 확률 (57—66)% 증가",
+                  "en": "(57—66)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 59,
+                  "kr": "치명타 확률 (47—56)% 증가",
+                  "en": "(47—56)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 44,
+                  "kr": "치명타 확률 (37—46)% 증가",
+                  "en": "(37—46)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 30,
+                  "kr": "치명타 확률 (27—36)% 증가",
+                  "en": "(27—36)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 20,
+                  "kr": "치명타 확률 (17—26)% 증가",
+                  "en": "(17—26)% increased Critical Hit Chance",
+                  "weight": 1
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 1,
+                  "kr": "치명타 확률 (10—16)% 증가",
+                  "en": "(10—16)% increased Critical Hit Chance",
+                  "weight": 1
+                }
+              ]
+            },
+            "CriticalStrikeMultiplier": {
+              "gen": "suffix",
+              "tags": [
+                "피해",
+                "공격",
+                "치명타"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 73,
+                  "kr": "치명타 피해 보너스 +(23—25)%",
+                  "en": "+(23—25)% to Critical Damage Bonus",
+                  "weight": 125
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 59,
+                  "kr": "치명타 피해 보너스 +(20—22)%",
+                  "en": "+(20—22)% to Critical Damage Bonus",
+                  "weight": 250
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 44,
+                  "kr": "치명타 피해 보너스 +(17—19)%",
+                  "en": "+(17—19)% to Critical Damage Bonus",
+                  "weight": 500
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 30,
+                  "kr": "치명타 피해 보너스 +(14—16)%",
+                  "en": "+(14—16)% to Critical Damage Bonus",
+                  "weight": 1000
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 21,
+                  "kr": "치명타 피해 보너스 +(12—13)%",
+                  "en": "+(12—13)% to Critical Damage Bonus",
+                  "weight": 1000
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 8,
+                  "kr": "치명타 피해 보너스 +(10—11)%",
+                  "en": "+(10—11)% to Critical Damage Bonus",
+                  "weight": 1000
+                }
+              ]
+            },
+            "DruidShapeshiftEffect": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 75,
+                  "kr": "형태 변환 형상으로 받는 보너스 (20—30)% 증가",
+                  "en": "(20—30)% increased bonuses gained from Shapeshifting forms",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 55,
+                  "kr": "형태 변환 형상으로 받는 보너스 (10—19)% 증가",
+                  "en": "(10—19)% increased bonuses gained from Shapeshifting forms",
+                  "weight": 1
+                }
+              ]
+            },
+            "FireDamage": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "원소",
+                "화염",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "화염 피해 (123—143)~(187—216) 추가",
+                  "en": "Adds (123—143) to (187—216) Fire Damage",
+                  "weight": 110
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 75,
+                  "kr": "화염 피해 (93—119)~(142—182) 추가",
+                  "en": "Adds (93—119) to (142—182) Fire Damage",
+                  "weight": 275
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 65,
+                  "kr": "화염 피해 (67—89)~(102—137) 추가",
+                  "en": "Adds (67—89) to (102—137) Fire Damage",
+                  "weight": 440
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 60,
+                  "kr": "화염 피해 (51—64)~(77—98) 추가",
+                  "en": "Adds (51—64) to (77—98) Fire Damage",
+                  "weight": 660
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 54,
+                  "kr": "화염 피해 (36—49)~(54—74) 추가",
+                  "en": "Adds (36—49) to (54—74) Fire Damage",
+                  "weight": 1100
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 46,
+                  "kr": "화염 피해 (27—34)~(41—52) 추가",
+                  "en": "Adds (27—34) to (41—52) Fire Damage",
+                  "weight": 1100
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 33,
+                  "kr": "화염 피해 (17—25)~(27—39) 추가",
+                  "en": "Adds (17—25) to (27—39) Fire Damage",
+                  "weight": 1100
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 16,
+                  "kr": "화염 피해 (10—16)~(17—26) 추가",
+                  "en": "Adds (10—16) to (17—26) Fire Damage",
+                  "weight": 1100
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 8,
+                  "kr": "화염 피해 (5—9)~(9—15) 추가",
+                  "en": "Adds (5—9) to (9—15) Fire Damage",
+                  "weight": 1100
+                },
+                {
+                  "tier": 10,
+                  "ilvl": 1,
+                  "kr": "화염 피해 (2—4)~(5—7) 추가",
+                  "en": "Adds (2—4) to (5—7) Fire Damage",
+                  "weight": 1100
+                }
+              ]
+            },
+            "GloryGeneration": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 75,
+                  "kr": "적 처치 시 영광 2 생성",
+                  "en": "Generate 2 Glory when you kill an enemy",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 45,
+                  "kr": "적 처치 시 영광 1 생성",
+                  "en": "Generate 1 Glory when you kill an enemy",
+                  "weight": 1
+                }
+              ]
+            },
+            "IncreaseSocketedGemLevel": {
+              "gen": "suffix",
+              "tags": [
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "모든 근접 스킬 레벨 +5",
+                  "en": "+5 to Level of all Melee Skills",
+                  "weight": 100
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 55,
+                  "kr": "모든 근접 스킬 레벨 +4",
+                  "en": "+4 to Level of all Melee Skills",
+                  "weight": 250
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 36,
+                  "kr": "모든 근접 스킬 레벨 +3",
+                  "en": "+3 to Level of all Melee Skills",
+                  "weight": 500
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 18,
+                  "kr": "모든 근접 스킬 레벨 +2",
+                  "en": "+2 to Level of all Melee Skills",
+                  "weight": 750
+                }
+              ]
+            },
+            "IncreasedAccuracy": {
+              "gen": "prefix",
+              "tags": [
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 76,
+                  "kr": "정확도 +(451—550)",
+                  "en": "+(451—550) to Accuracy Rating",
+                  "weight": 200
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 67,
+                  "kr": "정확도 +(347—450)",
+                  "en": "+(347—450) to Accuracy Rating",
+                  "weight": 300
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 58,
+                  "kr": "정확도 +(237—346)",
+                  "en": "+(237—346) to Accuracy Rating",
+                  "weight": 600
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 48,
+                  "kr": "정확도 +(168—236)",
+                  "en": "+(168—236) to Accuracy Rating",
+                  "weight": 600
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 36,
+                  "kr": "정확도 +(124—167)",
+                  "en": "+(124—167) to Accuracy Rating",
+                  "weight": 800
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 26,
+                  "kr": "정확도 +(85—123)",
+                  "en": "+(85—123) to Accuracy Rating",
+                  "weight": 800
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 18,
+                  "kr": "정확도 +(61—84)",
+                  "en": "+(61—84) to Accuracy Rating",
+                  "weight": 800
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 13,
+                  "kr": "정확도 +(33—60)",
+                  "en": "+(33—60) to Accuracy Rating",
+                  "weight": 800
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 8,
+                  "kr": "정확도 +(11—32)",
+                  "en": "+(11—32) to Accuracy Rating",
+                  "weight": 800
+                }
+              ]
+            },
+            "IncreasedAttackSpeed": {
+              "gen": "suffix",
+              "tags": [
+                "공격",
+                "속도"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 77,
+                  "kr": "공격 속도 (26—28)% 증가",
+                  "en": "(26—28)% increased Attack Speed",
+                  "weight": 100
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 60,
+                  "kr": "공격 속도 (23—25)% 증가",
+                  "en": "(23—25)% increased Attack Speed",
+                  "weight": 200
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 45,
+                  "kr": "공격 속도 (20—22)% 증가",
+                  "en": "(20—22)% increased Attack Speed",
+                  "weight": 500
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 37,
+                  "kr": "공격 속도 (17—19)% 증가",
+                  "en": "(17—19)% increased Attack Speed",
+                  "weight": 500
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 30,
+                  "kr": "공격 속도 (14—16)% 증가",
+                  "en": "(14—16)% increased Attack Speed",
+                  "weight": 1000
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 22,
+                  "kr": "공격 속도 (11—13)% 증가",
+                  "en": "(11—13)% increased Attack Speed",
+                  "weight": 1000
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 11,
+                  "kr": "공격 속도 (8—10)% 증가",
+                  "en": "(8—10)% increased Attack Speed",
+                  "weight": 1000
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "공격 속도 (5—7)% 증가",
+                  "en": "(5—7)% increased Attack Speed",
+                  "weight": 1000
+                }
+              ]
+            },
+            "IncreasedWeaponElementalDamagePercent": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "원소",
+                "화염",
+                "냉기",
+                "번개"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "공격 스킬의 원소 피해 (120—139)% 증가",
+                  "en": "(120—139)% increased Elemental Damage with Attacks",
+                  "weight": 500
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 60,
+                  "kr": "공격 스킬의 원소 피해 (100—119)% 증가",
+                  "en": "(100—119)% increased Elemental Damage with Attacks",
+                  "weight": 500
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 46,
+                  "kr": "공격 스킬의 원소 피해 (86—99)% 증가",
+                  "en": "(86—99)% increased Elemental Damage with Attacks",
+                  "weight": 500
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 33,
+                  "kr": "공격 스킬의 원소 피해 (72—85)% 증가",
+                  "en": "(72—85)% increased Elemental Damage with Attacks",
+                  "weight": 500
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 16,
+                  "kr": "공격 스킬의 원소 피해 (48—71)% 증가",
+                  "en": "(48—71)% increased Elemental Damage with Attacks",
+                  "weight": 500
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 4,
+                  "kr": "공격 스킬의 원소 피해 (34—47)% 증가",
+                  "en": "(34—47)% increased Elemental Damage with Attacks",
+                  "weight": 500
+                }
+              ]
+            },
+            "Intelligence": {
+              "gen": "suffix",
+              "tags": [
+                "능력치"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 74,
+                  "kr": "지능 +(31—33)",
+                  "en": "+(31—33) to Intelligence",
+                  "weight": 400
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 66,
+                  "kr": "지능 +(28—30)",
+                  "en": "+(28—30) to Intelligence",
+                  "weight": 400
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 55,
+                  "kr": "지능 +(25—27)",
+                  "en": "+(25—27) to Intelligence",
+                  "weight": 400
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 44,
+                  "kr": "지능 +(21—24)",
+                  "en": "+(21—24) to Intelligence",
+                  "weight": 400
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 33,
+                  "kr": "지능 +(17—20)",
+                  "en": "+(17—20) to Intelligence",
+                  "weight": 400
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 22,
+                  "kr": "지능 +(13—16)",
+                  "en": "+(13—16) to Intelligence",
+                  "weight": 400
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 11,
+                  "kr": "지능 +(9—12)",
+                  "en": "+(9—12) to Intelligence",
+                  "weight": 400
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "지능 +(5—8)",
+                  "en": "+(5—8) to Intelligence",
+                  "weight": 400
+                }
+              ]
+            },
+            "LifeGainPerTarget": {
+              "gen": "suffix",
+              "tags": [
+                "생명력",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 40,
+                  "kr": "명중한 적 하나당 생명력 5 획득",
+                  "en": "Grants 5 Life per Enemy Hit",
+                  "weight": 1000
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 30,
+                  "kr": "명중한 적 하나당 생명력 4 획득",
+                  "en": "Grants 4 Life per Enemy Hit",
+                  "weight": 1000
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 20,
+                  "kr": "명중한 적 하나당 생명력 3 획득",
+                  "en": "Grants 3 Life per Enemy Hit",
+                  "weight": 1000
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 8,
+                  "kr": "명중한 적 하나당 생명력 2 획득",
+                  "en": "Grants 2 Life per Enemy Hit",
+                  "weight": 1000
+                }
+              ]
+            },
+            "LifeGainedFromEnemyDeath": {
+              "gen": "suffix",
+              "tags": [
+                "생명력"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 77,
+                  "kr": "처치한 적 하나당 생명력 (69—84) 획득",
+                  "en": "Gain (69—84) Life per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 66,
+                  "kr": "처치한 적 하나당 생명력 (54—68) 획득",
+                  "en": "Gain (54—68) Life per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 55,
+                  "kr": "처치한 적 하나당 생명력 (41—53) 획득",
+                  "en": "Gain (41—53) Life per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 44,
+                  "kr": "처치한 적 하나당 생명력 (29—40) 획득",
+                  "en": "Gain (29—40) Life per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 33,
+                  "kr": "처치한 적 하나당 생명력 (19—28) 획득",
+                  "en": "Gain (19—28) Life per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 22,
+                  "kr": "처치한 적 하나당 생명력 (10—18) 획득",
+                  "en": "Gain (10—18) Life per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 11,
+                  "kr": "처치한 적 하나당 생명력 (7—9) 획득",
+                  "en": "Gain (7—9) Life per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "처치한 적 하나당 생명력 (4—6) 획득",
+                  "en": "Gain (4—6) Life per enemy killed",
+                  "weight": 750
+                }
+              ]
+            },
+            "LifeLeech": {
+              "gen": "suffix",
+              "tags": [
+                "생명력",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 65,
+                  "kr": "물리 공격 피해의 (9—9.9)%를 생명력으로 흡수",
+                  "en": "Leeches (9—9.9)% of Physical Damage as Life",
+                  "weight": 1000
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 54,
+                  "kr": "물리 공격 피해의 (8—8.9)%를 생명력으로 흡수",
+                  "en": "Leeches (8—8.9)% of Physical Damage as Life",
+                  "weight": 1000
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 38,
+                  "kr": "물리 공격 피해의 (7—7.9)%를 생명력으로 흡수",
+                  "en": "Leeches (7—7.9)% of Physical Damage as Life",
+                  "weight": 1000
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 21,
+                  "kr": "물리 공격 피해의 (6—6.9)%를 생명력으로 흡수",
+                  "en": "Leeches (6—6.9)% of Physical Damage as Life",
+                  "weight": 1000
+                }
+              ]
+            },
+            "LightRadiusAndAccuracy": {
+              "gen": "suffix",
+              "tags": [
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 30,
+                  "kr": "정확도 +(41—60) / 시야 반경 15% 증가",
+                  "en": "+(41—60) to Accuracy Rating / 15% increased Light Radius",
+                  "weight": 1000
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 15,
+                  "kr": "정확도 +(21—40) / 시야 반경 10% 증가",
+                  "en": "+(21—40) to Accuracy Rating / 10% increased Light Radius",
+                  "weight": 1000
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 8,
+                  "kr": "정확도 +(10—20) / 시야 반경 5% 증가",
+                  "en": "+(10—20) to Accuracy Rating / 5% increased Light Radius",
+                  "weight": 1000
+                }
+              ]
+            },
+            "LightningDamage": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "원소",
+                "번개",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "번개 피해 (1—18)~(283—328) 추가",
+                  "en": "Adds (1—18) to (283—328) Lightning Damage",
+                  "weight": 80
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 75,
+                  "kr": "번개 피해 (1—15)~(219—275) 추가",
+                  "en": "Adds (1—15) to (219—275) Lightning Damage",
+                  "weight": 200
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 65,
+                  "kr": "번개 피해 (1—12)~(154—212) 추가",
+                  "en": "Adds (1—12) to (154—212) Lightning Damage",
+                  "weight": 360
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 60,
+                  "kr": "번개 피해 (1—8)~(117—149) 추가",
+                  "en": "Adds (1—8) to (117—149) Lightning Damage",
+                  "weight": 480
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 54,
+                  "kr": "번개 피해 (1—6)~(85—112) 추가",
+                  "en": "Adds (1—6) to (85—112) Lightning Damage",
+                  "weight": 800
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 46,
+                  "kr": "번개 피해 (1—4)~(73—81) 추가",
+                  "en": "Adds (1—4) to (73—81) Lightning Damage",
+                  "weight": 800
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 33,
+                  "kr": "번개 피해 (1—4)~(48—70) 추가",
+                  "en": "Adds (1—4) to (48—70) Lightning Damage",
+                  "weight": 800
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 16,
+                  "kr": "번개 피해 (1—3)~(28—40) 추가",
+                  "en": "Adds (1—3) to (28—40) Lightning Damage",
+                  "weight": 800
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 8,
+                  "kr": "번개 피해 (1—2)~(17—25) 추가",
+                  "en": "Adds (1—2) to (17—25) Lightning Damage",
+                  "weight": 800
+                },
+                {
+                  "tier": 10,
+                  "ilvl": 1,
+                  "kr": "번개 피해 1~(6—10) 추가",
+                  "en": "Adds 1 to (6—10) Lightning Damage",
+                  "weight": 800
+                }
+              ]
+            },
+            "LocalAttributeRequirements": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 60,
+                  "kr": "능력치 요구사항 35% 감소",
+                  "en": "35% reduced Attribute Requirements",
+                  "weight": 1000
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 52,
+                  "kr": "능력치 요구사항 30% 감소",
+                  "en": "30% reduced Attribute Requirements",
+                  "weight": 1000
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 40,
+                  "kr": "능력치 요구사항 25% 감소",
+                  "en": "25% reduced Attribute Requirements",
+                  "weight": 1000
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 32,
+                  "kr": "능력치 요구사항 20% 감소",
+                  "en": "20% reduced Attribute Requirements",
+                  "weight": 1000
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 24,
+                  "kr": "능력치 요구사항 15% 감소",
+                  "en": "15% reduced Attribute Requirements",
+                  "weight": 1000
+                }
+              ]
+            },
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 81,
+                  "kr": "물리 피해 (75—79)% 증가 / 정확도 +(175—200)",
+                  "en": "(75—79)% increased Physical Damage / +(175—200) to Accuracy Rating",
+                  "weight": 100
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 70,
+                  "kr": "물리 피해 (65—74)% 증가 / 정확도 +(150—174)",
+                  "en": "(65—74)% increased Physical Damage / +(150—174) to Accuracy Rating",
+                  "weight": 200
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 65,
+                  "kr": "물리 피해 (55—64)% 증가 / 정확도 +(124—149)",
+                  "en": "(55—64)% increased Physical Damage / +(124—149) to Accuracy Rating",
+                  "weight": 400
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 54,
+                  "kr": "물리 피해 (45—54)% 증가 / 정확도 +(98—123)",
+                  "en": "(45—54)% increased Physical Damage / +(98—123) to Accuracy Rating",
+                  "weight": 600
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 38,
+                  "kr": "물리 피해 (35—44)% 증가 / 정확도 +(73—97)",
+                  "en": "(35—44)% increased Physical Damage / +(73—97) to Accuracy Rating",
+                  "weight": 1000
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 23,
+                  "kr": "물리 피해 (25—34)% 증가 / 정확도 +(47—72)",
+                  "en": "(25—34)% increased Physical Damage / +(47—72) to Accuracy Rating",
+                  "weight": 1000
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 14,
+                  "kr": "물리 피해 (20—24)% 증가 / 정확도 +(21—46)",
+                  "en": "(20—24)% increased Physical Damage / +(21—46) to Accuracy Rating",
+                  "weight": 1000
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 8,
+                  "kr": "물리 피해 (15—19)% 증가 / 정확도 +(16—20)",
+                  "en": "(15—19)% increased Physical Damage / +(16—20) to Accuracy Rating",
+                  "weight": 1000
+                }
+              ]
+            },
+            "LocalPhysicalDamagePercent": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 82,
+                  "kr": "물리 피해 (170—179)% 증가",
+                  "en": "(170—179)% increased Physical Damage",
+                  "weight": 25
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 75,
+                  "kr": "물리 피해 (155—169)% 증가",
+                  "en": "(155—169)% increased Physical Damage",
+                  "weight": 50
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 60,
+                  "kr": "물리 피해 (135—154)% 증가",
+                  "en": "(135—154)% increased Physical Damage",
+                  "weight": 100
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 46,
+                  "kr": "물리 피해 (110—134)% 증가",
+                  "en": "(110—134)% increased Physical Damage",
+                  "weight": 200
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 33,
+                  "kr": "물리 피해 (85—109)% 증가",
+                  "en": "(85—109)% increased Physical Damage",
+                  "weight": 400
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 16,
+                  "kr": "물리 피해 (65—84)% 증가",
+                  "en": "(65—84)% increased Physical Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 8,
+                  "kr": "물리 피해 (50—64)% 증가",
+                  "en": "(50—64)% increased Physical Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "물리 피해 (40—49)% 증가",
+                  "en": "(40—49)% increased Physical Damage",
+                  "weight": 1000
+                }
+              ]
+            },
+            "ManaGainedFromEnemyDeath": {
+              "gen": "suffix",
+              "tags": [
+                "마나"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 78,
+                  "kr": "처치한 적 하나당 마나 (36—45) 획득",
+                  "en": "Gain (36—45) Mana per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 67,
+                  "kr": "처치한 적 하나당 마나 (28—35) 획득",
+                  "en": "Gain (28—35) Mana per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 56,
+                  "kr": "처치한 적 하나당 마나 (21—27) 획득",
+                  "en": "Gain (21—27) Mana per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 45,
+                  "kr": "처치한 적 하나당 마나 (15—20) 획득",
+                  "en": "Gain (15—20) Mana per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 34,
+                  "kr": "처치한 적 하나당 마나 (10—14) 획득",
+                  "en": "Gain (10—14) Mana per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 23,
+                  "kr": "처치한 적 하나당 마나 (6—9) 획득",
+                  "en": "Gain (6—9) Mana per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 12,
+                  "kr": "처치한 적 하나당 마나 (4—5) 획득",
+                  "en": "Gain (4—5) Mana per enemy killed",
+                  "weight": 750
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "처치한 적 하나당 마나 (2—3) 획득",
+                  "en": "Gain (2—3) Mana per enemy killed",
+                  "weight": 750
+                }
+              ]
+            },
+            "ManaLeech": {
+              "gen": "suffix",
+              "tags": [
+                "마나",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 65,
+                  "kr": "물리 공격 피해의 (8—8.9)%를 마나로 흡수",
+                  "en": "Leeches (8—8.9)% of Physical Damage as Mana",
+                  "weight": 1000
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 54,
+                  "kr": "물리 공격 피해의 (7—7.9)%를 마나로 흡수",
+                  "en": "Leeches (7—7.9)% of Physical Damage as Mana",
+                  "weight": 1000
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 38,
+                  "kr": "물리 공격 피해의 (6—6.9)%를 마나로 흡수",
+                  "en": "Leeches (6—6.9)% of Physical Damage as Mana",
+                  "weight": 1000
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 21,
+                  "kr": "물리 공격 피해의 (5—5.9)%를 마나로 흡수",
+                  "en": "Leeches (5—5.9)% of Physical Damage as Mana",
+                  "weight": 1000
+                }
+              ]
+            },
+            "MaximumRage": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 75,
+                  "kr": "격노 최대치 +(13—18)",
+                  "en": "+(13—18) to Maximum Rage",
+                  "weight": 1
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 55,
+                  "kr": "격노 최대치 +(8—12)",
+                  "en": "+(8—12) to Maximum Rage",
+                  "weight": 1
+                }
+              ]
+            },
+            "PhysicalDamage": {
+              "gen": "prefix",
+              "tags": [
+                "피해",
+                "물리",
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 75,
+                  "kr": "물리 피해 (34—51)~(58—86) 추가",
+                  "en": "Adds (34—51) to (58—86) Physical Damage",
+                  "weight": 100
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 65,
+                  "kr": "물리 피해 (27—41)~(46—69) 추가",
+                  "en": "Adds (27—41) to (46—69) Physical Damage",
+                  "weight": 200
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 60,
+                  "kr": "물리 피해 (21—32)~(36—54) 추가",
+                  "en": "Adds (21—32) to (36—54) Physical Damage",
+                  "weight": 400
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 54,
+                  "kr": "물리 피해 (17—27)~(30—45) 추가",
+                  "en": "Adds (17—27) to (30—45) Physical Damage",
+                  "weight": 600
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 46,
+                  "kr": "물리 피해 (13—20)~(23—34) 추가",
+                  "en": "Adds (13—20) to (23—34) Physical Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 33,
+                  "kr": "물리 피해 (10—16)~(18—28) 추가",
+                  "en": "Adds (10—16) to (18—28) Physical Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 16,
+                  "kr": "물리 피해 (7—11)~(14—21) 추가",
+                  "en": "Adds (7—11) to (14—21) Physical Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 8,
+                  "kr": "물리 피해 (5—8)~(9—14) 추가",
+                  "en": "Adds (5—8) to (9—14) Physical Damage",
+                  "weight": 1000
+                },
+                {
+                  "tier": 9,
+                  "ilvl": 1,
+                  "kr": "물리 피해 (2—3)~(5—7) 추가",
+                  "en": "Adds (2—3) to (5—7) Physical Damage",
+                  "weight": 1000
+                }
+              ]
+            },
+            "Strength": {
+              "gen": "suffix",
+              "tags": [
+                "능력치"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 74,
+                  "kr": "힘 +(31—33)",
+                  "en": "+(31—33) to Strength",
+                  "weight": 600
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 66,
+                  "kr": "힘 +(28—30)",
+                  "en": "+(28—30) to Strength",
+                  "weight": 600
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 55,
+                  "kr": "힘 +(25—27)",
+                  "en": "+(25—27) to Strength",
+                  "weight": 600
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 44,
+                  "kr": "힘 +(21—24)",
+                  "en": "+(21—24) to Strength",
+                  "weight": 600
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 33,
+                  "kr": "힘 +(17—20)",
+                  "en": "+(17—20) to Strength",
+                  "weight": 600
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 22,
+                  "kr": "힘 +(13—16)",
+                  "en": "+(13—16) to Strength",
+                  "weight": 600
+                },
+                {
+                  "tier": 7,
+                  "ilvl": 11,
+                  "kr": "힘 +(9—12)",
+                  "en": "+(9—12) to Strength",
+                  "weight": 600
+                },
+                {
+                  "tier": 8,
+                  "ilvl": 1,
+                  "kr": "힘 +(5—8)",
+                  "en": "+(5—8) to Strength",
+                  "weight": 600
+                }
+              ]
+            },
+            "StunDamageIncrease": {
+              "gen": "suffix",
+              "tags": [],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 74,
+                  "kr": "유발하는 기절 축적 (71—80)% 증가",
+                  "en": "Causes (71—80)% increased Stun Buildup",
+                  "weight": 1000
+                },
+                {
+                  "tier": 2,
+                  "ilvl": 58,
+                  "kr": "유발하는 기절 축적 (61—70)% 증가",
+                  "en": "Causes (61—70)% increased Stun Buildup",
+                  "weight": 1000
+                },
+                {
+                  "tier": 3,
+                  "ilvl": 44,
+                  "kr": "유발하는 기절 축적 (51—60)% 증가",
+                  "en": "Causes (51—60)% increased Stun Buildup",
+                  "weight": 1000
+                },
+                {
+                  "tier": 4,
+                  "ilvl": 30,
+                  "kr": "유발하는 기절 축적 (41—50)% 증가",
+                  "en": "Causes (41—50)% increased Stun Buildup",
+                  "weight": 1000
+                },
+                {
+                  "tier": 5,
+                  "ilvl": 20,
+                  "kr": "유발하는 기절 축적 (31—40)% 증가",
+                  "en": "Causes (31—40)% increased Stun Buildup",
+                  "weight": 1000
+                },
+                {
+                  "tier": 6,
+                  "ilvl": 5,
+                  "kr": "유발하는 기절 축적 (21—30)% 증가",
+                  "en": "Causes (21—30)% increased Stun Buildup",
+                  "weight": 1000
+                }
+              ]
+            },
+            "WarcriesExertAnAdditionalAttack": {
+              "gen": "suffix",
+              "tags": [
+                "공격"
+              ],
+              "tiers": [
+                {
+                  "tier": 1,
+                  "ilvl": 45,
+                  "kr": "함성이 공격 1회 추가로 강화",
+                  "en": "Warcries Empower 1 additional Attacks",
+                  "weight": 1
+                }
+              ]
+            }
+          }
+        }
+      },
+      "essence_offers": [],
+      "archetypes": {
+        "attack": {
+          "name": "공격",
+          "tag": "공격",
+          "core_families": [
+            "IncreasedLife",
+            "MaximumLifeIncreasePercent",
+            "MovementVelocity",
+            "DefencesPercent",
+            "BaseLocalDefences",
+            "BaseLocalDefencesAndLife",
+            "BaseLocalDefencesAndDefencePercent",
+            "BaseLocalDefencesAndMana",
+            "FireResistance",
+            "ColdResistance",
+            "LightningResistance",
+            "ChaosResistance",
+            "AllResistances",
+            "MaximumResistances",
+            "MaximumChaosResistance",
+            "MaximumFireResist",
+            "MaximumColdResist",
+            "MaximumLightningResistance",
+            "IncreasedShieldBlockPercentage",
+            "ReducedPhysicalDamageTaken",
+            "ArmourAppliesToElementalDamage",
+            "EvasionAppliesToDeflection",
+            "EnergyShieldRegeneration",
+            "BaseSpirit",
+            "LocalPhysicalDamagePercent",
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+            "PhysicalDamage",
+            "FireDamage",
+            "ColdDamage",
+            "LightningDamage",
+            "IncreasedWeaponElementalDamagePercent",
+            "IncreasedAttackSpeed",
+            "CriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier",
+            "IncreaseSocketedGemLevel",
+            "DamageWithWeaponTypeSkill",
+            "AdditionalArrows",
+            "ChanceToPierce",
+            "AdditionalAmmo",
+            "AdditionalShadeLimit",
+            "AftershockChance",
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -32397,7 +36366,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -34194,7 +38166,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -36038,7 +40013,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -37744,7 +41722,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -39581,7 +43562,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -41148,7 +45132,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -51978,7 +55965,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -60113,7 +64103,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -71325,7 +75318,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -80099,7 +84095,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -82509,7 +86508,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -84928,7 +88930,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
@@ -86643,7 +90648,10 @@
             "AdditionalAmmo",
             "AdditionalShadeLimit",
             "AftershockChance",
-            "WarcriesExertAnAdditionalAttack"
+            "WarcriesExertAnAdditionalAttack",
+            "TrapCooldownRecoveryWeapon",
+            "TrapGlobalLimit",
+            "DruidShapeshiftEffect"
           ],
           "support_families": [
             "Strength",
