@@ -973,11 +973,11 @@ class ScoreEngineTests(GraderTestBase):
         self.assertFalse(res1["score"]["resistance_cap"]["applied"])
         self.assertEqual(res1["total_score"], 30)
 
-    # --- v0.2 ② 단일 코어 B 예외표: T2 통과(B) vs T3 탈락(C) vs allowlist 외(C) ---
+    # --- v0.2 ② 단독 코어 B 예외표: MovementVelocity T1만 단독 예외, T2 단독은 짝 조건(C) ---
     def test_single_core_b_allowlist_t2_pass_t3_fail_other_family_fail(self):
         R = self.full_rules
-        # allowlist: MovementVelocity 허용 최대 티어 T2. T2=22점 < B컷 30이지만 B로 승격
-        res_b = G.grade_item(
+        # 확정 기준(#177·#178): MovementVelocity 단독 예외는 T1만. T2 단독(22점)은 C.
+        res_t2 = G.grade_item(
             self.build_item(
                 "Boots", "Rare", "Drakeskin Boots", 82,
                 [self.tier_text("Boots", "Boots_dex", "MovementVelocity", 2)],
@@ -985,18 +985,22 @@ class ScoreEngineTests(GraderTestBase):
             ),
             R,
         )
-        self.assertEqual(res_b["total_score"], 22)
-        self.assertEqual(res_b["score"]["base_grade"], "B")
-        self.assertTrue(res_b["score"]["allowlist_promoted"])
-        self.assertEqual(
-            res_b["score"]["single_core_allowlist"], {"family": "MovementVelocity", "tier": 2, "max_tier": 2}
-        )
-        self.assertEqual(res_b["grade"], "B")
-        self.assertTrue(any("단일 코어 B 예외 적용" in r for r in res_b["reasons"]))
-        out_b = G.format_result(res_b)
-        self.assertIn("단일 코어 B 예외: MovementVelocity T2 (허용 T2 이하) → B 승격", out_b)
+        self.assertEqual(res_t2["total_score"], 22)
+        self.assertEqual(res_t2["score"]["base_grade"], "C")
+        self.assertIsNone(res_t2["score"]["single_core_allowlist"])
+        self.assertFalse(res_t2["score"]["allowlist_promoted"])
+        self.assertEqual(res_t2["grade"], "C")
+        gb = res_t2["score"]["paired_gate_block"]
+        self.assertIsNotNone(gb)
+        self.assertEqual(gb["family"], "MovementVelocity")
+        self.assertEqual(gb["tier"], 2)
+        self.assertEqual(gb["pairs"], [])
+        self.assertEqual(gb["min_score"], 30.0)
+        self.assertFalse(gb["passed"])
+        self.assertIn("IncreasedLife", gb["requires_any"])
+        self.assertTrue(any("짝 조건 미충족" in r for r in res_t2["reasons"]))
 
-        # T3=15점 → 예외표 티어 조건 미달, C 유지
+        # T3=15점 → 예외표 조건 밖, C 유지
         res_t3 = G.grade_item(
             self.build_item(
                 "Boots", "Rare", "Drakeskin Boots", 82,
@@ -1025,7 +1029,7 @@ class ScoreEngineTests(GraderTestBase):
         self.assertIsNone(res_other["score"]["single_core_allowlist"])
         self.assertEqual(res_other["grade"], "C")
 
-        # allowlist 밖에서도 T1 은 이미 30점 → 자연 B (승격 아님)
+        # MovementVelocity T1 단독: 단독 예외(허용 T1) — 30점 자연 B, 예외 후보에 max_tier 1 로 기록
         res_t1 = G.grade_item(
             self.build_item(
                 "Boots", "Rare", "Drakeskin Boots", 82,
@@ -1036,6 +1040,10 @@ class ScoreEngineTests(GraderTestBase):
         )
         self.assertEqual(res_t1["total_score"], 30)
         self.assertEqual(res_t1["grade"], "B")
+        self.assertEqual(
+            res_t1["score"]["single_core_allowlist"],
+            {"family": "MovementVelocity", "tier": 1, "max_tier": 1},
+        )
         self.assertFalse(res_t1["score"]["allowlist_promoted"])
 
     # --- 기존 룰셋(점수제 룰 미적용)에서도 점수는 계산·표시 -------------------
@@ -1076,16 +1084,51 @@ class NewClassRulesTests(GraderTestBase):
         self.assertEqual(
             sc["single_core_b_allowlist"],
             {
-                "MovementVelocity": 2,
+                "MovementVelocity": 1,
+                "BaseSpirit": 1,
                 "IncreaseSocketedGemLevel": 2,
-                "LocalPhysicalDamagePercent": 2,
-                "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 2,
-                "WeaponCasterDamagePrefix": 2,
-                "SpellDamage": 2,
-                "BaseSpirit": 2,
-                "LocalIncreasedSpiritPercent": 2,
             },
         )
+        # 확정 기준: 단독 예외 vs 짝 조건 게이트 분리(7e2ea7e paired_core_gates 스키마)
+        gates = sc["paired_core_gates"]
+        self.assertEqual(
+            set(gates),
+            {
+                "MovementVelocity",
+                "LocalPhysicalDamagePercent",
+                "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+                "WeaponCasterDamagePrefix",
+                "SpellDamage",
+                "LocalIncreasedSpiritPercent",
+            },
+        )
+        for fam in (
+            "MovementVelocity",
+            "LocalPhysicalDamagePercent",
+            "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+            "WeaponCasterDamagePrefix",
+            "SpellDamage",
+        ):
+            self.assertEqual(gates[fam]["apply_from_tier"], 2, fam)
+            self.assertEqual(gates[fam]["min_score"], 30, fam)
+            self.assertTrue(gates[fam]["requires_any"], fam)
+        self.assertIn("IncreasedLife", gates["MovementVelocity"]["requires_any"])
+        self.assertIn("FireResistance", gates["MovementVelocity"]["requires_any"])
+        self.assertIn("PhysicalDamage", gates["LocalPhysicalDamagePercent"]["requires_any"])
+        self.assertEqual(
+            gates["WeaponCasterDamagePrefix"]["requires_any"],
+            gates["SpellDamage"]["requires_any"],
+        )
+        # LocalIncreasedSpiritPercent 는 T1부터 게이트 적용 — 짝 없으면 30점도 C, 짝이면 점수대로 B/A/S
+        spirit = gates["LocalIncreasedSpiritPercent"]
+        self.assertEqual(spirit["apply_from_tier"], 1)
+        self.assertEqual(spirit["min_score"], 30)
+        self.assertIn("BaseSpirit", spirit["requires_any"])
+        self.assertIn("MinionLife", spirit["requires_any"])
+        # 옛 등급 문구(T1+T1 = S 등)가 정본에 남아 있지 않다
+        dumped = json.dumps(self.rules.data["grading"], ensure_ascii=False)
+        for stale in ("T1+T1", "T1~T2 단독", "단일 코어 B 예외표"):
+            self.assertNotIn(stale, dumped)
 
     def test_extracted_traps_and_talismans_present_in_rules(self):
         for name in ("Traps", "Talismans"):
@@ -1205,6 +1248,420 @@ class NewClassRulesTests(GraderTestBase):
         self.assertEqual(res_t3["total_score"], 15)
         self.assertEqual(res_t3["grade"], "C")
         self.assertIsNone(res_t3["score"]["single_core_allowlist"])
+
+
+class ConfirmedCriteriaRegressionTests(GraderTestBase):
+    """#177·#178 검수 확정 기준 회귀 — 단독 예외 vs 짝 조건 분리, LocalIncreasedSpiritPercent 단독 C,
+    저항 상한 반올림 표시 합 일치, Traps/Talismans 아키타입 분류 커버리지.
+
+    2026-12-19 셋톡 #171~#175 확정안:
+    - 단독 예외(점수 무관 B): MovementVelocity T1 · BaseSpirit T1 · IncreaseSocketedGemLevel T2 이하
+    - 짝 조건(합산 30점 이상일 때만 B): MovementVelocity T2 · 물리%/물리%+정확도/주문%무기/SpellDamage + 짝
+    - LocalIncreasedSpiritPercent: 짝 없으면 T1(30점)이어도 C (짝 있고 합산 30+일 때만 B/A)
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.full_rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def grade_rare(self, item_class, base, ilvl, mods, requires):
+        text = self.build_item(item_class, "Rare", base, ilvl, mods, requires=requires)
+        return G.grade_item(text, self.full_rules)
+
+    # 1) MovementVelocity T1 단독 → B (단독 예외 T1만)
+    def test_case1_movement_velocity_t1_solo_is_b(self):
+        res = self.grade_rare(
+            "Boots", "Drakeskin Boots", 82,
+            [self.tier_text("Boots", "Boots_dex", "MovementVelocity", 1)],
+            "Level 80, 108 Dex",
+        )
+        self.assertEqual(res["total_score"], 30)
+        self.assertEqual(res["score"]["base_grade"], "B")
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(
+            res["score"]["single_core_allowlist"],
+            {"family": "MovementVelocity", "tier": 1, "max_tier": 1},
+        )
+
+    # 2) MovementVelocity T2 단독 → C (기존 8종 일괄 T1~T2 단독 B 폐기)
+    def test_case2_movement_velocity_t2_solo_is_c(self):
+        res = self.grade_rare(
+            "Boots", "Drakeskin Boots", 82,
+            [self.tier_text("Boots", "Boots_dex", "MovementVelocity", 2)],
+            "Level 80, 108 Dex",
+        )
+        self.assertEqual(res["total_score"], 22)
+        self.assertEqual(res["score"]["base_grade"], "C")
+        self.assertIsNone(res["score"]["single_core_allowlist"])
+        self.assertFalse(res["score"]["allowlist_promoted"])
+        self.assertEqual(res["grade"], "C")
+
+    # 3) MovementVelocity T2 + 생명력/저항 짝(합산 30+) → B (짝만 흉내 낸 저티어 조합은 C)
+    def test_case3_movement_velocity_t2_with_pair_is_b(self):
+        res_life = self.grade_rare(
+            "Boots", "Drakeskin Boots", 82,
+            [
+                self.tier_text("Boots", "Boots_dex", "MovementVelocity", 2),
+                self.tier_text("Boots", "Boots_dex", "IncreasedLife", 1),
+            ],
+            "Level 80, 108 Dex",
+        )
+        self.assertEqual(res_life["total_score"], 52)
+        self.assertEqual(res_life["grade"], "B")
+
+        res_res = self.grade_rare(
+            "Boots", "Drakeskin Boots", 82,
+            [
+                self.tier_text("Boots", "Boots_dex", "MovementVelocity", 2),
+                self.tier_text("Boots", "Boots_dex", "FireResistance", 1),
+            ],
+            "Level 80, 108 Dex",
+        )
+        self.assertEqual(res_res["total_score"], 52)
+        self.assertEqual(res_res["grade"], "B")
+
+        # 짝 게이트만 통과하고 합산이 30점 미만(22+5=27)이면 B가 아니다
+        res_low = self.grade_rare(
+            "Boots", "Drakeskin Boots", 82,
+            [
+                self.tier_text("Boots", "Boots_dex", "MovementVelocity", 2),
+                self.tier_text("Boots", "Boots_dex", "Dexterity", 4),
+            ],
+            "Level 80, 108 Dex",
+        )
+        self.assertEqual(res_low["total_score"], 27)
+        self.assertEqual(res_low["score"]["base_grade"], "C")
+        self.assertEqual(res_low["grade"], "C")
+
+    # 4) BaseSpirit T1 단독 → B / T2 단독 → C
+    def test_case4_base_spirit_t1_solo_b_t2_solo_c(self):
+        res_t1 = self.grade_rare(
+            "Amulets", "Stellar Amulet", 82,
+            [self.tier_text("Amulets", "Amulets", "BaseSpirit", 1)],
+            "Level 25",
+        )
+        self.assertEqual(res_t1["total_score"], 30)
+        self.assertEqual(res_t1["score"]["base_grade"], "B")
+        self.assertEqual(res_t1["grade"], "B")
+
+        res_t2 = self.grade_rare(
+            "Amulets", "Stellar Amulet", 82,
+            [self.tier_text("Amulets", "Amulets", "BaseSpirit", 2)],
+            "Level 25",
+        )
+        self.assertEqual(res_t2["total_score"], 22)
+        self.assertEqual(res_t2["score"]["base_grade"], "C")
+        self.assertIsNone(res_t2["score"]["single_core_allowlist"])
+        self.assertEqual(res_t2["grade"], "C")
+
+    # 5) IncreaseSocketedGemLevel T2 단독 → B / T3 단독 → C (T2 이하 단독 예외 유지)
+    def test_case5_socketed_gem_level_t2_b_t3_c(self):
+        res_t2 = self.grade_rare(
+            "Amulets", "Stellar Amulet", 82,
+            [self.tier_text("Amulets", "Amulets", "IncreaseSocketedGemLevel", 2, substr="모든 주문 스킬")],
+            "Level 25",
+        )
+        self.assertEqual(res_t2["total_score"], 22)
+        self.assertEqual(res_t2["score"]["base_grade"], "B")
+        self.assertTrue(res_t2["score"]["allowlist_promoted"])
+        self.assertEqual(
+            res_t2["score"]["single_core_allowlist"],
+            {"family": "IncreaseSocketedGemLevel", "tier": 2, "max_tier": 2},
+        )
+        self.assertEqual(res_t2["grade"], "B")
+
+        res_t3 = self.grade_rare(
+            "Amulets", "Stellar Amulet", 82,
+            [self.tier_text("Amulets", "Amulets", "IncreaseSocketedGemLevel", 3, substr="모든 주문 스킬")],
+            "Level 25",
+        )
+        self.assertEqual(res_t3["total_score"], 15)
+        self.assertEqual(res_t3["score"]["base_grade"], "C")
+        self.assertIsNone(res_t3["score"]["single_core_allowlist"])
+        self.assertEqual(res_t3["grade"], "C")
+
+    # 6) LocalPhysicalDamagePercent · 하이브리드 · SpellDamage · WeaponCasterDamagePrefix 짝 없는 T2 단독 → C
+    def test_case6_damage_family_t2_solo_is_c(self):
+        res_phys = self.grade_rare(
+            "Bows", "Fanatic Bow", 82,
+            [self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 2)],
+            "Level 76, 163 Dex",
+        )
+        self.assertEqual(res_phys["total_score"], 22)
+        self.assertEqual(res_phys["score"]["base_grade"], "C")
+        self.assertIsNone(res_phys["score"]["single_core_allowlist"])
+        self.assertEqual(res_phys["grade"], "C")
+
+        parts = self.tier_text(
+            "Bows", "Bows", "LocalIncreasedPhysicalDamagePercentAndAccuracyRating", 2
+        ).split(" / ")
+        res_hyb = self.grade_rare("Bows", "Fanatic Bow", 82, parts, "Level 76, 163 Dex")
+        self.assertEqual(res_hyb["total_score"], 22)
+        self.assertEqual(res_hyb["score"]["base_grade"], "C")
+        self.assertEqual(res_hyb["grade"], "C")
+
+        res_spell = self.grade_rare(
+            "Amulets", "Stellar Amulet", 82,
+            [self.tier_text("Amulets", "Amulets", "SpellDamage", 2)],
+            "Level 25",
+        )
+        self.assertEqual(res_spell["total_score"], 22)
+        self.assertEqual(res_spell["score"]["base_grade"], "C")
+        self.assertIsNone(res_spell["score"]["single_core_allowlist"])
+        self.assertEqual(res_spell["grade"], "C")
+
+        res_wand = self.grade_rare(
+            "Wands", "Attuned Wand", 82,
+            [self.tier_text("Wands", "Wands", "WeaponCasterDamagePrefix", 2)],
+            "Level 70, 101 Int",
+        )
+        self.assertEqual(res_wand["total_score"], 22)
+        self.assertEqual(res_wand["score"]["base_grade"], "C")
+        self.assertIsNone(res_wand["score"]["single_core_allowlist"])
+        self.assertEqual(res_wand["grade"], "C")
+
+    # 7) LocalPhysicalDamagePercent / SpellDamage + 짝 합산 30+ → B
+    def test_case7_damage_family_with_pair_is_b(self):
+        res_phys = self.grade_rare(
+            "Bows", "Fanatic Bow", 82,
+            [
+                self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 2),
+                self.tier_text("Bows", "Bows", "PhysicalDamage", 2),
+            ],
+            "Level 76, 163 Dex",
+        )
+        self.assertEqual(res_phys["total_score"], 44)
+        self.assertEqual(res_phys["grade"], "B")
+
+        res_spell = self.grade_rare(
+            "Amulets", "Stellar Amulet", 82,
+            [
+                self.tier_text("Amulets", "Amulets", "SpellDamage", 2),
+                self.tier_text("Amulets", "Amulets", "IncreasedCastSpeed", 2),
+            ],
+            "Level 25",
+        )
+        self.assertEqual(res_spell["total_score"], 44)
+        self.assertEqual(res_spell["grade"], "B")
+
+        # 짝이 저티어 서포트(5점)라 합산 30점 미만(22+5=27)이면 C
+        res_low = self.grade_rare(
+            "Bows", "Fanatic Bow", 82,
+            [
+                self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 2),
+                self.tier_text("Bows", "Bows", "IncreasedAccuracy", 4),
+            ],
+            "Level 76, 163 Dex",
+        )
+        self.assertEqual(res_low["total_score"], 27)
+        self.assertEqual(res_low["score"]["base_grade"], "C")
+        self.assertEqual(res_low["grade"], "C")
+
+    # 8) LocalIncreasedSpiritPercent 짝 없는 T1 단독(30점) → C / 짝이 붙으면 30+로 B 이상
+    def test_case8_local_increased_spirit_percent_solo_c_pair_b_or_higher(self):
+        res_solo = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1)],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertEqual(res_solo["total_score"], 30)
+        self.assertEqual(res_solo["score"]["base_grade"], "C")
+        self.assertEqual(res_solo["grade"], "C")
+        self.assertTrue(any("짝" in r for r in res_solo["reasons"]))
+        self.assertIn("짝", G.format_result(res_solo))
+
+        res_t2 = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 2)],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertEqual(res_t2["total_score"], 22)
+        self.assertEqual(res_t2["grade"], "C")
+
+        res_pair = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
+                self.tier_text("Sceptres", "Sceptres", "MinionLife", 1),
+            ],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertEqual(res_pair["total_score"], 60)
+        self.assertEqual(res_pair["grade"], "A")
+        gate = res_pair["score"]["paired_core_gates"]
+        self.assertEqual(len(gate), 1)
+        self.assertTrue(gate[0]["passed"])
+        self.assertIn("MinionLife", gate[0]["pairs"])
+        self.assertIn("짝 조건 통과", G.format_result(res_pair))
+
+    # #186~#188 경계 1: WeaponCasterDamagePrefix 는 SpellDamage 와 같은 짝 조건 게이트에 포함
+    def test_boundary_weapon_caster_damage_prefix_gate(self):
+        gates = self.full_rules.data["grading"]["scoring"]["paired_core_gates"]
+        self.assertIn("WeaponCasterDamagePrefix", gates)
+        self.assertEqual(gates["WeaponCasterDamagePrefix"]["requires_any"], gates["SpellDamage"]["requires_any"])
+
+        res_solo = self.grade_rare(
+            "Wands", "Attuned Wand", 82,
+            [self.tier_text("Wands", "Wands", "WeaponCasterDamagePrefix", 2)],
+            "Level 70, 101 Int",
+        )
+        self.assertEqual(res_solo["total_score"], 22)
+        self.assertEqual(res_solo["grade"], "C")
+        self.assertIsNotNone(res_solo["score"]["paired_gate_block"])
+
+        res_pair = self.grade_rare(
+            "Wands", "Attuned Wand", 82,
+            [
+                self.tier_text("Wands", "Wands", "WeaponCasterDamagePrefix", 2),
+                self.tier_text("Wands", "Wands", "IncreasedCastSpeed", 2),
+            ],
+            "Level 70, 101 Int",
+        )
+        self.assertEqual(res_pair["total_score"], 44)
+        self.assertEqual(res_pair["grade"], "B")
+        self.assertIsNone(res_pair["score"]["paired_gate_block"])
+        self.assertTrue(res_pair["score"]["paired_core_gates"][0]["passed"])
+        self.assertIn("IncreasedCastSpeed", res_pair["score"]["paired_core_gates"][0]["pairs"])
+
+    # #186~#188 경계 2: 물리%·주문% T1 단독은 단독 예외가 아니라 점수 판정(30점=B)
+    def test_boundary_damage_t1_solo_is_b_by_score_not_allowlist(self):
+        cases = [
+            ("Bows", "Fanatic Bow", "LocalPhysicalDamagePercent", "Level 76, 163 Dex"),
+            ("Amulets", "Stellar Amulet", "SpellDamage", "Level 25"),
+            ("Wands", "Attuned Wand", "WeaponCasterDamagePrefix", "Level 70, 101 Int"),
+        ]
+        for ic, base, fam, req in cases:
+            res = self.grade_rare(ic, base, 82, [self.tier_text(ic, ic, fam, 1)], req)
+            self.assertEqual(res["total_score"], 30, fam)
+            self.assertEqual(res["score"]["base_grade"], "B", fam)
+            self.assertEqual(res["grade"], "B", fam)
+            # 단독 예외표에는 없고(승격 아님), T1 이라 짝 게이트 대상도 아니다
+            self.assertIsNone(res["score"]["single_core_allowlist"], fam)
+            self.assertFalse(res["score"]["allowlist_promoted"], fam)
+            self.assertEqual(res["score"]["paired_core_gates"], [], fam)
+            self.assertIsNone(res["score"]["paired_gate_block"], fam)
+
+    # #186~#188 경계 3: LocalIncreasedSpiritPercent 는 짝이 있으면 총점대로 B/A/S 까지 오른다
+    def test_boundary_local_increased_spirit_percent_pair_scales_b_a_s(self):
+        # B: 정신력% T1(30) + 모든 소환수 스킬 레벨 T2(22) = 52
+        res_b = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
+                self.tier_text("Sceptres", "Sceptres", "IncreaseSocketedGemLevel", 2),
+            ],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertEqual(res_b["total_score"], 52)
+        self.assertEqual(res_b["grade"], "B")
+        self.assertTrue(res_b["score"]["paired_core_gates"][0]["passed"])
+
+        # A: 정신력% T1(30) + 소환수 최대 생명력 T1(30) = 60
+        res_a = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
+                self.tier_text("Sceptres", "Sceptres", "MinionLife", 1),
+            ],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertEqual(res_a["total_score"], 60)
+        self.assertEqual(res_a["grade"], "A")
+
+        # S: 정신력% T1(30) + 소환수 최대 생명력 T1(30) + 모든 소환수 스킬 레벨 T2(22) = 82 (상위 베이스)
+        res_s = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
+                self.tier_text("Sceptres", "Sceptres", "MinionLife", 1),
+                self.tier_text("Sceptres", "Sceptres", "IncreaseSocketedGemLevel", 2),
+            ],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertEqual(res_s["total_score"], 82)
+        self.assertEqual(res_s["grade"], "S")
+        self.assertTrue(res_s["score"]["paired_core_gates"][0]["passed"])
+
+    # 4) 저항 상한(30) 적용 후 기여 레코드 표시 점수 합 == score.total == 상한 후 저항 합계
+    def test_resistance_cap_displayed_contribution_sum_matches_total_and_cap(self):
+        mods = [
+            self.tier_text("Amulets", "Amulets", "FireResistance", 1),
+            self.tier_text("Amulets", "Amulets", "ColdResistance", 2),
+            self.tier_text("Amulets", "Amulets", "LightningResistance", 3),
+            self.tier_text("Amulets", "Amulets", "ChaosResistance", 3),
+            self.tier_text("Amulets", "Amulets", "AllResistances", 4),
+        ]
+        res = self.grade_rare("Amulets", "Stellar Amulet", 82, mods, "Level 25")
+        rc = res["score"]["resistance_cap"]
+        self.assertTrue(rc["applied"])
+        self.assertEqual(rc["raw"], 92.0)  # 30+22+15+15+10
+        self.assertEqual(rc["total"], 30.0)
+        self.assertEqual(res["total_score"], 30)
+
+        # compute_score 단계: 기여 credited 합과 _fmt_pts 표시 합이 모두 정확히 30
+        score = G.compute_score(
+            [
+                {"family": "FireResistance", "tier": 1},
+                {"family": "ColdResistance", "tier": 2},
+                {"family": "LightningResistance", "tier": 3},
+                {"family": "ChaosResistance", "tier": 3},
+                {"family": "AllResistances", "tier": 4},
+            ],
+            set(self.full_rules.data["grading"]["scoring"]["resistance_families"]),
+            [],
+            cfg=G.merge_scoring_config(self.full_rules),
+        )
+        self.assertTrue(score["resistance_cap"]["applied"])
+        self.assertEqual(score["resistance_cap"]["total"], 30.0)
+        self.assertEqual(score["total"], 30)
+        credited_sum = sum(
+            c["credited"] for c in score["contributions"] if c["role"] in ("core", "support")
+        )
+        self.assertAlmostEqual(credited_sum, 30.0, places=6)
+        shown_sum = sum(
+            float(G._fmt_pts(c["credited"]))
+            for c in score["contributions"]
+            if c["role"] in ("core", "support")
+        )
+        self.assertEqual(shown_sum, 30.0)
+
+        # format_result 단계: 기여점수 줄에 실제로 표시된 숫자들의 합 == 총점 == 상한 후 저항 합계
+        out = G.format_result(res)
+        lines = out.splitlines()
+        self.assertIn("기여점수:", lines)
+        start = lines.index("기여점수:")
+        shown = []
+        for ln in lines[start + 1 :]:
+            if not ln.startswith("  · "):
+                break
+            if "[코어]" in ln or "[서포트]" in ln:
+                m = re.search(r"→ 인정 \+([0-9]+(?:\.[0-9]+)?)", ln)
+                if m is None:
+                    m = re.search(r"\[(?:코어|서포트)\]\s+\+([0-9]+(?:\.[0-9]+)?)", ln)
+                self.assertIsNotNone(m, ln)
+                shown.append(float(m.group(1)))
+        self.assertEqual(len(shown), 5)
+        self.assertEqual(sum(shown), 30.0)
+        self.assertEqual(sum(shown), float(res["total_score"]))
+        self.assertEqual(sum(shown), float(rc["total"]))
+
+    # 5) Traps/Talismans 아키타입 분류 커버리지 — 공격 아키타입이 전 패밀리를 core/support/dead 로 빠짐없이 분류
+    def test_traps_talismans_archetype_classification_coverage(self):
+        expected = {
+            "Traps": (13, 7, 3),
+            "Talismans": (13, 11, 3),
+        }
+        for cls_name, (n_core, n_sup, n_dead) in expected.items():
+            cls = self.full_rules.classes[cls_name]
+            fams = set(cls["variants"][cls_name]["families"].keys())
+            arch = cls["archetypes"]["attack"]
+            core = fams & set(arch["core_families"])
+            sup = fams & set(arch["support_families"])
+            dead = fams & set(arch["dead_families"])
+            self.assertEqual((len(core), len(sup), len(dead)), (n_core, n_sup, n_dead), cls_name)
+            self.assertEqual(core | sup | dead, fams, cls_name)
+            self.assertFalse((core & sup) | (core & dead) | (sup & dead), cls_name)
 
 
 class OverlayWindowsStyleTests(unittest.TestCase):

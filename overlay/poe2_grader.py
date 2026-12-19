@@ -20,6 +20,7 @@
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -796,16 +797,76 @@ DEFAULT_SCORING = {
         "ChaosResistance",
         "AllResistances",
     ],
-    # 단일 코어 B 예외표: family → 허용 최대 티어 번호(T2=2면 T1~T2). 그 옵션 1줄만으로 시세 가치가 있는 것만.
+    # 단독 코어 B 예외표(확정: 2026-12-19 셋톡 #171~#175): family → 허용 최대 티어 번호.
+    # 총점 30점 미만이어도 점수와 무관하게 B로 승격한다. 단독 예외는 이 3종뿐이다.
+    #   MovementVelocity T1 · BaseSpirit T1 · IncreaseSocketedGemLevel T2 이하
     "single_core_b_allowlist": {
-        "MovementVelocity": 2,
+        "MovementVelocity": 1,
+        "BaseSpirit": 1,
         "IncreaseSocketedGemLevel": 2,
-        "LocalPhysicalDamagePercent": 2,
-        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 2,
-        "WeaponCasterDamagePrefix": 2,
-        "SpellDamage": 2,
-        "BaseSpirit": 2,
-        "LocalIncreasedSpiritPercent": 2,
+    },
+    # 짝 조건 게이트(paired_core_gates — 7e2ea7e 확정 룰 구조): 패밀리별
+    # apply_from_tier 이상 티어가 코어로 붙으면 requires_any 중 하나가 짝으로 기여(credited>0)하고
+    # 합산이 min_score 이상일 때만 통과한다. 미통과(짝 없음/점수 미달)는 C로 막는다.
+    #   MovementVelocity T2(+생명력/저항) · 물리%/물리%+정확도 T2(+플랫/공속/치명) ·
+    #   SpellDamage·WeaponCasterDamagePrefix T2(+시전속도/주문치명/젬레벨) ·
+    #   LocalIncreasedSpiritPercent 전체(+스피릿/소환수 코어 짝) — 짝 없으면 T1 30점도 C.
+    "paired_core_gates": {
+        "MovementVelocity": {
+            "apply_from_tier": 2,
+            "requires_any": [
+                "IncreasedLife",
+                "FireResistance",
+                "ColdResistance",
+                "LightningResistance",
+                "ChaosResistance",
+                "AllResistances",
+            ],
+            "min_score": 30,
+        },
+        "LocalPhysicalDamagePercent": {
+            "apply_from_tier": 2,
+            "requires_any": [
+                "PhysicalDamage",
+                "IncreasedAttackSpeed",
+                "CriticalStrikeChanceIncrease",
+                "CriticalStrikeMultiplier",
+            ],
+            "min_score": 30,
+        },
+        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": {
+            "apply_from_tier": 2,
+            "requires_any": [
+                "PhysicalDamage",
+                "IncreasedAttackSpeed",
+                "CriticalStrikeChanceIncrease",
+                "CriticalStrikeMultiplier",
+            ],
+            "min_score": 30,
+        },
+        "SpellDamage": {
+            "apply_from_tier": 2,
+            "requires_any": ["IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease", "IncreaseSocketedGemLevel"],
+            "min_score": 30,
+        },
+        "WeaponCasterDamagePrefix": {
+            "apply_from_tier": 2,
+            "requires_any": ["IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease", "IncreaseSocketedGemLevel"],
+            "min_score": 30,
+        },
+        "LocalIncreasedSpiritPercent": {
+            "apply_from_tier": 1,
+            "requires_any": [
+                "BaseSpirit",
+                "LocalIncreasedSpiritAndMana",
+                "MinionLife",
+                "PresenceRadius",
+                "IncreaseSocketedGemLevel",
+                "IncreasedCastSpeed",
+                "AllDamage",
+            ],
+            "min_score": 30,
+        },
     },
     # 점수제 등급을 실제 최종 등급으로 쓸지 여부. rules 에 `grading.scoring.enabled` 또는
     # 클래스/변형 `archetypes` 가 정의되면 켜진다. 꺼져 있으면 기존 등급 규칙을 유지하고
@@ -844,9 +905,9 @@ def merge_scoring_config(rules=None):
         raw = grading.get("scoring") or rules.data.get("scoring")
     if isinstance(raw, dict):
         for k, v in raw.items():
-            if k == "single_core_b_allowlist" and isinstance(v, dict):
-                # 예외표는 통째로 덮어쓴다(중간에 빈 표로 끌 수도 있게).
-                cfg[k] = dict(v)
+            if k in ("single_core_b_allowlist", "paired_core_gates") and isinstance(v, (dict, list)):
+                # 예외표·짝 조건 게이트 표는 통째로 덮어쓴다(중간에 빈 표로 끌 수도 있게).
+                cfg[k] = dict(v) if isinstance(v, dict) else list(v)
             elif isinstance(v, dict) and isinstance(cfg.get(k), dict):
                 merged = dict(cfg[k])
                 merged.update(v)
@@ -891,12 +952,42 @@ def grade_from_total(total, cuts=None):
     return "C"
 
 
-def grade_with_allowlist(total, allowlist_elig, cuts=None):
-    """점수 → 등급. 총점이 B컷 미만(C)이어도 단일 코어 B 예외표에 해당하면 B로 승격한다.
+def _allocate_rounded(weights, target, step=1.0):
+    """가중치 비례 배분하되 반올림 오차가 누적되지 않도록 최대잔여법으로 합계를 target 에 정확히 맞춘다.
 
-    반환: (grade, promoted). 예외는 '끌어올리기'만 하며, 이 뒤에 씌우는 상한(필수옵·iLvl·불확정)은
-    여전히 최대 B로 내리기만 한다.
+    step=1.0 이면 정수 배분, 0.1 이면 소수 첫째 자리 배분. 비례 축소한 기여점수들이
+    표시 반올림 때문에 29/31 처럼 어긋나는 것을 막는다(합계는 항상 target).
     """
+    weights = [max(0.0, float(w or 0.0)) for w in weights]
+    total_w = sum(weights)
+    if not weights or total_w <= 0:
+        return [0.0 for _ in weights]
+    units_total = int(round(float(target) / float(step)))
+    raw_units = [w / total_w * units_total for w in weights]
+    floors = [int(math.floor(x + 1e-9)) for x in raw_units]
+    remainder = units_total - sum(floors)
+    if remainder > 0:
+        order = sorted(
+            range(len(weights)), key=lambda i: (raw_units[i] - floors[i], -i), reverse=True
+        )
+        for i in order[:remainder]:
+            floors[i] += 1
+    elif remainder < 0:
+        order = sorted(range(len(weights)), key=lambda i: (raw_units[i] - floors[i], i))
+        for i in order[: (-remainder)]:
+            floors[i] -= 1
+    return [round(u * float(step), 10) for u in floors]
+
+
+def grade_with_allowlist(total, allowlist_elig, cuts=None, gate_block=None):
+    """점수 → 등급. 총점이 B컷 미만(C)이어도 단독 코어 B 예외표에 해당하면 B로 승격한다.
+
+    gate_block 이 있으면(paired_core_gates 미통과 — 짝 없음 또는 합산 min_score 미달)
+    총점이 30점에 닿아도 C로 막는다. 반환: (grade, promoted). 예외는 '끌어올리기'만 하며,
+    이 뒤에 씌우는 상한(필수옵·iLvl·불확정)은 여전히 최대 B로 내리기만 한다.
+    """
+    if gate_block:
+        return "C", False
     g = grade_from_total(total, cuts)
     if g == "C" and allowlist_elig:
         return "B", True
@@ -911,9 +1002,12 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
       초과하면 저항 레코드들의 점수를 비례 축소하고 각 레코드에 uncapped_points / capped_by 를 남긴다.
     - T5 이하 코어는 줄마다 감쇠(100%→50%→25%…) + 합산 상한(기본 8점).
     - 서포트 인정점은 min(서포트 합, 코어 × 0.6) 비례 배분.
-    - 단일 코어 B 예외표: 코어 기여 레코드가 정확히 1개이고 그 패밀리가
-      single_core_b_allowlist 에 있으며 티어가 허용 최대 티어(예: 2 = T1~T2) 이하면
+    - 단독 코어 B 예외(single_core_b_allowlist): 코어 기여 레코드가 정확히 1개이고 그 패밀리가
+      single_core_b_allowlist 에 있으며 티어가 허용 최대 티어 이하면
       single_core_allowlist 후보로 남긴다(등급 승격은 grade_with_allowlist).
+    - 짝 조건 게이트(paired_core_gates): apply_from_tier 이상 티어의 패밀리가 코어일 때
+      requires_any 중 하나가 짝으로 기여(credited>0)하고 합산이 min_score 이상이면 통과,
+      아니면 paired_gate_block 으로 남겨 grade_with_allowlist 가 C로 막는다.
     """
     cfg = cfg or merge_scoring_config(None)
     core_set = set(core_families or [])
@@ -984,9 +1078,12 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     raw_low = sum(weighted)
     cap_low = float(cfg.get("core_low_cap", 8.0))
     scale_low = (cap_low / raw_low) if (raw_low > cap_low and raw_low > 0) else 1.0
-    for rec, wv in zip(core_low, weighted):
+    low_credited = (
+        _allocate_rounded(weighted, cap_low, 1.0) if scale_low < 1.0 else [wv * scale_low for wv in weighted]
+    )
+    for rec, wv, cred in zip(core_low, weighted, low_credited):
         rec["points"] = wv
-        rec["credited"] = wv * scale_low
+        rec["credited"] = cred
 
     # ②-b 저항군 합산 상한: 코어/서포트를 불문하고 저항 패밀리 기여점 합을 cap 이하로 비례 축소
     res_cap = cfg.get("resistance_cap")
@@ -1004,14 +1101,15 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         "capped": [],
     }
     if res_cap is not None and raw_res > 0 and float(res_cap) < raw_res:
-        sc = float(res_cap) / raw_res
+        # 비례 축소 시 표시 반올림 오차가 누적되지 않도록 최대잔여법(정수)으로 배분한다.
+        # (합계는 정확히 resistance_cap — 표시 합이 29/31 로 새지 않는다)
+        res_alloc = _allocate_rounded([r["points"] for r in res_recs], float(res_cap), 1.0)
         capped_rows = []
-        for r in res_recs:
+        for r, new_pts in zip(res_recs, res_alloc):
             before = r["points"]
-            before_credited = r["credited"]
             r["uncapped_points"] = round(before, 4)
-            r["points"] = before * sc
-            r["credited"] = before_credited * sc
+            r["points"] = float(new_pts)
+            r["credited"] = float(new_pts) if r["role"] == "core" else 0.0
             r["capped_by"] = "resistance_cap"
             capped_rows.append(
                 {
@@ -1019,7 +1117,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
                     "tier": r["tier"],
                     "role": r["role"],
                     "raw": round(before, 4),
-                    "points_after": round(r["points"], 4),
+                    "points_after": round(float(new_pts), 4),
                 }
             )
         resistance_cap["applied"] = True
@@ -1028,27 +1126,67 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
 
     core_score = sum(r["credited"] for r in records if r["role"] == "core")
 
-    # ③ 서포트 인정점 = min(서포트 합, 코어 × 0.6)
+    # ③ 서포트 인정점 = min(서포트 합, 코어 × 0.6) — 표시 합이 총점과 일치하도록 정수 배분
     sup_sum = sum(r["points"] for r in sup_recs)
-    credit = support_credit(core_score, sup_sum, cfg.get("support_core_ratio", 0.6))
+    credit_exact = support_credit(core_score, sup_sum, cfg.get("support_core_ratio", 0.6))
+    credit = float(int(math.floor(credit_exact + 0.5))) if credit_exact > 0 else 0.0
     if sup_sum > 0 and credit > 0:
-        for rec in sup_recs:
-            rec["credited"] = rec["points"] * (credit / sup_sum)
+        sup_alloc = _allocate_rounded([r["points"] for r in sup_recs], credit, 1.0)
+        for rec, cpts in zip(sup_recs, sup_alloc):
+            rec["credited"] = cpts
     else:
+        credit = 0.0
         for rec in sup_recs:
             rec["credited"] = 0.0
 
-    # ②-c 단일 코어 B 예외 후보(승격은 grade_with_allowlist 에서)
+    # ②-c 단독 코어 B 예외 후보 + 짝 조건 게이트(paired_core_gates — 7e2ea7e 룰 구조)
     allow = cfg.get("single_core_b_allowlist") or {}
+    gates = cfg.get("paired_core_gates") or {}
     allow_elig = None
+    gate_records = []
+    gate_block = None
     core_recs = [r for r in records if r["role"] == "core" and r["credited"] > 0]
     if len(core_recs) == 1 and isinstance(allow, dict):
         only = core_recs[0]
         max_tier = allow.get(only["family"])
         if max_tier is not None and only["tier"] <= int(max_tier):
             allow_elig = {"family": only["family"], "tier": only["tier"], "max_tier": int(max_tier)}
-
     total_exact = core_score + credit
+    if isinstance(gates, dict):
+        for fam, spec in gates.items():
+            rec = next((r for r in core_recs if r["family"] == fam), None)
+            if rec is None or not isinstance(spec, dict):
+                continue
+            apply_from = int(spec.get("apply_from_tier", 1))
+            if rec["tier"] < apply_from:
+                # 예: apply_from_tier=2 → T1 단독은 게이트 대상이 아니라 일반 점수 판정(30점=B)
+                continue
+            min_score = float(spec.get("min_score", 30))
+            req = list(spec.get("requires_any") or [])
+            pairs = [
+                r
+                for r in records
+                if r is not rec
+                and r["role"] in ("core", "support")
+                and r["credited"] > 0
+                and (not req or r["family"] in req)
+            ]
+            passed = bool(pairs) and total_exact >= min_score
+            state = {
+                "family": fam,
+                "tier": rec["tier"],
+                "apply_from_tier": apply_from,
+                "requires_any": req,
+                "pairs": [p["family"] for p in pairs],
+                "pair_credited": round(sum(p["credited"] for p in pairs), 4),
+                "min_score": min_score,
+                "total": int(round(total_exact)),
+                "passed": passed,
+            }
+            gate_records.append(state)
+            if not passed and gate_block is None:
+                gate_block = state
+
     records.sort(key=lambda r: (-r["credited"], r["tier"], r["family"]))
     return {
         "core": round(core_score, 4),
@@ -1059,6 +1197,8 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         "contributions": records,
         "resistance_cap": resistance_cap,
         "single_core_allowlist": allow_elig,
+        "paired_core_gates": gate_records,
+        "paired_gate_block": gate_block,
     }
 
 
@@ -1131,7 +1271,7 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None):
         r["archetype"] = a["name"]
         r["tag"] = a["tag"]
         r["base_grade"], r["allowlist_promoted"] = grade_with_allowlist(
-            r["total"], r.get("single_core_allowlist"), cfg.get("cuts")
+            r["total"], r.get("single_core_allowlist"), cfg.get("cuts"), r.get("paired_gate_block")
         )
         results.append(r)
     # 최고 1개 채택: 등급이 높은 쪽 우선(단일 코어 예외 승격 포함), 같으면 총점 우선
@@ -1185,6 +1325,8 @@ def _public_score_state(state):
         "support_ratio": state.get("support_ratio", 0.6),
         "resistance_cap": best.get("resistance_cap"),
         "single_core_allowlist": best.get("single_core_allowlist"),
+        "paired_core_gates": best.get("paired_core_gates") or [],
+        "paired_gate_block": best.get("paired_gate_block"),
         "allowlist_promoted": bool(state.get("allowlist_promoted")),
         "contributions": best["contributions"],
     }
@@ -1391,7 +1533,7 @@ def grade_item(raw_text, rules):
         score_state["caps"] = compute_caps(ilvl_below, ilvl, cut_t2, out["uncertain"], missing_required)
         sb0 = score_state["best"]
         score_state["base_grade"], score_state["allowlist_promoted"] = grade_with_allowlist(
-            sb0["total"], sb0.get("single_core_allowlist"), cfg.get("cuts")
+            sb0["total"], sb0.get("single_core_allowlist"), cfg.get("cuts"), sb0.get("paired_gate_block")
         )
         score_state["score_applied"] = bool(cfg.get("enabled") or score_state["explicit"])
 
@@ -1465,6 +1607,20 @@ def grade_item(raw_text, rules):
                     int(al.get("max_tier", 0)),
                     sb["total"],
                     int(cuts.get("B", 30)),
+                )
+            )
+        if sb.get("paired_gate_block"):
+            gb = sb["paired_gate_block"]
+            pairs_txt = ", ".join(gb.get("pairs") or []) or "없음"
+            reasons.append(
+                "짝 조건 미충족: %s T%d — 짝(%s) + 합산 %d점(기준 %d점 이상) → C (paired_core_gates: %s)"
+                % (
+                    gb.get("family"),
+                    int(gb.get("tier", 0)),
+                    pairs_txt,
+                    int(gb.get("total", 0)),
+                    int(gb.get("min_score", 30)),
+                    ", ".join(gb.get("requires_any") or []),
                 )
             )
         rc = sb.get("resistance_cap") or {}
@@ -2079,6 +2235,24 @@ def _format_score_lines(res):
             "단일 코어 B 예외: %s T%d (허용 T%d 이하) → B 승격"
             % (al.get("family"), int(al.get("tier", 0)), int(al.get("max_tier", 0)))
         )
+    if sc.get("paired_gate_block"):
+        gb = sc["paired_gate_block"]
+        lines.append(
+            "짝 조건 미충족: %s T%d → C (필수 짝: %s · 합산 %d점/%d점)"
+            % (
+                gb.get("family"),
+                int(gb.get("tier", 0)),
+                ", ".join(gb.get("requires_any") or []),
+                gb.get("total", 0),
+                int(gb.get("min_score", 30)),
+            )
+        )
+    for g in sc.get("paired_core_gates") or []:
+        if g.get("passed"):
+            lines.append(
+                "짝 조건 통과: %s T%d + 짝(%s) → 합산 %d점대로 판정"
+                % (g.get("family"), int(g.get("tier", 0)), ", ".join(g.get("pairs") or []), g.get("total", 0))
+            )
     contribs = sc.get("contributions") or []
     if contribs:
         lines.append("기여점수:")
