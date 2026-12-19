@@ -129,15 +129,55 @@ def main() -> None:
         "ChaosResistance", "AllResistances",
     ]
     scoring["single_core_b_allowlist"] = {
-        "MovementVelocity": 2,
+        "MovementVelocity": 1,
+        "BaseSpirit": 1,
         "IncreaseSocketedGemLevel": 2,
-        "LocalPhysicalDamagePercent": 2,
-        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 2,
-        "WeaponCasterDamagePrefix": 2,
-        "SpellDamage": 2,
-        "BaseSpirit": 2,
-        "LocalIncreasedSpiritPercent": 2,
     }
+    scoring["paired_core_gates"] = {
+        "MovementVelocity": {
+            "apply_from_tier": 2,
+            "requires_any": ["IncreasedLife", "FireResistance", "ColdResistance", "LightningResistance", "ChaosResistance", "AllResistances"],
+            "min_score": 30,
+        },
+        "LocalPhysicalDamagePercent": {
+            "apply_from_tier": 2,
+            "requires_any": ["PhysicalDamage", "IncreasedAttackSpeed", "CriticalStrikeChanceIncrease", "CriticalStrikeMultiplier"],
+            "min_score": 30,
+        },
+        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": {
+            "apply_from_tier": 2,
+            "requires_any": ["PhysicalDamage", "IncreasedAttackSpeed", "CriticalStrikeChanceIncrease", "CriticalStrikeMultiplier"],
+            "min_score": 30,
+        },
+        "SpellDamage": {
+            "apply_from_tier": 2,
+            "requires_any": ["IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease", "IncreaseSocketedGemLevel"],
+            "min_score": 30,
+        },
+        "WeaponCasterDamagePrefix": {
+            "apply_from_tier": 2,
+            "requires_any": ["IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease", "IncreaseSocketedGemLevel"],
+            "min_score": 30,
+        },
+        "LocalIncreasedSpiritPercent": {
+            "apply_from_tier": 1,
+            "requires_any": ["BaseSpirit"],
+            "min_score": 30,
+        },
+    }
+
+    # Remove legacy grade text from global_rules so scoring is the single source of truth
+    gr = data.get("grading", {}).get("global_rules", {})
+    if "score_engine_v0_2" in gr:
+        gr["score_engine_v0_2"]["single_core_b_allowlist"] = scoring["single_core_b_allowlist"]
+        gr["score_engine_v0_2"]["paired_core_gates"] = scoring["paired_core_gates"]
+        gr["score_engine_v0_2"]["explanation"] = (
+            "저항군 상한 30점. 단독 B 예외는 MovementVelocity T1 / BaseSpirit T1 / IncreaseSocketedGemLevel T1~T2만 허용. "
+            "이속 T2·물리% T2·주문% T2·스피릿% 전체는 짝 옵션+30점 이상일 때만 B."
+        )
+    gr.pop("magic_branch", None)
+    if "rare" in gr:
+        gr["rare"].pop("legacy_note", None)
     archetypes = build_archetypes()
     for cdata in data["classes"].values():
         cdata["archetypes"] = archetypes
