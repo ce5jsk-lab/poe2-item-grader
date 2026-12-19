@@ -383,6 +383,23 @@ Show
 \tMinimapIcon 2 White Circle
 \tPlayEffect White Temp
 
+# Quality Gear (Salvage for Whetstone / Scrap / Etcher)
+Show
+\tQuality >= 15
+\tSetFontSize 36
+\tSetTextColor 220 240 255 255
+\tSetBorderColor 180 220 255
+\tSetBackgroundColor 10 20 35 245
+\tMinimapIcon 2 White Square
+\tPlayEffect White Temp
+
+Show
+\tQuality >= 5
+\tSetFontSize 32
+\tSetTextColor 195 220 245 245
+\tSetBorderColor 130 165 200
+\tSetBackgroundColor 8 14 24 230
+
 
 # -----------------------------------------------------------------------------------------------------
 # [09] FALLBACKS - NEVER HIDE, ONLY DE-EMPHASIZE LOW BASES

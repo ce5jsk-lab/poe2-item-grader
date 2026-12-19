@@ -321,6 +321,23 @@ Show
 	MinimapIcon 2 White Circle
 	PlayEffect White Temp
 
+# Quality Gear (Salvage for Whetstone / Scrap / Etcher)
+Show
+	Quality >= 15
+	SetFontSize 36
+	SetTextColor 220 240 255 255
+	SetBorderColor 180 220 255
+	SetBackgroundColor 10 20 35 245
+	MinimapIcon 2 White Square
+	PlayEffect White Temp
+
+Show
+	Quality >= 5
+	SetFontSize 32
+	SetTextColor 195 220 245 245
+	SetBorderColor 130 165 200
+	SetBackgroundColor 8 14 24 230
+
 
 # -----------------------------------------------------------------------------------------------------
 # [09] FALLBACKS - NEVER HIDE, ONLY DE-EMPHASIZE LOW BASES
