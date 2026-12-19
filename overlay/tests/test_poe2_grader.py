@@ -145,41 +145,42 @@ class CorruptedFracturedTests(GraderTestBase):
 
     def test_corrupted_blocks_crafting(self):
         res = G.grade_item(self.make_good_bow(corrupted=True), self.rules)
-        self.assertEqual(res["grade"], "X")
+        self.assertEqual(res["grade"], "S")
         self.assertTrue(res["blocked"])
-        self.assertIn("타락함", res["reasons"][0])
-        # 제작 추천(제왕/에센스/엑잘 후보)이 행동에 나오지 않는다
+        self.assertIn("타락(제작 불가)", res["craft_badges"])
+        self.assertIn("타락(제작 불가)", res["reasons"][0])
         for a in res["actions"]:
             self.assertNotIn("후보", a)
         self.assertIn("추천 안 함", res["actions"][0])
-        self.assertIn("원본 등급 참고: S", " ".join(res["reasons"]))
 
-    def test_fractured_blocks_crafting(self):
+    def test_fractured_keeps_grade_and_allows_crafting(self):
         res = G.grade_item(self.make_good_bow(fractured=True), self.rules)
-        self.assertEqual(res["grade"], "X")
-        self.assertTrue(res["blocked"])
-        self.assertIn("분열", res["reasons"][0])
-        self.assertIn("추천 안 함", res["actions"][0])
+        self.assertEqual(res["grade"], "S")
+        self.assertFalse(res.get("blocked", False))
+        self.assertIn("분열(제작 가능)", res["craft_badges"])
+        self.assertIn("분열(제작 가능)", res["grade_label"])
 
-    def test_korean_타락함_line(self):
-        text = self.make_good_bow().replace("Item Class: Bows", "아이템 종류: 활").replace("Rarity: Rare", "희귀도: 희귀")
-        text += "\n--------\n타락함"
-        res = G.grade_item(text, self.rules)
-        self.assertEqual(res["grade"], "X")
-        self.assertTrue(res["blocked"])
+    def test_korean_타락함_and_타락_line(self):
+        for tag in ("타락함", "타락"):
+            text = self.make_good_bow().replace("Item Class: Bows", "아이템 종류: 활").replace("Rarity: Rare", "희귀도: 희귀")
+            text += "\n--------\n" + tag
+            res = G.grade_item(text, self.rules)
+            self.assertEqual(res["grade"], "S")
+            self.assertTrue(res["blocked"])
+            self.assertIn("타락(제작 불가)", res["craft_badges"])
 
     def test_fractured_annotation_on_mod_line(self):
-        # 모드 줄 끝에 (fractured) 주석이 붙는 형태도 분열로 잡고, 모드 매칭은 유지한다
+        # 모드 줄 끝에 (fractured) 주석이 붙는 형태도 분열 배지로 잡고, 등급·모드 매칭·제작 가능 유지
         mods = [
             self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1) + " (fractured)",
             self.tier_text("Bows", "Bows", "PhysicalDamage", 2, mode="lo"),
         ]
         text = self.build_item("Bows", "Rare", "Fanatic Bow", 82, mods)
         res = G.grade_item(text, self.rules)
-        self.assertEqual(res["grade"], "X")
-        self.assertTrue(res["blocked"])
+        self.assertEqual(res["grade"], "B")
+        self.assertFalse(res.get("blocked", False))
+        self.assertIn("분열(제작 가능)", res["craft_badges"])
         self.assertIn("LocalPhysicalDamagePercent", [m["family"] for m in res["matches"]])
-        self.assertIn("원본 등급 참고: S", " ".join(res["reasons"]))
 
 
 class MagicBranchTests(GraderTestBase):
@@ -1689,8 +1690,8 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
     # 5) Traps/Talismans 아키타입 분류 커버리지 — 공격 아키타입이 전 패밀리를 core/support/dead 로 빠짐없이 분류
     def test_traps_talismans_archetype_classification_coverage(self):
         expected = {
-            "Traps": (13, 7, 3),
-            "Talismans": (13, 11, 3),
+            "Traps": (13, 5, 5),
+            "Talismans": (13, 8, 6),
         }
         for cls_name, (n_core, n_sup, n_dead) in expected.items():
             cls = self.full_rules.classes[cls_name]
@@ -1770,6 +1771,59 @@ class CliDefaultRulesTests(unittest.TestCase):
         res = json.loads(buf.getvalue())
         self.assertNotEqual(res["grade"], "A")
         self.assertEqual(res["grade"], "C")
+
+
+class RealWorldGloveFixturesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.normpath(os.path.join(HERE, "..", "..", "rules", "rules-scoring.json")))
+
+    def test_glove1_1chaos_useless_support_zero_and_trash_cap(self):
+        # #215 실측 장갑 (iLvl 82, ~b/o 1 chaos): 처치 시 생명력 무효 서포트 0점 + 쓰레기 칸
+        txt = (
+            "아이템 종류: 장갑\n"
+            "아이템 희귀도: 희귀\n"
+            "뒤를 쫓는 팔보호구\n"
+            "--------\n"
+            "아이템 레벨: 82\n"
+            "--------\n"
+            "회피 53% 증가\n"
+            "공격 시 물리 피해 10~14 추가\n"
+            "생명력 최대치 +159\n"
+            "공격 속도 13% 증가\n"
+            "민첩 +20\n"
+            "처치한 적 하나당 생명력 69 획득\n"
+        )
+        res = G.grade_item(txt, self.rules)
+        by_fam = {c["family"]: c for c in res["score"]["contributions"]}
+        self.assertEqual(by_fam["LifeGainedFromEnemyDeath"]["role"], "dead")
+        self.assertEqual(by_fam["LifeGainedFromEnemyDeath"]["credited"], 0.0)
+        self.assertNotEqual(res["grade"], "S")
+
+    def test_glove2_corrupt_fractured_over_t1_life_and_no_x(self):
+        # #217 실측 장갑 (iLvl 82, 타락 + 분열 + 생명력 +181 > T1 상한 159)
+        txt = (
+            "아이템 종류: 장갑\n"
+            "아이템 희귀도: 희귀\n"
+            "으스스한 장갑\n"
+            "--------\n"
+            "아이템 레벨: 82\n"
+            "--------\n"
+            "공격 속도 16% 증가 (fractured)\n"
+            "생명력 최대치 +181\n"
+            "냉기 저항 +34%\n"
+            "--------\n"
+            "타락\n"
+        )
+        res = G.grade_item(txt, self.rules)
+        self.assertNotEqual(res["grade"], "X")
+        self.assertTrue(res["item"]["corrupted"])
+        self.assertTrue(res["item"]["fractured"])
+        self.assertIn("타락(제작 불가)", res["craft_badges"])
+        self.assertIn("분열(제작 가능)", res["craft_badges"])
+        by_fam = {m["family"]: m for m in res["matches"]}
+        self.assertIn("IncreasedLife", by_fam)
+        self.assertEqual(by_fam["IncreasedLife"]["tier"], 1)
 
 
 if __name__ == "__main__":

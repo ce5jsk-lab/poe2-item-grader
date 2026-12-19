@@ -263,10 +263,10 @@ def parse_item_text(text):
             item["requires_line"] = m.group(1).strip()
             continue
         low = s.lower()
-        if low in ("corrupted", "타락함"):
+        if low in ("corrupted", "타락함", "타락"):
             item["corrupted"] = True
             continue
-        if low in ("fractured", "fractured item", "분열됨", "분열된 아이템"):
+        if low in ("fractured", "fractured item", "분열됨", "분열된 아이템", "분열"):
             item["fractured"] = True
             continue
         if "fractured" in low or "분열" in s:
@@ -310,7 +310,7 @@ def parse_item_text(text):
         if cur_group is None:
             continue
         low = s.lower()
-        if low in ("corrupted", "타락함", "fractured", "분열됨"):
+        if low in ("corrupted", "타락함", "타락", "fractured", "분열됨", "분열"):
             continue
         if ":" in s or "：" in s:
             continue
@@ -339,7 +339,7 @@ def parse_item_text(text):
             if not s:
                 continue
             low = s.lower()
-            if low in ("corrupted", "타락함", "fractured", "분열됨"):
+            if low in ("corrupted", "타락함", "타락", "fractured", "분열됨", "분열"):
                 continue
             if ":" in s or "：" in s:
                 continue
@@ -529,7 +529,7 @@ def _captured_values(m):
     return vals
 
 
-def _seg_matches(seg, line_norm):
+def _seg_matches(seg, line_norm, allow_above_max=False):
     if seg is None:
         return None
     m = seg["regex"].match(line_norm)
@@ -540,10 +540,16 @@ def _seg_matches(seg, line_norm):
         return None
     for (lo, hi), (v1, v2) in zip(seg["ranges"], vals):
         eps = 1e-6
-        if not (lo - eps <= v1 <= hi + eps):
-            return None
-        if v2 is not None and not (lo - eps <= v2 <= hi + eps):
-            return None
+        if allow_above_max:
+            if v1 < lo - eps:
+                return None
+            if v2 is not None and v2 < lo - eps:
+                return None
+        else:
+            if not (lo - eps <= v1 <= hi + eps):
+                return None
+            if v2 is not None and not (lo - eps <= v2 <= hi + eps):
+                return None
     return True
 
 
@@ -709,6 +715,14 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None):
             seg = mt["segments"][0]
             if _seg_matches(seg["kr"], line_norm) or _seg_matches(seg["en"], line_norm):
                 cands.append(mt)
+        if not cands:
+            # T1 상한 초과 수치(예: 생명력 +181 > T1 140~159)는 T1 이상으로 처리
+            for mt in singles:
+                if mt["tier"] != 1:
+                    continue
+                seg = mt["segments"][0]
+                if _seg_matches(seg["kr"], line_norm, allow_above_max=True) or _seg_matches(seg["en"], line_norm, allow_above_max=True):
+                    cands.append(mt)
         if not cands:
             continue
         # 밴드 겹침 시 낙관(작은 티어 번호) 대신 보수적(큰 티어 번호) 티어 채택 + 불확정 표시
@@ -1532,13 +1546,15 @@ def grade_item(raw_text, rules):
         )
         score_state["score_applied"] = bool(cfg.get("enabled") or score_state["explicit"])
 
-    # --- 타락/분열 최우선 차단 -------------------------------------------
-    blocked = bool(item.get("corrupted") or item.get("fractured"))
+    # --- 타락/분열 상태 (X 등급 덮어쓰기 폐기 → 작은 배지로만 분리, 분열은 제작 가능) ---
+    blocked = bool(item.get("corrupted"))
     block_reason = None
+    craft_badges = []
     if item.get("corrupted"):
-        block_reason = "타락함: 제왕·에센스·엑잘 적용 불가 — 제작 추천 끔(판매/사용 가치만)"
-    elif item.get("fractured"):
-        block_reason = "분열: 합의 규칙상 제작 추천 끔(판매/사용 가치만)"
+        block_reason = "타락(제작 불가): 제왕·에센스·엑잘 적용 불가 — 판매/경매장 가치만 확인"
+        craft_badges.append("타락(제작 불가)")
+    if item.get("fractured"):
+        craft_badges.append("분열(제작 가능)")
 
     # --- 희귀도별 판정 ----------------------------------------------------
     grade = "C"
@@ -1565,12 +1581,29 @@ def grade_item(raw_text, rules):
         grade, reasons, actions = _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, item, variant)
 
     if score_state is not None and score_state.get("score_applied"):
-        # ①~④ 합의 순서: 점수(아키타입 1개·코어 감쇠·서포트 60%) → 상한(필수옵·iLvl·불확정) → 베이스 게이트
+        # ①~④ 합의 순서: 점수(아키타입 1개·코어 감쇠·서포트 60%) → 상한(쓰레기칸·서포트경계·필수옵·iLvl·불확정) → 베이스 게이트
         sb = score_state["best"]
         cuts = score_state.get("cuts") or DEFAULT_SCORING["cuts"]
-        # 타락/분열은 제작 불가(X) 오버라이드라 상한을 씌우기 전의 원본 등급을 남긴다.
+        s_cut = float(cuts.get("S", 70))
+        a_cut = float(cuts.get("A", 55))
+        b_cut = float(cuts.get("B", 30))
+        # 쓰레기 칸 = 선택된 아키타입 기준 무효/목록 밖 옵션(role == "dead")
+        trash_slots = sum(1 for c in (sb.get("contributions") or []) if c.get("role") == "dead")
+        if trash_slots >= 2:
+            score_state["caps"].append({"code": "trash_slots_2plus", "max_grade": "B", "label": "쓰레기 칸 %d개 → 최대 B 상한" % trash_slots})
+        elif trash_slots == 1:
+            score_state["caps"].append({"code": "trash_slots_1", "max_grade": "A", "label": "쓰레기 칸 1개 → S 불가 (최대 A)"})
+        # 서포트 단독 등급 경계 돌파 금지: 코어 점수가 해당 컷 미만이면 서포트 점수로 등급 경계를 넘지 못한다.
+        core_pts = float(sb.get("core", 0.0))
+        if core_pts < b_cut and not score_state.get("allowlist_promoted") and score_state["base_grade"] in ("S", "A", "B"):
+            score_state["caps"].append({"code": "support_no_breakthrough_b", "max_grade": "C", "label": "서포트 단독 B 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_pts), int(b_cut))})
+        elif core_pts < a_cut and score_state["base_grade"] in ("S", "A"):
+            score_state["caps"].append({"code": "support_no_breakthrough_a", "max_grade": "B", "label": "서포트 단독 A 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_pts), int(a_cut))})
+        elif core_pts < s_cut and score_state["base_grade"] == "S":
+            score_state["caps"].append({"code": "support_no_breakthrough_s", "max_grade": "A", "label": "서포트 단독 S 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_pts), int(s_cut))})
+
         grade, applied_caps = apply_grade_caps(
-            score_state["base_grade"], score_state["caps"] if not blocked else []
+            score_state["base_grade"], score_state["caps"]
         )
         base_gate = False
         if grade == "S" and rarity in ("rare", "magic"):
@@ -1722,22 +1755,20 @@ def grade_item(raw_text, rules):
         out["archetype_tag"] = score_state["best"].get("tag")
         out["score_contributions"] = score_state["best"]["contributions"]
 
-    # --- 타락/분열 오버라이드 ---
-    if blocked:
-        out["grade"] = "X"
-        out["grade_label"] = "제작 불가 (타락/분열)"
-        out["blocked"] = True
-        out["block_reason"] = block_reason
-        out["reasons"] = [block_reason] + (
-            ["원본 등급 참고: %s" % grade] if grade in ("S", "A") else []
-        ) + reasons
-        out["actions"] = ["판매/보관/사용 가치만 확인 — 제작(제왕·에센스·엑잘) 추천 안 함"]
-        return out
-
+    # --- 타락/분열 배지 분리 (X 등급 덮어쓰기 없음 — 등급은 아이템 자체 가치 유지) ---
     out["grade"] = grade
-    out["grade_label"] = GRADE_LABELS_UI.get(
+    base_label = GRADE_LABELS_UI.get(
         grade, rules.data["grading"]["grades"].get(grade, {}).get("label", grade)
     )
+    out["craft_badges"] = craft_badges
+    out["grade_label"] = ("%s · %s" % (base_label, " / ".join(craft_badges))) if craft_badges else base_label
+    if blocked:
+        out["blocked"] = True
+        out["block_reason"] = block_reason
+        out["reasons"] = [block_reason] + reasons
+        out["actions"] = ["타락(제작 불가) — 판매/경매장 가치만 확인 (제왕·에센스·엑잘 추천 안 함)"]
+        return out
+
     out["reasons"] = reasons
     out["actions"] = actions
     out["essence"] = essence

@@ -25,7 +25,7 @@ COMMON_SUPPORT = [
     "Strength", "Dexterity", "Intelligence", "AllAttributes", "IncreasedMana",
     "MaximumManaIncreasePercent", "ManaRegeneration", "LifeRegeneration", "StunThreshold",
     "IncreasedEnergyShield", "EnergyShieldPercent", "EvasionRatingPercent",
-    "IncreasedEvasionRating", "ReducedAilmentDuration", "BeltFlaskChargesGained",
+    "IncreasedEvasionRating", "BeltFlaskChargesGained",
     "BeltCharmChargesGained", "BeltFlaskChargesUsed", "BeltCharmChargesUsed",
     "BeltFlaskRecoveryRate", "FlaskChargeGeneration", "BeltCharmDuration",
     "IncreasedPhysicalDamageReductionRating", "ItemFoundRarityIncrease",
@@ -37,6 +37,8 @@ COMMON_SUPPORT = [
 COMMON_DEAD = [
     "LightRadiusAndAccuracy", "LightRadiusAndManaRegeneration", "LifeGainPerTarget",
     "Thorns", "LocalAttributeRequirements", "MovementVelocityPenalty",
+    "LifeGainedFromEnemyDeath", "ManaGainedFromEnemyDeath",
+    "ReducedAilmentDuration", "StunDamageIncrease",
 ]
 
 ATTACK_CORE = [
@@ -53,8 +55,8 @@ ATTACK_CORE = [
 
 ATTACK_SUPPORT = [
     "IncreasedAccuracy", "ProjectileSpeed", "LifeLeech", "ManaLeech",
-    "LifeGainedFromEnemyDeath", "ManaGainedFromEnemyDeath", "AilmentEffect",
-    "StunDamageIncrease", "ArmourBreak", "MaximumRage", "GloryGeneration",
+    "AilmentEffect",
+    "ArmourBreak", "MaximumRage", "GloryGeneration",
     "PercentDamageGoesToMana", "DamageTakenGainedAsLife",
     "AdditionalChargeChance", "GrenadeCooldownUse", "FissureChance", "MaximumDarkness",
 ]
