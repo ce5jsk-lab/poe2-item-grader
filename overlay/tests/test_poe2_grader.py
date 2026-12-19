@@ -1743,5 +1743,34 @@ class WeaponDpsTests(unittest.TestCase):
         self.assertIsNone(G.compute_weapon_dps("아이템 종류: 갑옷\n회피: 447\n"))
 
 
+class CliDefaultRulesTests(unittest.TestCase):
+    def test_cli_default_uses_scoring_not_legacy_for_spirit_percent(self):
+        import io
+        from contextlib import redirect_stdout
+
+        sample = (
+            "아이템 종류: 셉터\n"
+            "아이템 희귀도: 희귀\n"
+            "신성한 셉터\n"
+            "--------\n"
+            "아이템 레벨: 82\n"
+            "--------\n"
+            "요구 사항:\n"
+            "레벨: 80\n"
+            "힘: 100\n"
+            "지능: 67\n"
+            "--------\n"
+            "정신력 42% 증가\n"
+            "소환수의 최대 생명력 45% 증가\n"
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["--text", sample, "--json"])
+        self.assertEqual(rc, 0)
+        res = json.loads(buf.getvalue())
+        self.assertNotEqual(res["grade"], "A")
+        self.assertEqual(res["grade"], "C")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
