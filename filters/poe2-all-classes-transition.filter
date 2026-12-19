@@ -40,10 +40,10 @@ Show
 
 
 # -----------------------------------------------------------------------------------------------------
-# [02] UNCUT GEMS
+# [02] UNCUT GEMS (substring match: PoE2 BaseType includes level suffix)
 # -----------------------------------------------------------------------------------------------------
 Show
-	BaseType == "Uncut Skill Gem"
+	BaseType "Uncut Skill Gem" "Uncut Spirit Gem"
 	GemLevel >= 18
 	SetFontSize 45
 	SetTextColor 255 130 130 255
@@ -54,23 +54,25 @@ Show
 	PlayEffect Red
 
 Show
-	BaseType == "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"
+	BaseType "Uncut Skill Gem" "Uncut Spirit Gem"
 	GemLevel >= 14
 	SetFontSize 42
 	SetTextColor 20 240 240 255
 	SetBorderColor 20 240 240
-	SetBackgroundColor 0 0 0 255
+	SetBackgroundColor 0 15 25 255
+	MinimapIcon 1 Cyan Triangle
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+
+Show
+	BaseType "Uncut Skill Gem" "Uncut Spirit Gem" "Uncut Support Gem"
+	SetFontSize 38
+	SetTextColor 20 240 240 255
+	SetBorderColor 20 210 210
+	SetBackgroundColor 0 15 25 255
 	MinimapIcon 1 Cyan Triangle
 	PlayAlertSound 2 300
 	PlayEffect Cyan Temp
-
-Show
-	BaseType == "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"
-	SetFontSize 36
-	SetTextColor 20 220 220 255
-	SetBorderColor 20 180 180
-	SetBackgroundColor 0 0 0 255
-	MinimapIcon 2 Cyan Triangle
 
 
 # -----------------------------------------------------------------------------------------------------
@@ -155,27 +157,33 @@ Show
 Show
 	Class == "Waystones"
 	WaystoneTier >= 15
-	SetFontSize 42
+	SetFontSize 43
 	SetTextColor 255 200 120 255
 	SetBorderColor 255 160 60
-	SetBackgroundColor 20 10 0 255
-	MinimapIcon 1 Orange Kite
+	SetBackgroundColor 30 15 0 255
+	MinimapIcon 0 Orange Kite
 	PlayAlertSound 3 300
-	PlayEffect Orange Temp
+	PlayEffect Orange
 
 Show
 	Class == "Waystones"
 	WaystoneTier >= 11
-	SetFontSize 38
-	SetTextColor 240 210 160 255
-	SetBorderColor 200 150 80
-	MinimapIcon 2 Yellow Circle
+	SetFontSize 40
+	SetTextColor 255 225 140 255
+	SetBorderColor 240 180 60
+	SetBackgroundColor 25 18 0 255
+	MinimapIcon 1 Yellow Kite
+	PlayAlertSound 2 300
+	PlayEffect Yellow Temp
 
 Show
 	Class == "Waystones"
-	SetFontSize 32
-	SetTextColor 190 180 160 255
-	SetBorderColor 120 110 90
+	SetFontSize 36
+	SetTextColor 235 220 180 255
+	SetBorderColor 190 170 110
+	SetBackgroundColor 18 15 5 255
+	MinimapIcon 2 White Kite
+	PlayEffect White Temp
 
 Show
 	Class == "Jewels"

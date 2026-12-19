@@ -102,10 +102,10 @@ Show
 
 
 # -----------------------------------------------------------------------------------------------------
-# [02] UNCUT GEMS
+# [02] UNCUT GEMS (substring match: PoE2 BaseType includes level suffix)
 # -----------------------------------------------------------------------------------------------------
 Show
-\tBaseType == "Uncut Skill Gem"
+\tBaseType "Uncut Skill Gem" "Uncut Spirit Gem"
 \tGemLevel >= 18
 \tSetFontSize 45
 \tSetTextColor 255 130 130 255
@@ -116,23 +116,25 @@ Show
 \tPlayEffect Red
 
 Show
-\tBaseType == "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"
+\tBaseType "Uncut Skill Gem" "Uncut Spirit Gem"
 \tGemLevel >= 14
 \tSetFontSize 42
 \tSetTextColor 20 240 240 255
 \tSetBorderColor 20 240 240
-\tSetBackgroundColor 0 0 0 255
+\tSetBackgroundColor 0 15 25 255
+\tMinimapIcon 1 Cyan Triangle
+\tPlayAlertSound 2 300
+\tPlayEffect Cyan
+
+Show
+\tBaseType "Uncut Skill Gem" "Uncut Spirit Gem" "Uncut Support Gem"
+\tSetFontSize 38
+\tSetTextColor 20 240 240 255
+\tSetBorderColor 20 210 210
+\tSetBackgroundColor 0 15 25 255
 \tMinimapIcon 1 Cyan Triangle
 \tPlayAlertSound 2 300
 \tPlayEffect Cyan Temp
-
-Show
-\tBaseType == "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"
-\tSetFontSize 36
-\tSetTextColor 20 220 220 255
-\tSetBorderColor 20 180 180
-\tSetBackgroundColor 0 0 0 255
-\tMinimapIcon 2 Cyan Triangle
 
 
 # -----------------------------------------------------------------------------------------------------
@@ -217,27 +219,33 @@ Show
 Show
 \tClass == "Waystones"
 \tWaystoneTier >= 15
-\tSetFontSize 42
+\tSetFontSize 43
 \tSetTextColor 255 200 120 255
 \tSetBorderColor 255 160 60
-\tSetBackgroundColor 20 10 0 255
-\tMinimapIcon 1 Orange Kite
+\tSetBackgroundColor 30 15 0 255
+\tMinimapIcon 0 Orange Kite
 \tPlayAlertSound 3 300
-\tPlayEffect Orange Temp
+\tPlayEffect Orange
 
 Show
 \tClass == "Waystones"
 \tWaystoneTier >= 11
-\tSetFontSize 38
-\tSetTextColor 240 210 160 255
-\tSetBorderColor 200 150 80
-\tMinimapIcon 2 Yellow Circle
+\tSetFontSize 40
+\tSetTextColor 255 225 140 255
+\tSetBorderColor 240 180 60
+\tSetBackgroundColor 25 18 0 255
+\tMinimapIcon 1 Yellow Kite
+\tPlayAlertSound 2 300
+\tPlayEffect Yellow Temp
 
 Show
 \tClass == "Waystones"
-\tSetFontSize 32
-\tSetTextColor 190 180 160 255
-\tSetBorderColor 120 110 90
+\tSetFontSize 36
+\tSetTextColor 235 220 180 255
+\tSetBorderColor 190 170 110
+\tSetBackgroundColor 18 15 5 255
+\tMinimapIcon 2 White Kite
+\tPlayEffect White Temp
 
 Show
 \tClass == "Jewels"
