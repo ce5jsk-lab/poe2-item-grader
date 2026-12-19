@@ -1,8 +1,14 @@
 # -*- coding: utf-8 -*-
-"""poe2-item-grader — PoE2 1.0 클립보드(Ctrl+C) 아이템 등급 판정 경량 오버레이 프로토타입.
+"""poe2-item-grader — PoE2 1.0 클립보드(Ctrl+C / Ctrl+Alt+C) 아이템 1차 유효옵·티어 감별 오버레이 프로토타입.
 
-- Exiled-Exchange-2 등 기존 오버레이는 건드리지 않고, 게임에서 아이템에 커서를 올리고 Ctrl+C 로 복사된
-  텍스트만 읽어 화면 우상단에 S/A/B/C(또는 타락/분열 = 제작 불가) 판정과 이유·추천 행동을 띄운다.
+- Exiled-Exchange-2 등 기존 오버레이는 건드리지 않고, 게임에서 아이템에 커서를 올리고 Ctrl+C 또는
+  Ctrl+Alt+C 로 복사된 텍스트만 읽어 화면 우상단에 선별 결과를 띄운다:
+  S/A = 시세 검색 후보 · B = 애매·보류 · C = 패스 · X = 제작 불가(타락/분열).
+- Ctrl+Alt+C 고급 복사는 `{ 접두어/접미어 속성 부여 "이름" (등급: N) — 태그 }` 블록 헤더의
+  접두/접미·정확한 티어·태그·하이브리드 묶음을 그대로 사용하고, 하단 수치의 범위 표기
+  (`78(68-79)%`, `+34(30-39)`)는 매칭용으로 정리해 룰셋 패밀리와 연결한다.
+- 일반 Ctrl+C 포맷은 기존처럼 수치 밴드로 티어를 역추정하되, 겹치면 보수적(낮은 품질) 티어를 채택한다.
+- 가격을 단정하지 않고 시세 검색 전 1차 예선 역할만 한다.
 - 규칙 파일: ../rules/rules-draft.json (poe2db.tw/kr 1.0 데이터에서 생성한 초안)
 - 사용법:
     python poe2_grader.py              # Tkinter GUI (클립보드 감시, Windows)
@@ -32,7 +38,7 @@ _ANNOTATION_RE = re.compile(
 )
 _FIELD_RE = {
     "item_class": re.compile(r"^\s*(?:Item Class|아이템\s*종류)\s*:\s*(.+?)\s*$", re.I),
-    "rarity": re.compile(r"^\s*(?:Rarity|희귀도)\s*:\s*(.+?)\s*$", re.I),
+    "rarity": re.compile(r"^\s*(?:Rarity|아이템\s*희귀도|희귀도)\s*:\s*(.+?)\s*$", re.I),
     "item_level": re.compile(r"^\s*(?:Item Level|아이템\s*레벨)\s*:\s*(\d+)", re.I),
 }
 _REQ_RE = re.compile(r"^\s*(?:Requires|요구\s*사항)\s*:\s*(.+)$", re.I)
@@ -78,6 +84,87 @@ def strip_annotation(line):
     return s
 
 
+# ---------------------------------------------------------------------------
+# Ctrl+Alt+C 고급 복사 포맷 — 블록 헤더 / 굴림 범위 표기
+# ---------------------------------------------------------------------------
+# 하단 수치에 붙는 범위 표기: `78(68-79)%`, `+34(30-39)`, `+28(26-30)%`
+_INLINE_RANGE_RE = re.compile(
+    r"(?P<num>[+\-]?\d+(?:\.\d+)?)\s*\(\s*(?P<lo>\d+(?:\.\d+)?)\s*[-~–—−]\s*(?P<hi>\d+(?:\.\d+)?)\s*\)"
+)
+# `{ 접두어 속성 부여 "무상한" (등급: 4) — 회피, 에너지 보호막 }` / `{ 접미어 속성 부여 "- 실력" (등급: 2) }`
+_KO_MOD_HEADER_RE = re.compile(
+    r"^\{\s*(?P<affix_raw>접두어|접미어|고정|인챈트|타락|분열|각인)\s*(?:속성\s*부여)?\s*"
+    r"\"(?P<name>[^\"]*)\"\s*\(\s*(?:등급|티어)\s*:\s*(?P<tier>\d+)\s*\)"
+    r"(?:\s*[—–−-]\s*(?P<tags>[^}]+?))?\s*\}\s*$"
+)
+# 영문 클라이언트 등가 포맷: `{ Prefix Modifier "Radiant" (Tier: 4) — Evasion, Energy Shield }`
+_EN_MOD_HEADER_RE = re.compile(
+    r"^\{\s*(?P<affix_raw>Prefix|Suffix|Implicit|Enchant|Fractured|Corrupted|Rune)\s*(?:Modifier)?\s*"
+    r"\"(?P<name>[^\"]*)\"\s*\(\s*Tier\s*:\s*(?P<tier>\d+)\s*\)"
+    r"(?:\s*[—–−-]\s*(?P<tags>[^}]+?))?\s*\}\s*$",
+    re.I,
+)
+_AFFIX_KO = {
+    "접두어": "prefix",
+    "접미어": "suffix",
+    "고정": "implicit",
+    "인챈트": "enchant",
+    "타락": "corrupted",
+    "분열": "fractured",
+    "각인": "rune",
+}
+
+
+def parse_mod_header(line):
+    """Ctrl+Alt+C 블록 헤더를 파싱한다 → {affix, affix_raw, name, tier, tags, header} (아니면 None).
+
+    - `affix`: prefix / suffix / implicit / enchant / corrupted / fractured / rune
+    - `tier`: `등급: N` (1 = 최고 티어)
+    - `tags`: 헤더 끝 `— 태그1, 태그2` 목록
+    """
+    s = (line or "").strip()
+    if not (s.startswith("{") and s.endswith("}")):
+        return None
+    m = _KO_MOD_HEADER_RE.match(s) or _EN_MOD_HEADER_RE.match(s)
+    if not m:
+        return None
+    raw = m.group("affix_raw")
+    affix = _AFFIX_KO.get(raw, raw.lower())
+    tags_txt = (m.groupdict().get("tags") or "").strip()
+    tags = [t.strip() for t in re.split(r"[,、]", tags_txt) if t.strip()] if tags_txt else []
+    return {
+        "affix": affix,
+        "affix_raw": raw,
+        "name": (m.group("name") or "").strip(),
+        "tier": int(m.group("tier")),
+        "tags": tags,
+        "header": s,
+    }
+
+
+def extract_inline_ranges(line):
+    """`78(68-79)%` / `+34(30-39)` 같은 굴림값+범위 표기 → [{'value','min','max'}]"""
+    out = []
+    for m in _INLINE_RANGE_RE.finditer(line or ""):
+        lo, hi = float(m.group("lo")), float(m.group("hi"))
+        out.append({
+            "value": float(m.group("num")),
+            "min": min(lo, hi),
+            "max": max(lo, hi),
+        })
+    return out
+
+
+def strip_inline_ranges(line):
+    """매칭용으로 굴림 범위 표기를 벗긴다: `78(68-79)% 증가` → `78% 증가`."""
+    return _INLINE_RANGE_RE.sub(lambda m: m.group("num"), line or "")
+
+
+def clean_mod_line(line):
+    """모드 줄에서 주석·Ctrl+Alt+C 범위 표기를 제거해 룰셋 매칭용 문자열로 만든다."""
+    return strip_inline_ranges(strip_annotation(line)).strip()
+
+
 def parse_item_text(text):
     """PoE2 Ctrl+C 클립보드 텍스트 → 구조화 dict. 한/영 라벨 모두 지원."""
     raw = text or ""
@@ -95,6 +182,8 @@ def parse_item_text(text):
         "fractured": False,
         "fractured_lines": [],
         "mod_lines": [],
+        "mod_groups": [],
+        "copy_mode": "ctrl_c",
         "requires_line": "",
         "sections": [],
     }
@@ -158,6 +247,43 @@ def parse_item_text(text):
             item["name"] = item["header_lines"][0]
             item["base"] = item["header_lines"][0]
 
+    # Ctrl+Alt+C 고급 복사: `{ ... }` 블록 헤더와 그 하위 모드 줄 묶음(하이브리드 포함)
+    mod_groups = []
+    cur_group = None
+    for ln in lines:
+        s = ln.strip()
+        if not s:
+            continue
+        if _SEP_RE.match(s):
+            cur_group = None
+            continue
+        hdr = parse_mod_header(s)
+        if hdr is not None:
+            cur_group = dict(hdr)
+            cur_group["raw_lines"] = []
+            cur_group["lines"] = []
+            cur_group["ranges"] = []
+            mod_groups.append(cur_group)
+            continue
+        if cur_group is None:
+            continue
+        low = s.lower()
+        if low in ("corrupted", "타락함", "fractured", "분열됨"):
+            continue
+        if ":" in s or "：" in s:
+            continue
+        if low.startswith(("note:", "메모")):
+            continue
+        cleaned_raw = strip_annotation(s)
+        if not cleaned_raw or not re.search(r"\d", cleaned_raw):
+            continue
+        cur_group["raw_lines"].append(s)
+        cur_group["lines"].append(strip_inline_ranges(cleaned_raw))
+        cur_group["ranges"].append(extract_inline_ranges(cleaned_raw))
+    item["mod_groups"] = mod_groups
+    if mod_groups:
+        item["copy_mode"] = "ctrl_alt_c"
+
     # 모드 줄 추출: 숫자를 포함하고, ':' 로 시작하는 속성 줄이 아닌 줄
     # (클립보드의 속성 줄은 모두 'Quality: +20%' 처럼 콜론을 포함한다. 콜론만으로 걸러낸다.)
     for sec in item["sections"]:
@@ -177,9 +303,11 @@ def parse_item_text(text):
                 continue
             if low.startswith(("note:", "메모")):
                 continue
+            if parse_mod_header(s) is not None:
+                continue
             if not re.search(r"\d", s):
                 continue
-            cleaned = strip_annotation(s)
+            cleaned = clean_mod_line(s)
             if cleaned:
                 item["mod_lines"].append(cleaned)
     return item
@@ -191,7 +319,7 @@ def looks_like_item_text(text):
         return False
     t = text.replace("\r\n", "\n")
     has_class = bool(re.search(r"^\s*(?:Item Class|아이템\s*종류)\s*:", t, re.M | re.I))
-    has_rarity = bool(re.search(r"^\s*(?:Rarity|희귀도)\s*:", t, re.M | re.I))
+    has_rarity = bool(re.search(r"^\s*(?:Rarity|아이템\s*희귀도|희귀도)\s*:", t, re.M | re.I))
     return has_class and has_rarity
 
 
@@ -241,7 +369,8 @@ class Rules:
             if slug_txt in joined_low:
                 return slug
         # 요구 능력치로 변형 추정(힘/민첩/지능)
-        req = item.get("requires_line") or ""
+        # `33 (augmented) 민첩` 처럼 수치 뒤 주석이 끼는 클립보드 표기를 정리한다.
+        req = re.sub(r"\([^)]*\)", " ", item.get("requires_line") or "")
         attrs = {k: 0 for k in ("힘", "민첩", "지능")}
         for m in re.finditer(r"(\d+)\s*(힘|민첩|지능)", req):
             attrs[m.group(2)] = int(m.group(1))
@@ -376,24 +505,127 @@ def _seg_matches(seg, line_norm):
     return True
 
 
-def match_mod_lines(rules, canonical, variant_slug, mod_lines):
-    """클립보드 모드 줄 리스트 → 매칭된 모드 리스트.
+def _match_record(mt, lines, hybrid):
+    return {
+        "family": mt["family"],
+        "gen": mt["gen"],
+        "tier": mt["tier"],
+        "ilvl": mt["ilvl"],
+        "weight": mt["weight"],
+        "tier_text_kr": mt["kr_text"],
+        "tier_text_en": mt["en_text"],
+        "lines": lines,
+        "hybrid": hybrid,
+        "uncertain": False,
+        "alternatives": [],
+    }
 
-    반환: [{"family","tier","ilvl","weight","tier_text","lines":[...] , "hybrid": bool}]
+
+def _group_candidates(matchers, group_norm):
+    """Ctrl+Alt+C 한 블록(헤더 1개 + 하위 1~N줄)에 문구·밴드가 모두 맞는 매처 후보.
+
+    블록 줄 수 == 매처 세그먼트 수인 패밀리만 후보로 본다(하이브리드는 묶음 전체가 한 패밀리).
+    """
+    n = len(group_norm)
+    cands = []
+    for mt in matchers:
+        segs = mt["segments"]
+        if len(segs) != n:
+            continue
+        ok = True
+        for seg, line_norm in zip(segs, group_norm):
+            if not (_seg_matches(seg["kr"], line_norm) or _seg_matches(seg["en"], line_norm)):
+                ok = False
+                break
+        if ok:
+            cands.append(mt)
+    return cands
+
+
+def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None):
+    """클립보드 모드 줄 리스트 → (매칭된 모드 리스트, 미해석 줄 리스트).
+
+    - Ctrl+Alt+C(mod_groups 있음): 헤더의 접두/접미·정확한 등급(`등급: N`)·태그로 그룹 단위 정확 매칭.
+    - Ctrl+C(mod_groups 없음): 수치 밴드로 티어를 역추정한다. 밴드가 겹치면 낙관(작은 티어 번호) 대신
+      보수적(큰 티어 번호 = 낮은 품질) 티어를 채택하고 `uncertain=True` + `alternatives` 를 남긴다.
     """
     matchers = rules.get_matchers(canonical, variant_slug)
-    norm_lines = [normalize_text_ws(strip_annotation(ln)) for ln in mod_lines]
+    norm_lines = [normalize_text_ws(clean_mod_line(ln)) for ln in mod_lines]
     used = [False] * len(norm_lines)
     results = []
 
-    # 1) 하이브리드(문구가 ' / ' 로 2줄 이상인 패밀리): 연속된 줄을 함께 매칭
+    def _find_group_start(group_norm):
+        n = len(group_norm)
+        for i in range(len(norm_lines) - n + 1):
+            if any(used[i : i + n]):
+                continue
+            if norm_lines[i : i + n] == group_norm:
+                return i
+        return None
+
+    # 0) Ctrl+Alt+C 헤더 그룹 — 정확한 티어·접두/접미·태그·하이브리드 묶음을 그대로 사용
+    for grp in (mod_groups or []):
+        group_norm = [normalize_text_ws(clean_mod_line(x)) for x in (grp.get("lines") or [])]
+        group_norm = [x for x in group_norm if x]
+        if not group_norm:
+            continue
+        i = _find_group_start(group_norm)
+        if i is None:
+            continue
+        cands = _group_candidates(matchers, group_norm)
+        if not cands:
+            continue
+        hdr_tier = grp.get("tier")
+        grp_affix = grp.get("affix")
+        exact = [c for c in cands if hdr_tier is None or c["tier"] == hdr_tier]
+        if exact:
+            # 같은 등급 후보가 여럿이면 접두/접미(gen) 일치 후보 우선
+            exact.sort(
+                key=lambda m: (
+                    0 if (grp_affix not in ("prefix", "suffix") or m.get("gen") == grp_affix) else 1,
+                    m["family"],
+                )
+            )
+            chosen = exact[0]
+            tier_source = "ctrl_alt_c"
+            uniq = sorted({(c["family"], c["tier"]) for c in exact})
+            uncertain = len(uniq) > 1
+        else:
+            # 헤더 등급과 같은 룰셋 티어가 없으면 보수적으로 더 나쁜(큰) 티어 채택 + 불확정
+            cands.sort(key=lambda m: (-m["tier"], m["family"]))
+            chosen = cands[0]
+            tier_source = "fallback"
+            uncertain = True
+            uniq = sorted({(c["family"], c["tier"]) for c in cands})
+        n = len(group_norm)
+        for k in range(n):
+            used[i + k] = True
+        rec = _match_record(chosen, norm_lines[i : i + n], hybrid=(n >= 2))
+        rec["tier_source"] = tier_source
+        rec["tier_exact"] = tier_source == "ctrl_alt_c"
+        if tier_source == "ctrl_alt_c" and hdr_tier is not None:
+            rec["tier"] = hdr_tier
+        elif hdr_tier is not None and chosen["tier"] < hdr_tier:
+            rec["tier"] = hdr_tier
+        rec["affix"] = grp_affix
+        rec["affix_name"] = grp.get("name")
+        rec["tags"] = list(grp.get("tags") or [])
+        rec["header_tier"] = hdr_tier
+        rec["roll_ranges"] = grp.get("ranges")
+        rec["uncertain"] = uncertain
+        rec["alternatives"] = [
+            {"family": f, "tier": t} for f, t in uniq if (f, t) != (chosen["family"], chosen["tier"])
+        ]
+        if tier_source != "ctrl_alt_c":
+            rec["tier_mismatch"] = {"header": hdr_tier, "rules": chosen["tier"]}
+        results.append(rec)
+
+    # 1) 하이브리드(문구가 ' / ' 로 2줄 이상인 패밀리): 연속된 줄을 함께 매칭(헤더 없는 Ctrl+C 등)
     hybrid = [m for m in matchers if len(m["segments"]) >= 2]
-    # 티어가 낮은(좋은) 것부터 시도
-    hybrid.sort(key=lambda m: (m["tier"], m["family"]))
     for i in range(len(norm_lines)):
         if used[i]:
             continue
-        matched = None
+        cands = []
         for mt in hybrid:
             nseg = len(mt["segments"])
             if i + nseg > len(norm_lines):
@@ -407,17 +639,26 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines):
                     ok = False
                     break
             if ok:
-                matched = mt
-                break
-        if matched:
-            nseg = len(matched["segments"])
-            for k in range(nseg):
-                used[i + k] = True
-            results.append(_match_record(matched, norm_lines[i : i + nseg], hybrid=True))
+                cands.append(mt)
+        if not cands:
+            continue
+        # 겹침 시 보수적(큰 티어 번호 = 낮은 품질) 채택. 같은 티어면 줄 수 많은 묶음 우선.
+        cands.sort(key=lambda m: (-m["tier"], -len(m["segments"]), m["family"]))
+        chosen = cands[0]
+        nseg = len(chosen["segments"])
+        for k in range(nseg):
+            used[i + k] = True
+        rec = _match_record(chosen, norm_lines[i : i + nseg], hybrid=True)
+        uniq = sorted({(c["family"], c["tier"]) for c in cands})
+        if len(uniq) > 1:
+            rec["uncertain"] = True
+            rec["alternatives"] = [
+                {"family": f, "tier": t} for f, t in uniq if (f, t) != (chosen["family"], chosen["tier"])
+            ]
+        results.append(rec)
 
     # 2) 단일 문구 패밀리
     singles = [m for m in matchers if len(m["segments"]) == 1]
-    singles.sort(key=lambda m: (m["tier"], m["family"]))
     for i, line_norm in enumerate(norm_lines):
         if used[i]:
             continue
@@ -428,32 +669,21 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines):
                 cands.append(mt)
         if not cands:
             continue
-        # 후보가 여러 개면(밴드 겹침) 티어가 좋은 쪽 우선. 겹침 사실은 alternatives 에 남긴다.
-        cands.sort(key=lambda m: (m["tier"], m["family"]))
+        # 밴드 겹침 시 낙관(작은 티어 번호) 대신 보수적(큰 티어 번호) 티어 채택 + 불확정 표시
+        cands.sort(key=lambda m: (-m["tier"], m["family"]))
         chosen = cands[0]
         used[i] = True
         rec = _match_record(chosen, [line_norm], hybrid=False)
-        alts = sorted(set((c["family"], c["tier"]) for c in cands[1:] if (c["family"], c["tier"]) != (chosen["family"], chosen["tier"])))
-        if alts:
-            rec["alternatives"] = [{"family": f, "tier": t} for f, t in alts]
+        uniq = sorted({(c["family"], c["tier"]) for c in cands})
+        if len(uniq) > 1:
+            rec["uncertain"] = True
+            rec["alternatives"] = [
+                {"family": f, "tier": t} for f, t in uniq if (f, t) != (chosen["family"], chosen["tier"])
+            ]
         results.append(rec)
 
     unmatched = [mod_lines[i] for i, u in enumerate(used) if not u]
     return results, unmatched
-
-
-def _match_record(mt, lines, hybrid):
-    return {
-        "family": mt["family"],
-        "gen": mt["gen"],
-        "tier": mt["tier"],
-        "ilvl": mt["ilvl"],
-        "weight": mt["weight"],
-        "tier_text_kr": mt["kr_text"],
-        "tier_text_en": mt["en_text"],
-        "lines": lines,
-        "hybrid": hybrid,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -493,6 +723,15 @@ def _find_essence_offer(class_rules, matched_by_family):
     return None
 
 
+# 1차 유효옵·티어 감별기 문구 — 시세(가격)를 단정하지 않는다.
+GRADE_LABELS_UI = {
+    "S": "시세 검색 후보 (S)",
+    "A": "시세 검색 후보 (A)",
+    "B": "애매·보류 (B)",
+    "C": "패스 (C)",
+}
+
+
 def grade_item(raw_text, rules):
     """PoE2 아이템 텍스트 → 판정 결과 dict."""
     item = parse_item_text(raw_text)
@@ -505,6 +744,8 @@ def grade_item(raw_text, rules):
         "actions": [],
         "matches": [],
         "unmatched_mods": [],
+        "uncertain": False,
+        "copy_mode": item.get("copy_mode"),
         "essence": None,
         "item": {
             "item_class": item.get("item_class"),
@@ -551,9 +792,12 @@ def grade_item(raw_text, rules):
         out["reasons"].append("판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity))
         return out
 
-    matches, unmatched = match_mod_lines(rules, canonical, variant_slug, item["mod_lines"])
+    matches, unmatched = match_mod_lines(
+        rules, canonical, variant_slug, item["mod_lines"], item.get("mod_groups")
+    )
     out["matches"] = matches
     out["unmatched_mods"] = unmatched
+    out["uncertain"] = any(m.get("uncertain") for m in matches)
 
     core = set(cls.get("core_families") or []) | set()
     # 변형별 코어(힘 갑옷에 민첩 방어 패밀리처럼 변형에 없는 패밀리는 제외)
@@ -597,8 +841,8 @@ def grade_item(raw_text, rules):
             actions.append("상위 베이스 보관(에센스/매직 제작용)")
         else:
             grade = "C"
-            reasons.append("일반 등급·하위 베이스: 버림")
-            actions.append("버림/상점행")
+            reasons.append("일반 등급·하위 베이스: 패스 대상")
+            actions.append("패스 — 버림/상점행")
     elif rarity == "magic":
         grade, reasons, actions, essence = _grade_magic(
             cls, matches, by_family, core, support, dead, ilvl_below, cut
@@ -621,6 +865,15 @@ def grade_item(raw_text, rules):
     if ilvl_below and not blocked:
         reasons.append("ilvl %s < 핵심 T2 컷 iLvl %s" % (ilvl, cut_t2))
 
+    # 겹침 보수 판정 표시: 낙관 티어 대신 낮은 쪽(큰 번호)을 채택했음을 이유에 남긴다.
+    for m in matches:
+        if m.get("uncertain"):
+            alts = ", ".join("%s T%d" % (a["family"], a["tier"]) for a in (m.get("alternatives") or []))
+            reasons.append(
+                "티어 겹침 불확정 — 보수적 T%d 채택%s"
+                % (m["tier"], (" (다른 후보: %s)" % alts) if alts else "")
+            )
+
     # --- 타락/분열 오버라이드 ---
     if blocked:
         out["grade"] = "X"
@@ -634,7 +887,9 @@ def grade_item(raw_text, rules):
         return out
 
     out["grade"] = grade
-    out["grade_label"] = rules.data["grading"]["grades"].get(grade, {}).get("label", grade)
+    out["grade_label"] = GRADE_LABELS_UI.get(
+        grade, rules.data["grading"]["grades"].get(grade, {}).get("label", grade)
+    )
     out["reasons"] = reasons
     out["actions"] = actions
     out["essence"] = essence
@@ -683,7 +938,7 @@ def _grade_magic(cls, matches, by_family, core, support, dead, ilvl_below, cut):
             reasons.append("매직 1줄 코어 저티어(T%d): %s" % (core_mods[0]["tier"], core_mods[0]["tier_text_kr"]))
         else:
             reasons.append("매직 1줄이 코어 옵션이 아님")
-        return "C", reasons, ["버림/상점행"], None
+        return "C", reasons, ["패스 — 버림/상점행"], None
 
     # 2줄 이상(매직은 보통 2줄): 코어 조합 → 단독 S → 코어 T1+보조 순
     combos = cls.get("combos") or []
@@ -702,7 +957,7 @@ def _grade_magic(cls, matches, by_family, core, support, dead, ilvl_below, cut):
     standalone_hit, standalone_mod = _standalone_hit(cls.get("standalone_s"), by_family)
     if standalone_hit:
         reasons.append("단독 S급 옵션 적중: %s T%d" % (standalone_hit["family"], standalone_mod["tier"]))
-        return "S", reasons, ["시세 확인 후 판매 / 제왕(매직→희귀) 후보"], None
+        return "S", reasons, ["시세 검색 후보 — 시세 확인 후 판매 / 제왕(매직→희귀) 판단"], None
 
     if core_mods and core_mods[0]["tier"] == 1:
         m = core_mods[0]
@@ -717,21 +972,21 @@ def _grade_magic(cls, matches, by_family, core, support, dead, ilvl_below, cut):
             return "A", reasons, ["에센스(매직→희귀) 또는 제왕"], None
         if dead_only:
             reasons.append("2줄 중 나머지가 죽은 옵션(또는 저가치)")
-            return "B", reasons, ["제왕 후 재평가(1엑잘 미만이면 버림)"], None
+            return "B", reasons, ["애매·보류 — 제왕 후 재평가, 시세 확인 후 판단"], None
         return "A", reasons, ["에센스(매직→희귀) 또는 제왕"], None
 
     if core_mods:
         reasons.append("매직 2줄: 코어는 있으나 상위 티어 아님 (최고 T%d)" % core_mods[0]["tier"])
-        return "B", reasons, ["1엑잘 미만이면 버림/상점행"], None
+        return "B", reasons, ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"], None
     reasons.append("매직 2줄 모두 코어 옵션 아님")
-    return "C", reasons, ["버림/상점행"], None
+    return "C", reasons, ["패스 — 버림/상점행"], None
 
 
 def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, item, variant):
     reasons = []
     actions = []
     if not matches:
-        return "C", ["희귀 옵션을 해석하지 못함(코어 없음)"], ["버림/상점행"]
+        return "C", ["희귀 옵션을 해석하지 못함(코어 없음)"], ["패스 — 버림/상점행"]
 
     core_mods = sorted([m for m in matches if m["family"] in core], key=lambda m: (m["tier"], m["family"]))
     combos = cls.get("combos") or []
@@ -742,7 +997,7 @@ def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, i
             got = _combo_ok(combo, by_family, 2)
             if got and any(g["tier"] == 1 for g in got):
                 reasons.append("코어 조합 성립: %s (%s)" % (combo["name"], " + ".join("%s T%d" % (g["family"], g["tier"]) for g in got)))
-                actions.append("시세 확인 후 판매 / 엑잘(빈 접두·접미) 후보")
+                actions.append("시세 검색 후보 — 시세 확인 후 판매 / 엑잘(빈 접두·접미) 제작 판단")
                 return "S", reasons, actions
         # A: 코어 조합 T2+T2
         for combo in combos:
@@ -750,14 +1005,14 @@ def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, i
             if got:
                 reasons.append("코어 조합 T2+T2: %s (%s)" % (combo["name"], " + ".join("%s T%d" % (g["family"], g["tier"]) for g in got)))
                 reasons.append("T1이 하나도 없어 S 대신 A")
-                actions.append("엑잘/완벽한 에센스 후보 · 판매 시세 확인")
+                actions.append("시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인")
                 return "A", reasons, actions
 
         # 단독 S급(조합이 아니어도) — 게이트 통과 시
         standalone_hit, standalone_mod = _standalone_hit(cls.get("standalone_s"), by_family)
         if standalone_hit:
             reasons.append("단독 S급 옵션 적중: %s T%d (iLvl %s · %s)" % (standalone_hit["family"], standalone_mod["tier"], standalone_mod["ilvl"], standalone_mod["tier_text_kr"]))
-            actions.append("시세 확인 후 판매 / 엑잘(빈 접두·접미) 후보")
+            actions.append("시세 검색 후보 — 시세 확인 후 판매 / 엑잘(빈 접두·접미) 제작 판단")
             return "S", reasons, actions
 
     # A: 코어 T1 1개 + 죽은 옵션 아닌 다른 옵션
@@ -770,15 +1025,15 @@ def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, i
         reasons.append("코어 T1: %s (iLvl %s · %s)" % (m["family"], m["ilvl"], m["tier_text_kr"]))
         if live_others and not dead_others:
             reasons.append("보조 옵션 살아있음: " + ", ".join("%s T%d" % (x["family"], x["tier"]) for x in live_others[:3]))
-            actions.append("엑잘/완벽한 에센스 후보 · 판매 시세 확인")
+            actions.append("시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인")
             return "A", reasons, actions
         if dead_others and not live_others:
             reasons.append("나머지가 죽은 옵션뿐 — 제왕/엑잘 추천 보류")
-            actions.append("1엑잘 미만이면 버림/상점행")
+            actions.append("애매·보류 — 시세 확인 후 패스(버림/상점행) 판단")
             return "B", reasons, actions
         # 나머지가 해석 불가(미지의) 옵션만 있음 → 보류
         reasons.append("코어 T1 단독(보조 옵션 미확인)")
-        actions.append("1엑잘 미만이면 버림/상점행")
+        actions.append("애매·보류 — 시세 확인 후 패스(버림/상점행) 판단")
         return "B", reasons, actions
 
     if core_mods:
@@ -786,17 +1041,72 @@ def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, i
         reasons.append("코어는 있으나 상위 티어 아님: %s T%d (iLvl %s)" % (best["family"], best["tier"], best["ilvl"]))
         if len(core_mods) >= 2:
             reasons.append("코어 옵션 %d개: %s" % (len(core_mods), ", ".join("%s T%d" % (m["family"], m["tier"]) for m in core_mods[:4])))
-        actions.append("1엑잘 미만이면 버림/상점행")
+        actions.append("애매·보류 — 시세 확인 후 패스(버림/상점행) 판단")
         return "B", reasons, actions
 
     reasons.append("코어 옵션 없음")
-    actions.append("버림/상점행")
+    actions.append("패스 — 버림/상점행")
     return "C", reasons, actions
 
 
 # ---------------------------------------------------------------------------
-# Tkinter GUI (Windows 클립보드 감시 + 우상단 툴팁)
+# Tkinter GUI (Windows 클립보드 감시 + 우상단 툴팁, NOACTIVATE·클릭 통과)
 # ---------------------------------------------------------------------------
+WIN_GWL_EXSTYLE = -20
+WIN_WS_EX_NOACTIVATE = 0x08000000
+WIN_WS_EX_TRANSPARENT = 0x00000020
+WIN_WS_EX_LAYERED = 0x00080000
+WIN_WS_EX_OVERLAY_MASK = WIN_WS_EX_NOACTIVATE | WIN_WS_EX_TRANSPARENT | WIN_WS_EX_LAYERED
+
+
+def apply_windows_overlay_styles(hwnd):
+    """Windows 전용: 오버레이 창이 게임 포커스를 뺏지 않고 클릭을 통과하도록 확장 스타일을 적용한다.
+
+    WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED.
+    Windows(sys.platform == "win32")가 아니거나 실패하면 아무것도 하지 않고 False를 반환한다(안전 폴백).
+    Linux 등 다른 OS 테스트 환경에는 영향을 주지 않는다.
+    """
+    if sys.platform != "win32" or not hwnd:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        if hasattr(user32, "GetWindowLongPtrW"):
+            get_long = user32.GetWindowLongPtrW
+            set_long = user32.SetWindowLongPtrW
+            long_ptr = ctypes.c_longlong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_long
+        else:
+            get_long = user32.GetWindowLongW
+            set_long = user32.SetWindowLongW
+            long_ptr = ctypes.c_long
+        get_long.argtypes = [wintypes.HWND, ctypes.c_int]
+        get_long.restype = long_ptr
+        set_long.argtypes = [wintypes.HWND, ctypes.c_int, long_ptr]
+        set_long.restype = long_ptr
+        targets = [int(hwnd)]
+        try:
+            get_parent = user32.GetParent
+            get_parent.argtypes = [wintypes.HWND]
+            get_parent.restype = wintypes.HWND
+            parent = int(get_parent(int(hwnd)) or 0)
+            if parent and parent not in targets:
+                targets.append(parent)
+        except Exception:
+            pass
+        ok = False
+        for t in targets:
+            style = get_long(t, WIN_GWL_EXSTYLE)
+            if style is None:
+                continue
+            set_long(t, WIN_GWL_EXSTYLE, int(style) | WIN_WS_EX_OVERLAY_MASK)
+            ok = True
+        return ok
+    except Exception:
+        return False
+
+
 class GraderOverlay:
     POLL_MS = 500
     SHOW_MS = 12000
@@ -872,6 +1182,12 @@ class GraderOverlay:
         top.update_idletasks()
         h = max(top.winfo_reqheight(), 90)
         top.geometry("%dx%d+%d+%d" % (self.WIDTH, h, sw - self.WIDTH - 12, 12))
+        # Windows: 게임 포커스를 뺏지 않는 NOACTIVATE + 클릭 통과(TRANSPARENT). 실패 시 안전 폴백.
+        try:
+            apply_windows_overlay_styles(top.winfo_id())
+        except Exception:
+            pass
+        # 클릭 통과가 켜지는 Windows 에서는 자동 숨김으로 닫고, 다른 OS 에서는 클릭 닫기도 유지한다.
         top.bind("<Button-1>", lambda e: top.destroy())
         self.popup = top
         if self.hide_job:
@@ -900,7 +1216,8 @@ def format_result(res):
     lines = []
     lines.append("등급: %s (%s)" % (res.get("grade"), res.get("grade_label")))
     it = res.get("item", {})
-    lines.append("아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s" % (it.get("base") or it.get("name"), res.get("canonical_class"), it.get("item_level"), it.get("corrupted"), it.get("fractured")))
+    mode = "Ctrl+Alt+C 고급 복사" if res.get("copy_mode") == "ctrl_alt_c" else "Ctrl+C"
+    lines.append("아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s | 입력 %s" % (it.get("base") or it.get("name"), res.get("canonical_class"), it.get("item_level"), it.get("corrupted"), it.get("fractured"), mode))
     if res.get("variant"):
         lines.append("변형: %s" % res.get("variant"))
     if res.get("ilvl_cut"):
@@ -908,7 +1225,20 @@ def format_result(res):
     if res.get("matches"):
         lines.append("매칭 옵션:")
         for m in res["matches"]:
-            lines.append("  - %s T%d (iLvl %s) : %s%s" % (m["family"], m["tier"], m["ilvl"], m["tier_text_kr"], " [hybrid]" if m.get("hybrid") else ""))
+            flags = []
+            if m.get("hybrid"):
+                flags.append("hybrid")
+            if m.get("affix"):
+                affix_ko = {"prefix": "접두어", "suffix": "접미어"}.get(m["affix"], m["affix"])
+                tier_txt = m.get("header_tier") if m.get("header_tier") is not None else m["tier"]
+                flags.append("%s 등급 %s%s" % (affix_ko, tier_txt, (" '%s'" % m["affix_name"]) if m.get("affix_name") else ""))
+            if m.get("tags"):
+                flags.append("태그: " + ", ".join(m["tags"]))
+            if m.get("uncertain"):
+                alts = ", ".join("%s T%d" % (a["family"], a["tier"]) for a in (m.get("alternatives") or []))
+                flags.append("불확정(보수 T%d%s)" % (m["tier"], (": " + alts) if alts else ""))
+            suffix = (" [" + " | ".join(flags) + "]") if flags else ""
+            lines.append("  - %s T%d (iLvl %s) : %s%s" % (m["family"], m["tier"], m["ilvl"], m["tier_text_kr"], suffix))
     if res.get("unmatched_mods"):
         lines.append("미해석 옵션: " + " | ".join(res["unmatched_mods"]))
     if res.get("reasons"):
@@ -923,7 +1253,7 @@ def format_result(res):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="PoE2 1.0 아이템 등급 판정 오버레이 (프로토타입)")
+    ap = argparse.ArgumentParser(description="PoE2 1.0 아이템 1차 유효옵·티어 감별 오버레이 (프로토타입)")
     ap.add_argument("--rules", default=None, help="rules-draft.json 경로")
     ap.add_argument("--stdin", action="store_true", help="표준입력의 아이템 텍스트를 판정해 출력")
     ap.add_argument("--text", default=None, help="이 문자열을 아이템 텍스트로 판정해 출력")

@@ -201,7 +201,8 @@ class MagicBranchTests(GraderTestBase):
     def test_magic_two_line_combo_s(self):
         mods = [
             self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
-            self.tier_text("Bows", "Bows", "PhysicalDamage", 2, mode="lo"),
+            # PhysicalDamage T2는 T1(26—39)/(44—66)·T3(16—24)/(28—42)과 겹치므로 T2 전용 값 25~43 사용
+            "물리 피해 25~43 추가",
         ]
         text = self.build_item("Bows", "Magic", "Fanatic Bow", 82, mods)
         res = G.grade_item(text, self.rules)
@@ -211,7 +212,7 @@ class MagicBranchTests(GraderTestBase):
     def test_magic_two_line_t2_t2_a(self):
         mods = [
             self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 2, mode="lo"),
-            self.tier_text("Bows", "Bows", "PhysicalDamage", 2, mode="lo"),
+            "물리 피해 25~43 추가",
         ]
         text = self.build_item("Bows", "Magic", "Fanatic Bow", 82, mods)
         res = G.grade_item(text, self.rules)
@@ -254,7 +255,7 @@ class RareGradeTests(GraderTestBase):
     def test_rare_t2_t2_combo_is_a(self):
         mods = [
             self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 2, mode="lo"),
-            self.tier_text("Bows", "Bows", "PhysicalDamage", 2, mode="lo"),
+            "물리 피해 25~43 추가",
         ]
         text = self.build_item("Bows", "Rare", "Fanatic Bow", 82, mods)
         res = G.grade_item(text, self.rules)
@@ -470,6 +471,225 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("등급: S", out.stdout)
+
+
+class CtrlAltCParserTests(GraderTestBase):
+    """Ctrl+Alt+C 고급 복사 포맷(헤더·정확 티어·태그·하이브리드·굴림 범위 표기)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.sample_path = os.path.join(ROOT, "docs", "sample-ctrl-alt-c.txt")
+        with open(cls.sample_path, encoding="utf-8") as f:
+            cls.sample_text = f.read()
+
+    def test_parse_mod_header(self):
+        h = G.parse_mod_header('{ 접두어 속성 부여 "무상한" (등급: 4) — 회피, 에너지 보호막 }')
+        self.assertIsNotNone(h)
+        self.assertEqual(h["affix"], "prefix")
+        self.assertEqual(h["name"], "무상한")
+        self.assertEqual(h["tier"], 4)
+        self.assertEqual(h["tags"], ["회피", "에너지 보호막"])
+        h2 = G.parse_mod_header('{ 접미어 속성 부여 "- 실력" (등급: 2) }')
+        self.assertEqual((h2["affix"], h2["name"], h2["tier"], h2["tags"]), ("suffix", "- 실력", 2, []))
+        # 영문 클라이언트 등가 헤더
+        h3 = G.parse_mod_header('{ Prefix Modifier "Radiant" (Tier: 4) — Evasion, Energy Shield }')
+        self.assertEqual((h3["affix"], h3["tier"], h3["tags"]), ("prefix", 4, ["Evasion", "Energy Shield"]))
+        # 일반 모드 줄은 헤더가 아니다
+        self.assertIsNone(G.parse_mod_header("회피 및 에너지 보호막 78% 증가"))
+
+    def test_inline_range_parsing(self):
+        self.assertEqual(G.strip_inline_ranges("회피 및 에너지 보호막 78(68-79)% 증가"), "회피 및 에너지 보호막 78% 증가")
+        self.assertEqual(G.strip_inline_ranges("생명력 최대치 +34(30-39)"), "생명력 최대치 +34")
+        self.assertEqual(G.strip_inline_ranges("냉기 저항 +28(26-30)%"), "냉기 저항 +28%")
+        r = G.extract_inline_ranges("회피 및 에너지 보호막 78(68-79)% 증가")
+        self.assertEqual(len(r), 1)
+        self.assertEqual((r[0]["value"], r[0]["min"], r[0]["max"]), (78.0, 68.0, 79.0))
+        r2 = G.extract_inline_ranges("생명력 최대치 +34(30-39)")
+        self.assertEqual((r2[0]["value"], r2[0]["min"], r2[0]["max"]), (34.0, 30.0, 39.0))
+
+    def test_parse_sample_blocks(self):
+        item = G.parse_item_text(self.sample_text)
+        self.assertEqual(item["copy_mode"], "ctrl_alt_c")
+        self.assertEqual(item["item_class"], "갑옷")
+        self.assertEqual(item["rarity"], "rare")
+        self.assertEqual(item["item_level"], 57)
+        self.assertEqual(item["name"], "망각 망토")
+        self.assertEqual(item["base"], "은밀한 재킷")
+        self.assertTrue(not item["corrupted"] and not item["fractured"])
+        groups = item["mod_groups"]
+        self.assertEqual(len(groups), 6)
+        self.assertEqual([g["affix"] for g in groups], ["prefix", "prefix", "prefix", "suffix", "suffix", "suffix"])
+        self.assertEqual([g["tier"] for g in groups], [4, 11, 6, 4, 5, 2])
+        self.assertEqual(groups[0]["name"], "무상한")
+        self.assertEqual(groups[0]["tags"], ["회피", "에너지 보호막"])
+        self.assertEqual(groups[1]["name"], "혈액 과다의")
+        self.assertEqual(groups[1]["tags"], ["생명력"])
+        # 3번째 블록: 2줄 하이브리드 묶음
+        self.assertEqual(groups[2]["name"], "실프의")
+        self.assertEqual(groups[2]["tags"], ["회피", "에너지 보호막"])
+        self.assertEqual(len(groups[2]["lines"]), 2)
+        self.assertEqual(groups[3]["name"], "- 바다코끼리")
+        self.assertEqual(groups[3]["tags"], ["원소", "냉기", "저항"])
+        self.assertEqual(groups[5]["name"], "- 실력")
+        self.assertEqual(groups[5]["tags"], [])
+        # 굴림값과 범위 표기
+        self.assertEqual(groups[0]["ranges"][0][0]["value"], 78.0)
+        self.assertEqual((groups[0]["ranges"][0][0]["min"], groups[0]["ranges"][0][0]["max"]), (68.0, 79.0))
+        self.assertEqual(groups[1]["ranges"][0][0]["min"], 30.0)
+        self.assertEqual(groups[3]["ranges"][0][0]["max"], 30.0)
+        # 매칭용 모드 줄은 범위 표기가 제거된 형태
+        self.assertEqual(item["mod_lines"][0], "회피 및 에너지 보호막 78% 증가")
+        self.assertEqual(item["mod_lines"][1], "생명력 최대치 +34")
+        self.assertIn("능력치 요구사항 30% 감소", item["mod_lines"])
+
+    def test_grade_sample_exact_tiers_and_hybrid(self):
+        res = G.grade_item(self.sample_text, self.rules)
+        self.assertEqual(res["copy_mode"], "ctrl_alt_c")
+        self.assertEqual(res["canonical_class"], "Body Armours")
+        self.assertEqual(res["variant"], "Body_Armours_dex_int")
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(len(res["matches"]), 6)
+        expected = {
+            "DefencesPercent": (4, False, "prefix", 1),
+            "IncreasedLife": (11, False, "prefix", 1),
+            "BaseLocalDefences": (6, True, "prefix", 2),
+            "ColdResistance": (4, False, "suffix", 1),
+            "FireResistance": (5, False, "suffix", 1),
+            "LocalAttributeRequirements": (2, False, "suffix", 1),
+        }
+        got_fams = {}
+        for m in res["matches"]:
+            got_fams[m["family"]] = m
+            tier, hybrid, affix, nlines = expected[m["family"]]
+            self.assertEqual(m["tier"], tier)
+            self.assertEqual(m["hybrid"], hybrid)
+            self.assertEqual(m["affix"], affix)
+            self.assertEqual(len(m["lines"]), nlines)
+            self.assertEqual(m["tier_source"], "ctrl_alt_c")
+            self.assertTrue(m["tier_exact"])
+            self.assertEqual(m["header_tier"], tier)
+            self.assertFalse(m["uncertain"])
+            self.assertEqual(m["alternatives"], [])
+        self.assertEqual(set(got_fams), set(expected))
+        self.assertEqual(got_fams["BaseLocalDefences"]["lines"], ["회피 +43", "에너지 보호막 최대치 +21"])
+        # iLvl 57 < T2 컷 75, 상위 티어 아님 → B(애매·보류)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["grade_label"], "애매·보류 (B)")
+        self.assertFalse(res["uncertain"])
+
+    def test_cli_sample_output_and_wording(self):
+        rules_path = os.path.join(ROOT, "rules", "rules-draft.json")
+        out = subprocess.run(
+            [sys.executable, os.path.join(OVERLAY, "poe2_grader.py"), "--rules", rules_path, "--stdin"],
+            input=self.sample_text,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("등급: B (애매·보류 (B))", out.stdout)
+        self.assertIn("DefencesPercent T4", out.stdout)
+        self.assertIn("BaseLocalDefences T6", out.stdout)
+        self.assertIn("hybrid", out.stdout)
+        self.assertIn("등급 4 '무상한'", out.stdout)
+        self.assertNotIn("1엑잘", out.stdout)
+
+
+class ConservativeTierTests(GraderTestBase):
+    """일반 Ctrl+C 구간 겹침 시 보수적(낮은 품질) 티어 채택 + 불확정 표시."""
+
+    def test_overlapping_tier_picks_worse_tier_and_marks_uncertain(self):
+        # PhysicalDamage T1 (26—39)/(44—66), T2 (21—31)/(36—53)
+        # 26~44 는 T1·T2 구간에 모두 들어간다 → 낙관 T1 대신 보수적 T2
+        text = self.build_item("Bows", "Magic", "Fanatic Bow", 82, ["물리 피해 26~44 추가"])
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(len(res["matches"]), 1)
+        m = res["matches"][0]
+        self.assertEqual(m["family"], "PhysicalDamage")
+        self.assertEqual(m["tier"], 2)
+        self.assertTrue(m["uncertain"])
+        self.assertIn({"family": "PhysicalDamage", "tier": 1}, m["alternatives"])
+        # 매직 1줄 코어: T1이면 A지만 보수적 T2 판정이라 B
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["uncertain"])
+        self.assertTrue(any("겹침 불확정" in r for r in res["reasons"]))
+        out = G.format_result(res)
+        self.assertIn("불확정", out)
+
+    def test_unique_band_has_no_uncertainty(self):
+        # 39~66 은 T1 전용 구간
+        text = self.build_item("Bows", "Magic", "Fanatic Bow", 82, ["물리 피해 39~66 추가"])
+        res = G.grade_item(text, self.rules)
+        m = res["matches"][0]
+        self.assertEqual(m["tier"], 1)
+        self.assertFalse(m["uncertain"])
+        self.assertEqual(res["grade"], "A")
+
+    def test_overlap_downgrades_optimistic_combo(self):
+        # PhysicalDamage T2를 노린 21~36 은 T3 구간과도 겹친다 → 보수적 T3
+        # 낙관 T2면 T2+T2 조합 A지만, 보수적 T3로는 T2+T3 조합 불성립 → B
+        mods = [
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 2, mode="lo"),
+            "물리 피해 21~36 추가",
+        ]
+        text = self.build_item("Bows", "Rare", "Fanatic Bow", 82, mods)
+        res = G.grade_item(text, self.rules)
+        phys = [m for m in res["matches"] if m["family"] == "PhysicalDamage"][0]
+        self.assertEqual(phys["tier"], 3)
+        self.assertTrue(phys["uncertain"])
+        self.assertEqual(res["grade"], "B")
+        self.assertNotIn("T2+T2", " ".join(res["reasons"]))
+
+
+class OutputWordingTests(GraderTestBase):
+    """가격 단정 문구 제거 + S/A 시세 검색 후보 · B 애매·보류 · C 패스 문구."""
+
+    def test_no_price_assertion_wording_in_outputs(self):
+        # B(보류) 분기
+        mods = [self.tier_text("Helmets", "Helmets_str", "IncreasedLife", 4, mode="lo")]
+        text = self.build_item("Helmets", "Rare", "Imperial Greathelm", 82, mods, requires="Level 80, 115 Str")
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["grade_label"], "애매·보류 (B)")
+        out = G.format_result(res)
+        self.assertNotIn("1엑잘", out)
+        self.assertNotIn("1엑잘", json.dumps(res, ensure_ascii=False))
+        self.assertIn("애매·보류", out)
+
+    def test_s_a_label_is_market_search_candidate(self):
+        mods = [
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+            "물리 피해 25~43 추가",
+        ]
+        text = self.build_item("Bows", "Rare", "Fanatic Bow", 82, mods)
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["grade_label"], "시세 검색 후보 (S)")
+        self.assertIn("시세 검색 후보", G.format_result(res))
+        self.assertNotIn("1엑잘", G.format_result(res))
+
+    def test_c_label_is_pass(self):
+        mods = [self.tier_text("Helmets", "Helmets_str", "LightRadiusAndAccuracy", 1)]
+        text = self.build_item("Helmets", "Rare", "Imperial Greathelm", 82, mods, requires="Level 80, 115 Str")
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertEqual(res["grade_label"], "패스 (C)")
+        self.assertIn("패스", res["actions"][0])
+
+
+class OverlayWindowsStyleTests(unittest.TestCase):
+    def test_windows_style_flags(self):
+        self.assertEqual(G.WIN_WS_EX_NOACTIVATE, 0x08000000)
+        self.assertEqual(G.WIN_WS_EX_TRANSPARENT, 0x00000020)
+        self.assertEqual(G.WIN_WS_EX_LAYERED, 0x00080000)
+        self.assertEqual(G.WIN_WS_EX_OVERLAY_MASK, 0x08080020)
+
+    def test_safe_fallback_outside_windows_and_empty_handle(self):
+        if sys.platform != "win32":
+            self.assertFalse(G.apply_windows_overlay_styles(12345))
+        self.assertFalse(G.apply_windows_overlay_styles(0))
+        self.assertFalse(G.apply_windows_overlay_styles(None))
 
 
 if __name__ == "__main__":
