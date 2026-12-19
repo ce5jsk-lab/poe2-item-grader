@@ -197,10 +197,32 @@ Show
 
 Show
 \tClass == "Augment"
-\tSetFontSize 35
+\tBaseType "Perfect " "Soul Core" "Idol" "Masterwork" "Amanamu's" "Breath of" "Carved " "Citaqualotl's" "Countess " "Emergent " "Farrul's" "Katla's" "Medved's"
+\tSetFontSize 43
+\tSetTextColor 140 255 180 255
+\tSetBorderColor 80 255 140
+\tSetBackgroundColor 0 35 15 255
+\tMinimapIcon 1 Green Star
+\tPlayAlertSound 2 300
+\tPlayEffect Green
+
+Show
+\tClass == "Augment"
+\tBaseType "Greater "
+\tSetFontSize 40
+\tSetTextColor 160 255 200 255
+\tSetBorderColor 90 230 150
+\tSetBackgroundColor 0 25 12 255
+\tMinimapIcon 1 Green Square
+\tPlayAlertSound 2 300
+\tPlayEffect Green Temp
+
+Show
+\tClass == "Augment"
+\tSetFontSize 36
 \tSetTextColor 160 255 200 255
 \tSetBorderColor 90 200 140
-\tSetBackgroundColor 0 15 8 255
+\tSetBackgroundColor 0 18 10 255
 \tMinimapIcon 2 Green Square
 
 Show
@@ -350,6 +372,16 @@ Show
 \tSetTextColor 200 225 255 255
 \tSetBorderColor 100 165 230
 \tSetBackgroundColor 8 15 28 255
+
+# 2+ Socketed Gear (Salvage / Crafting)
+Show
+\tSockets >= 2
+\tSetFontSize 35
+\tSetTextColor 225 235 255 255
+\tSetBorderColor 170 200 255
+\tSetBackgroundColor 10 15 28 240
+\tMinimapIcon 2 White Circle
+\tPlayEffect White Temp
 
 
 # -----------------------------------------------------------------------------------------------------

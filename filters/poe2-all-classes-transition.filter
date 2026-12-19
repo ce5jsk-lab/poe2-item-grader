@@ -135,10 +135,32 @@ Show
 
 Show
 	Class == "Augment"
-	SetFontSize 35
+	BaseType "Perfect " "Soul Core" "Idol" "Masterwork" "Amanamu's" "Breath of" "Carved " "Citaqualotl's" "Countess " "Emergent " "Farrul's" "Katla's" "Medved's"
+	SetFontSize 43
+	SetTextColor 140 255 180 255
+	SetBorderColor 80 255 140
+	SetBackgroundColor 0 35 15 255
+	MinimapIcon 1 Green Star
+	PlayAlertSound 2 300
+	PlayEffect Green
+
+Show
+	Class == "Augment"
+	BaseType "Greater "
+	SetFontSize 40
+	SetTextColor 160 255 200 255
+	SetBorderColor 90 230 150
+	SetBackgroundColor 0 25 12 255
+	MinimapIcon 1 Green Square
+	PlayAlertSound 2 300
+	PlayEffect Green Temp
+
+Show
+	Class == "Augment"
+	SetFontSize 36
 	SetTextColor 160 255 200 255
 	SetBorderColor 90 200 140
-	SetBackgroundColor 0 15 8 255
+	SetBackgroundColor 0 18 10 255
 	MinimapIcon 2 Green Square
 
 Show
@@ -288,6 +310,16 @@ Show
 	SetTextColor 200 225 255 255
 	SetBorderColor 100 165 230
 	SetBackgroundColor 8 15 28 255
+
+# 2+ Socketed Gear (Salvage / Crafting)
+Show
+	Sockets >= 2
+	SetFontSize 35
+	SetTextColor 225 235 255 255
+	SetBorderColor 170 200 255
+	SetBackgroundColor 10 15 28 240
+	MinimapIcon 2 White Circle
+	PlayEffect White Temp
 
 
 # -----------------------------------------------------------------------------------------------------
