@@ -2012,7 +2012,11 @@ def main(argv=None):
         else:
             print(format_result(res))
         return 0
-    # 기본: GUI
+    # 기본: GUI (점수제 룰셋 rules-scoring.json 이 있으면 우선 사용)
+    if args.rules is None:
+        scoring_path = os.path.normpath(os.path.join(HERE, "..", "rules", "rules-scoring.json"))
+        if os.path.exists(scoring_path):
+            rules = Rules.load(scoring_path)
     try:
         overlay = GraderOverlay(rules)
         overlay.run()
