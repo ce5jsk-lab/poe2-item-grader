@@ -1802,29 +1802,230 @@ class RealWorldGloveFixturesTests(unittest.TestCase):
         self.assertTrue(any(c["code"] == "min_core_slots_4" for c in res["score"]["caps"]))
 
     def test_glove2_corrupt_fractured_over_t1_life_and_no_x(self):
-        # #217 실측 장갑 (iLvl 82, 타락 + 분열 + 생명력 +181 > T1 상한 159)
-        txt = (
-            "아이템 종류: 장갑\n"
-            "아이템 희귀도: 희귀\n"
-            "으스스한 장갑\n"
-            "--------\n"
-            "아이템 레벨: 82\n"
-            "--------\n"
-            "공격 속도 16% 증가 (fractured)\n"
-            "생명력 최대치 +181\n"
-            "냉기 저항 +34%\n"
-            "--------\n"
-            "타락\n"
-        )
+        # #217 실측 장갑 전체 옵션 (iLvl 82, ~b/o 1 chaos, 타락 + 분열 + 생명력 +181 > T1 상한 159)
+        txt = """아이템 종류: 장갑
+아이템 희귀도: 희귀
+시신의 조임쇠
+으스스한 장갑
+--------
+퀄리티: +20% (augmented)
+에너지 보호막: 75 (augmented)
+--------
+요구 사항: 레벨 65, 80 지능
+--------
+홈: S
+--------
+아이템 레벨: 82
+--------
+지정사수 속성 부여 가능 (rune)
+결속됨: 투사체 피해 20% 증가 (rune)
+--------
+공격 속도 16% 증가 (fractured)
+에너지 보호막 39% 증가
+공격 시 물리 피해 8~17 추가
+생명력 최대치 +181
+치명타 확률 12% 증가
+냉기 저항 +34%
+--------
+타락
+--------
+분열된 아이템
+--------
+메모: ~b/o 1 chaos"""
         res = G.grade_item(txt, self.rules)
         self.assertNotEqual(res["grade"], "X")
+        # 물리 플랫 8~17 티어 불확정 상한으로 최종 B 고정
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["total_score"], 92)
         self.assertTrue(res["item"]["corrupted"])
         self.assertTrue(res["item"]["fractured"])
         self.assertIn("타락(제작 불가)", res["craft_badges"])
-        self.assertTrue(any(b.startswith("분열(") and "제작 가능" in b for b in res["craft_badges"]))
+        fractured_badges = [b for b in res["craft_badges"] if b.startswith("분열(")]
+        self.assertTrue(fractured_badges)
+        self.assertTrue(all("제작 가능" not in b for b in fractured_badges))
+        self.assertEqual(
+            res["rune_lines"],
+            ["지정사수 속성 부여 가능 (rune)", "결속됨: 투사체 피해 20% 증가 (rune)"],
+        )
+        self.assertEqual(res["unmatched_mods"], [])
         by_fam = {m["family"]: m for m in res["matches"]}
         self.assertIn("IncreasedLife", by_fam)
         self.assertEqual(by_fam["IncreasedLife"]["tier"], 1)
+
+    def test_ctrl_alt_c_group_fixed_value_over_t1_and_special_groups(self):
+        txt = """아이템 종류: 장화
+아이템 희귀도: 희귀
+진노의 행진
+단검발 신발
+--------
+요구 사항: 레벨 80, 59 민첩, 59 지능
+--------
+아이템 레벨: 82
+--------
+{ 인챈트 속성 부여 "냉기" (등급: 1) — 냉기, 저항 }
+냉기 저항 +69%
+{ 각인 속성 부여 "속도" (등급: 1) — 속도 }
+이동 속도 5% 증가
+{ 접두어 속성 부여 "종마의" (등급: 1) — 속도 }
+이동 속도 43% 증가
+{ 접두어 속성 부여 "심령의" (등급: 1) — 회피, 에너지 보호막 }
+회피 및 에너지 보호막 50% 증가
+기절 한계치 +150"""
+        item = G.parse_item_text(txt)
+        self.assertEqual(item["enchant_lines"], ["냉기 저항 +69%"])
+        self.assertEqual(item["rune_lines"], ["이동 속도 5% 증가"])
+        res = G.grade_item(txt, self.rules)
+        by_fam = {m["family"]: m for m in res["matches"]}
+        self.assertEqual(by_fam["MovementVelocity"]["tier"], 1)
+        self.assertEqual(by_fam["DefencesPercentAndStunThreshold"]["tier"], 1)
+        self.assertTrue(by_fam["DefencesPercentAndStunThreshold"]["hybrid"])
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_total_resistances_all_and_maximum_excluded(self):
+        item = {
+            "mod_lines": ["모든 원소 저항 +10%", "최대 화염 저항 +5%", "카오스 저항 +7%"],
+            "enchant_lines": ["모든 저항 +3% (enchant)"],
+            "rune_lines": ["결속됨: 냉기 저항 +2% (rune)"],
+        }
+        self.assertEqual(
+            G.compute_total_resistances(item),
+            {"fire": 13, "cold": 15, "lightning": 13, "chaos": 10, "elemental_total": 41, "total": 51},
+        )
+
+
+class RealWorldBootsFixturesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.normpath(os.path.join(HERE, "..", "..", "rules", "rules-scoring.json")))
+
+    def test_boots_120divine_sanctified_over_t1_move_speed_is_s(self):
+        txt = """아이템 종류: 장화
+아이템 희귀도: 희귀
+진노의 행진
+단검발 신발
+--------
+회피: 398 (augmented)
+에너지 보호막: 122 (augmented)
+--------
+요구 사항: 레벨 80, 59 민첩, 59 지능
+--------
+홈: S S
+--------
+아이템 레벨: 82
+--------
+이동 속도 5% 증가 (rune)
+인내 충전 획득 시 15% 확률로 인내 충전 1개 추가 획득 (rune)
+결속됨: 인내 충전 최대치 +1 (rune)
+결속됨: 재사용 대기시간 회복 속도 10% 증가 (rune)
+--------
+회피 및 에너지 보호막 96% 증가 (fractured)
+회피 +63
+에너지 보호막 최대치 +19
+화염 저항 +51%
+번개 저항 +33%
+발견하는 아이템 희귀도 13% 증가 (crafted)
+이동 속도 43% 증가 (desecrated)
+--------
+축성
+--------
+분열된 아이템"""
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["total_score"], 112)
+        self.assertTrue(res["item"]["sanctified"])
+        self.assertIn("축성", res["craft_badges"])
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(len(res["rune_lines"]), 4)
+        by_fam = {m["family"]: m for m in res["matches"]}
+        self.assertEqual(by_fam["MovementVelocity"]["tier"], 1)
+        contrib = {c["family"]: c for c in res["score"]["contributions"]}
+        self.assertEqual(contrib["ItemFoundRarityIncrease"]["role"], "dead")
+        self.assertEqual(contrib["ItemFoundRarityIncrease"]["credited"], 0.0)
+        self.assertTrue(contrib["ItemFoundRarityIncrease"]["crafted"])
+        self.assertFalse(any(c["code"].startswith("trash_slots") for c in res["score"]["caps"]))
+        self.assertIn("룬:", G.format_result(res))
+
+    def test_boots_199divine_enchant_total_resistance_displayed(self):
+        txt = """아이템 종류: 장화
+아이템 희귀도: 희귀
+영혼 질주
+마법사 레깅스
+--------
+퀄리티: +20% (augmented)
+방어도: 212 (augmented)
+에너지 보호막: 59 (augmented)
+--------
+요구 사항: 레벨 75, 56 힘, 56 지능
+--------
+홈: S
+--------
+아이템 레벨: 86
+--------
+냉기 저항 +69% (enchant)
+--------
+냉기 저항 +18% (rune)
+결속됨: 생명력 최대치 +20 (rune)
+결속됨: 마나 최대치 +20 (rune)
+--------
+이동 속도 30% 증가
+방어도 및 에너지 보호막 32% 증가
+화염 저항 +29%
+냉기 저항 +39%
+번개 저항 +31%
+기절 한계치 +44
+--------
+타락
+--------
+메모: ~b/o 199 divine"""
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["grade"], "A")
+        self.assertEqual(res["total_score"], 58)
+        self.assertEqual(res["enchant_lines"], ["냉기 저항 +69% (enchant)"])
+        self.assertEqual(len(res["rune_lines"]), 3)
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(
+            res["total_resistances"],
+            {"fire": 29, "cold": 126, "lightning": 31, "chaos": 0, "elemental_total": 186, "total": 186},
+        )
+        formatted = G.format_result(res)
+        self.assertIn("총 저항합: 186%", formatted)
+        self.assertIn("인챈트: 냉기 저항 +69% (enchant)", formatted)
+
+    def test_boots_60divine_es_triple_resistance_stays_s(self):
+        txt = """아이템 종류: 장화
+아이템 희귀도: 희귀
+부패하는 발굽
+모래맹세 샌들
+--------
+퀄리티: +20% (augmented)
+에너지 보호막: 301 (augmented)
+--------
+요구 사항: 레벨 75, 101 지능
+--------
+홈: S
+--------
+아이템 레벨: 84
+--------
+냉기 저항 +22% (rune)
+결속됨: 생명력 최대치 +20 (rune)
+결속됨: 마나 최대치 +20 (rune)
+--------
+에너지 보호막 최대치 +52 (fractured)
+에너지 보호막 93% 증가
+화염 저항 +43%
+냉기 저항 +43%
+번개 저항 +44%
+이동 속도 30% 증가 (desecrated)
+--------
+분열된 아이템
+--------
+메모: ~b/o 60 divine"""
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["total_score"], 112)
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(len(res["rune_lines"]), 3)
+        self.assertEqual(res["total_resistances"]["total"], 152)
 
 
 if __name__ == "__main__":

@@ -28,8 +28,7 @@ COMMON_SUPPORT = [
     "IncreasedEvasionRating", "BeltFlaskChargesGained",
     "BeltCharmChargesGained", "BeltFlaskChargesUsed", "BeltCharmChargesUsed",
     "BeltFlaskRecoveryRate", "FlaskChargeGeneration", "BeltCharmDuration",
-    "IncreasedPhysicalDamageReductionRating", "ItemFoundRarityIncrease",
-    "ItemFoundRarityIncreasePrefix",
+    "IncreasedPhysicalDamageReductionRating",
     "IncreasedPhysicalDamageReductionRatingPercent",
     "DefencesPercentAndStunThreshold", "ReducedExtraDamageFromCrits",
 ]
@@ -39,6 +38,7 @@ COMMON_DEAD = [
     "Thorns", "LocalAttributeRequirements", "MovementVelocityPenalty",
     "LifeGainedFromEnemyDeath", "ManaGainedFromEnemyDeath",
     "ReducedAilmentDuration", "StunDamageIncrease",
+    "ItemFoundRarityIncrease", "ItemFoundRarityIncreasePrefix",
 ]
 
 ATTACK_CORE = [

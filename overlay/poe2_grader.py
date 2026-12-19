@@ -3,7 +3,7 @@
 
 - Exiled-Exchange-2 등 기존 오버레이는 건드리지 않고, 게임에서 아이템에 커서를 올리고 Ctrl+C 또는
   Ctrl+Alt+C 로 복사된 텍스트만 읽어 화면 우상단에 선별 결과를 띄운다:
-  S/A = 시세 검색 후보 · B = 애매·보류 · C = 패스 · X = 제작 불가(타락/분열).
+  S/A = 시세 검색 후보 · B = 애매·보류 · C = 패스. 타락/분열/축성은 등급과 분리한 작은 배지로 표시한다.
 - Ctrl+Alt+C 고급 복사는 `{ 접두어/접미어 속성 부여 "이름" (등급: N) — 태그 }` 블록 헤더의
   접두/접미·정확한 티어·태그·하이브리드 묶음을 그대로 사용하고, 하단 수치의 범위 표기
   (`78(68-79)%`, `+34(30-39)`)는 매칭용으로 정리해 룰셋 패밀리와 연결한다.
@@ -83,6 +83,29 @@ def strip_annotation(line):
         s = _ANNOTATION_RE.sub("", s).strip()
         s = re.sub(r"\s*\(\s*[^0-9()]*\)\s*$", "", s).strip()
     return s
+
+
+_ANNOTATION_KIND = {
+    "rune": "rune", "각인": "rune",
+    "enchant": "enchant", "인챈트": "enchant",
+    "crafted": "crafted", "제작": "crafted",
+    "desecrated": "desecrated", "모독": "desecrated",
+    "fractured": "fractured", "분열됨": "fractured",
+    "implicit": "implicit", "고정": "implicit",
+    "augmented": "augmented", "증폭됨": "augmented",
+    "scourge": "scourge",
+}
+
+
+def line_annotation_kind(line):
+    """모드 줄 끝 `(rune)`/`(enchant)`/`(crafted)` 등 주석 종류를 반환한다(없으면 None)."""
+    s = (line or "").strip()
+    if s.startswith("결속됨:") or s.lower().startswith("bonded:"):
+        return "rune"
+    m = re.search(r"\(\s*([^0-9()]+?)\s*\)\s*$", s)
+    if not m:
+        return None
+    return _ANNOTATION_KIND.get(m.group(1).strip().lower())
 
 
 # ---------------------------------------------------------------------------
@@ -222,8 +245,12 @@ def parse_item_text(text):
         "header_lines": [],
         "corrupted": False,
         "fractured": False,
+        "sanctified": False,
         "fractured_lines": [],
+        "rune_lines": [],
+        "enchant_lines": [],
         "mod_lines": [],
+        "mod_line_meta": [],
         "mod_groups": [],
         "copy_mode": "ctrl_c",
         "requires_line": "",
@@ -268,6 +295,9 @@ def parse_item_text(text):
             continue
         if low in ("fractured", "fractured item", "분열됨", "분열된 아이템", "분열"):
             item["fractured"] = True
+            continue
+        if low in ("sanctified", "축성", "축성됨"):
+            item["sanctified"] = True
             continue
         if "fractured" in low or "분열" in s:
             # 모드 줄에 붙은 (fractured)/분열됨 주석 — 줄 자체는 모드 줄로도 남긴다(주석은 strip_annotation 이 제거).
@@ -322,9 +352,12 @@ def parse_item_text(text):
         cur_group["raw_lines"].append(s)
         cur_group["lines"].append(strip_inline_ranges(cleaned_raw))
         cur_group["ranges"].append(extract_inline_ranges(cleaned_raw))
-    item["mod_groups"] = mod_groups
     if mod_groups:
         item["copy_mode"] = "ctrl_alt_c"
+    # 룬/인챈트 그룹은 일반 옵션 매칭 대상이 아니다(별도 목록으로 분리).
+    item["mod_groups"] = [g for g in mod_groups if g.get("affix") not in ("rune", "enchant")]
+
+    group_queue = list(mod_groups)
 
     # 모드 줄 추출: 숫자를 포함하고, ':' 로 시작하는 속성 줄이 아닌 줄
     # (클립보드의 속성 줄은 모두 'Quality: +20%' 처럼 콜론을 포함한다. 콜론만으로 걸러낸다.)
@@ -334,26 +367,103 @@ def parse_item_text(text):
         sec_has_class = any(_FIELD_RE["item_class"].match(x) for x in sec)
         if sec_has_rarity or sec_has_class:
             continue
+        current_affix = None
+        current_group_remaining = 0
         for ln in sec:
             s = ln.strip()
             if not s:
                 continue
             low = s.lower()
-            if low in ("corrupted", "타락함", "타락", "fractured", "분열됨", "분열"):
+            if low in ("corrupted", "타락함", "타락", "fractured", "분열됨", "분열", "sanctified", "축성", "축성됨"):
+                continue
+            hdr = parse_mod_header(s)
+            if hdr is not None:
+                current_affix = hdr.get("affix")
+                current_group_remaining = 0
+                for idx, grp in enumerate(group_queue):
+                    if grp.get("header") == hdr.get("header"):
+                        current_group_remaining = len(grp.get("lines") or [])
+                        del group_queue[idx]
+                        break
+                continue
+            if current_group_remaining == 0:
+                current_affix = None
+            kind = line_annotation_kind(s)
+            effective_kind = kind or current_affix
+            if current_group_remaining > 0:
+                current_group_remaining -= 1
+            if effective_kind == "rune":
+                item["rune_lines"].append(s)
+                continue
+            if effective_kind == "enchant":
+                item["enchant_lines"].append(s)
                 continue
             if ":" in s or "：" in s:
                 continue
             if low.startswith(("note:", "메모")):
-                continue
-            if parse_mod_header(s) is not None:
                 continue
             if not re.search(r"\d", s):
                 continue
             cleaned = clean_mod_line(s)
             if cleaned:
                 item["mod_lines"].append(cleaned)
+                item["mod_line_meta"].append(
+                    {
+                        "annotation": kind,
+                        "affix": current_affix,
+                        "crafted": kind == "crafted",
+                        "desecrated": kind == "desecrated",
+                        "fractured": kind == "fractured" or current_affix == "fractured",
+                    }
+                )
     return item
 
+
+def compute_total_resistances(item):
+    """일반 옵션+인챈트+룬 줄의 저항 수치를 합산한다(점수 변경 없이 판단 재료 표시용).
+
+    최대 저항(maximum resistance)은 실제 저항 합에 넣지 않는다. 모든 원소 저항은
+    화염/냉기/번개에, 모든 저항은 카오스까지 각각 더한다.
+    """
+    totals = {"fire": 0.0, "cold": 0.0, "lightning": 0.0, "chaos": 0.0}
+    lines = list(item.get("mod_lines") or []) + list(item.get("enchant_lines") or []) + list(item.get("rune_lines") or [])
+    patterns = {
+        "fire": [r"(?<!최대 )화염 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Fire Resistance"],
+        "cold": [r"(?<!최대 )냉기 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Cold Resistance"],
+        "lightning": [r"(?<!최대 )번개 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Lightning Resistance"],
+        "chaos": [r"(?<!최대 )카오스 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Chaos Resistance"],
+    }
+    all_elem_patterns = [
+        r"모든 원소 저항\s*([+-]?\d+(?:\.\d+)?)\s*%",
+        r"([+-]?\d+(?:\.\d+)?)\s*%\s*to all Elemental Resistances",
+    ]
+    all_patterns = [
+        r"모든 저항\s*([+-]?\d+(?:\.\d+)?)\s*%",
+        r"([+-]?\d+(?:\.\d+)?)\s*%\s*to all Resistances",
+    ]
+    for raw in lines:
+        line = clean_mod_line(raw)
+        # 결속됨: 접두는 저항 문구 탐색에 방해되지 않지만, 콜론 뒤 문구만 남긴다.
+        if line.startswith("결속됨:"):
+            line = line.split(":", 1)[1].strip()
+        for key, pats in patterns.items():
+            for pat in pats:
+                for m in re.finditer(pat, line, re.I):
+                    totals[key] += float(m.group(1))
+        for pat in all_elem_patterns:
+            for m in re.finditer(pat, line, re.I):
+                for key in ("fire", "cold", "lightning"):
+                    totals[key] += float(m.group(1))
+        for pat in all_patterns:
+            for m in re.finditer(pat, line, re.I):
+                for key in totals:
+                    totals[key] += float(m.group(1))
+    def clean_num(v):
+        return int(v) if abs(v - round(v)) < 1e-9 else round(v, 2)
+    out = {k: clean_num(v) for k, v in totals.items()}
+    out["elemental_total"] = clean_num(totals["fire"] + totals["cold"] + totals["lightning"])
+    out["total"] = clean_num(sum(totals.values()))
+    return out
 
 def looks_like_item_text(text):
     """클립보드 텍스트가 PoE2 아이템 텍스트인지 대략 판별."""
@@ -514,7 +624,37 @@ def _compile_segment(text):
         pos = m.end()
     parts.append(re.escape(norm[pos:]))
     rx = re.compile("^" + "".join(parts) + "$")
-    return {"regex": rx, "ranges": ranges, "text": norm}
+
+    # T1 초과 허용용: 괄호 범위뿐 아니라 고정값 숫자(예: 이동 속도 35% 증가)도 캡처한다.
+    # desecrated/축성 등으로 43%가 되면 고정값 T1 문구와 정확히 같지 않아도 T1 이상으로 본다.
+    above_parts = []
+    above_ranges = []
+    pos = 0
+    above_pattern = re.compile(
+        r"\(\s*([0-9]+(?:\.[0-9]+)?)\s*~\s*([0-9]+(?:\.[0-9]+)?)\s*\)"
+        r"|\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)"
+        r"|([0-9]+(?:\.[0-9]+)?)"
+    )
+    for m in above_pattern.finditer(norm):
+        above_parts.append(re.escape(norm[pos : m.start()]))
+        if m.group(1) is not None:
+            lo = float(m.group(1))
+        elif m.group(3) is not None:
+            lo = float(m.group(3))
+        else:
+            lo = float(m.group(4))
+        above_ranges.append((lo, lo))
+        above_parts.append(_NUMCAP)
+        pos = m.end()
+    above_parts.append(re.escape(norm[pos:]))
+    above_rx = re.compile("^" + "".join(above_parts) + "$") if above_ranges else None
+    return {
+        "regex": rx,
+        "ranges": ranges,
+        "above_regex": above_rx,
+        "above_ranges": above_ranges,
+        "text": norm,
+    }
 
 
 def _captured_values(m):
@@ -532,6 +672,20 @@ def _captured_values(m):
 def _seg_matches(seg, line_norm, allow_above_max=False):
     if seg is None:
         return None
+    if allow_above_max and seg.get("above_regex") is not None:
+        m = seg["above_regex"].match(line_norm)
+        if not m:
+            return None
+        vals = _captured_values(m)
+        if len(vals) != len(seg.get("above_ranges") or []):
+            return None
+        for (lo, _hi), (v1, v2) in zip(seg["above_ranges"], vals):
+            eps = 1e-6
+            if v1 < lo - eps:
+                return None
+            if v2 is not None and v2 < lo - eps:
+                return None
+        return True
     m = seg["regex"].match(line_norm)
     if not m:
         return None
@@ -569,7 +723,7 @@ def _match_record(mt, lines, hybrid):
     }
 
 
-def _group_candidates(matchers, group_norm):
+def _group_candidates(matchers, group_norm, allow_above_t1=False):
     """Ctrl+Alt+C 한 블록(헤더 1개 + 하위 1~N줄)에 문구·밴드가 모두 맞는 매처 후보.
 
     블록 줄 수 == 매처 세그먼트 수인 패밀리만 후보로 본다(하이브리드는 묶음 전체가 한 패밀리).
@@ -577,12 +731,17 @@ def _group_candidates(matchers, group_norm):
     n = len(group_norm)
     cands = []
     for mt in matchers:
+        if allow_above_t1 and mt.get("tier") != 1:
+            continue
         segs = mt["segments"]
         if len(segs) != n:
             continue
         ok = True
         for seg, line_norm in zip(segs, group_norm):
-            if not (_seg_matches(seg["kr"], line_norm) or _seg_matches(seg["en"], line_norm)):
+            if not (
+                _seg_matches(seg["kr"], line_norm, allow_above_max=allow_above_t1)
+                or _seg_matches(seg["en"], line_norm, allow_above_max=allow_above_t1)
+            ):
                 ok = False
                 break
         if ok:
@@ -590,7 +749,7 @@ def _group_candidates(matchers, group_norm):
     return cands
 
 
-def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None):
+def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, mod_line_meta=None):
     """클립보드 모드 줄 리스트 → (매칭된 모드 리스트, 미해석 줄 리스트).
 
     - Ctrl+Alt+C(mod_groups 있음): 헤더의 접두/접미·정확한 등급(`등급: N`)·태그로 그룹 단위 정확 매칭.
@@ -601,6 +760,15 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None):
     norm_lines = [normalize_text_ws(clean_mod_line(ln)) for ln in mod_lines]
     used = [False] * len(norm_lines)
     results = []
+    meta = list(mod_line_meta or [])
+
+    def _attach_meta(rec, start, count):
+        rows = [meta[j] for j in range(start, start + count) if j < len(meta) and isinstance(meta[j], dict)]
+        rec["crafted"] = any(r.get("crafted") for r in rows)
+        rec["desecrated"] = any(r.get("desecrated") for r in rows)
+        rec["fractured"] = any(r.get("fractured") for r in rows)
+        rec["annotations"] = [r.get("annotation") for r in rows if r.get("annotation")]
+        return rec
 
     def _find_group_start(group_norm):
         n = len(group_norm)
@@ -621,9 +789,11 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None):
         if i is None:
             continue
         cands = _group_candidates(matchers, group_norm)
+        hdr_tier = grp.get("tier")
+        if not cands and hdr_tier in (None, 1):
+            cands = _group_candidates(matchers, group_norm, allow_above_t1=True)
         if not cands:
             continue
-        hdr_tier = grp.get("tier")
         grp_affix = grp.get("affix")
         exact = [c for c in cands if hdr_tier is None or c["tier"] == hdr_tier]
         if exact:
@@ -666,6 +836,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None):
         ]
         if tier_source != "ctrl_alt_c":
             rec["tier_mismatch"] = {"header": hdr_tier, "rules": chosen["tier"]}
+        _attach_meta(rec, i, n)
         results.append(rec)
 
     # 1) 하이브리드(문구가 ' / ' 로 2줄 이상인 패밀리): 연속된 줄을 함께 매칭(헤더 없는 Ctrl+C 등)
@@ -689,6 +860,39 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None):
             if ok:
                 cands.append(mt)
         if not cands:
+            # 하이브리드도 T1 고정값/범위 초과(desecrated·축성)를 T1 이상으로 인정한다.
+            # 단, 각 줄이 단일 옵션으로 정확히 해석되면 별도 접두/접미를 하이브리드로 삼키지 않는다.
+            singles_for_guard = [m for m in matchers if len(m["segments"]) == 1]
+
+            def _has_exact_single(line_norm):
+                return any(
+                    _seg_matches(mt["segments"][0]["kr"], line_norm)
+                    or _seg_matches(mt["segments"][0]["en"], line_norm)
+                    for mt in singles_for_guard
+                )
+
+            for mt in hybrid:
+                if mt.get("tier") != 1:
+                    continue
+                nseg = len(mt["segments"])
+                if i + nseg > len(norm_lines):
+                    continue
+                if any(used[i + k] for k in range(nseg)):
+                    continue
+                if any(_has_exact_single(norm_lines[i + k]) for k in range(nseg)):
+                    continue
+                ok = True
+                for k, seg in enumerate(mt["segments"]):
+                    line_norm = norm_lines[i + k]
+                    if not (
+                        _seg_matches(seg["kr"], line_norm, allow_above_max=True)
+                        or _seg_matches(seg["en"], line_norm, allow_above_max=True)
+                    ):
+                        ok = False
+                        break
+                if ok:
+                    cands.append(mt)
+        if not cands:
             continue
         # 겹침 시 보수적(큰 티어 번호 = 낮은 품질) 채택. 같은 티어면 줄 수 많은 묶음 우선.
         cands.sort(key=lambda m: (-m["tier"], -len(m["segments"]), m["family"]))
@@ -703,6 +907,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None):
             rec["alternatives"] = [
                 {"family": f, "tier": t} for f, t in uniq if (f, t) != (chosen["family"], chosen["tier"])
             ]
+        _attach_meta(rec, i, nseg)
         results.append(rec)
 
     # 2) 단일 문구 패밀리
@@ -736,6 +941,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None):
             rec["alternatives"] = [
                 {"family": f, "tier": t} for f, t in uniq if (f, t) != (chosen["family"], chosen["tier"])
             ]
+        _attach_meta(rec, i, 1)
         results.append(rec)
 
     unmatched = [mod_lines[i] for i, u in enumerate(used) if not u]
@@ -888,6 +1094,8 @@ DEFAULT_REQUIRED_FAMILIES = {"Boots": ["MovementVelocity"]}
 
 GRADE_RANK = {"S": 3, "A": 2, "B": 1, "C": 0}
 ROLE_KO = {"core": "코어", "support": "서포트", "dead": "무효", "other": "기타"}
+# 아이템 희귀도는 서포트 점수를 주지 않는다. 룰셋 아키타입에 서포트로 남아 있어도 무효로 고정한다.
+ALWAYS_DEAD_FAMILIES = {"ItemFoundRarityIncrease", "ItemFoundRarityIncreasePrefix"}
 
 # 미지원 신규 클래스(기준표 미비) → C 로 뭉개지 말고 별도 '판정 보류' 상태로 표시한다(셰리·투들스 합의).
 # 2026-12-19 poe2db 1.0 재확인으로 덫(Traps, ItemClassesCode TrapTool)·부적(Talismans, ItemClassesCode Talisman)이
@@ -1021,7 +1229,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     cfg = cfg or merge_scoring_config(None)
     core_set = set(core_families or [])
     sup_set = set(support_families or [])
-    dead_set = set(dead_families or [])
+    dead_set = set(dead_families or []) | ALWAYS_DEAD_FAMILIES
     res_set = set(cfg.get("resistance_families") or [])
 
     by_family = {}
@@ -1045,6 +1253,9 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
                 "role": "other",
                 "points": 0.0,
                 "credited": 0.0,
+                "crafted": bool(m.get("crafted")),
+                "desecrated": bool(m.get("desecrated")),
+                "fractured": bool(m.get("fractured")),
             }
         )
 
@@ -1055,7 +1266,9 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     for rec in records:
         fam = rec["family"]
         tier = rec["tier"]
-        if fam in core_set:
+        if fam in ALWAYS_DEAD_FAMILIES:
+            rec["role"] = "dead"
+        elif fam in core_set:
             rec["role"] = "core"
             pts = _tier_points(cfg.get("core_points"), tier)
             if pts is not None and tier < low_from:
@@ -1244,9 +1457,9 @@ def resolve_archetypes(cls, variant):
             {
                 "name": name,
                 "tag": tag,
-                "core_families": set(core),
-                "support_families": set(sup),
-                "dead_families": set(dead),
+                "core_families": set(core) - ALWAYS_DEAD_FAMILIES,
+                "support_families": set(sup) - ALWAYS_DEAD_FAMILIES,
+                "dead_families": set(dead) | ALWAYS_DEAD_FAMILIES,
                 "explicit": True,
             }
         )
@@ -1260,9 +1473,9 @@ def resolve_archetypes(cls, variant):
             {
                 "name": "기본",
                 "tag": None,
-                "core_families": core,
-                "support_families": sup,
-                "dead_families": dead,
+                "core_families": core - ALWAYS_DEAD_FAMILIES,
+                "support_families": sup - ALWAYS_DEAD_FAMILIES,
+                "dead_families": dead | ALWAYS_DEAD_FAMILIES,
                 "explicit": False,
             }
         ],
@@ -1440,6 +1653,9 @@ def grade_item(raw_text, rules):
         "actions": [],
         "matches": [],
         "unmatched_mods": [],
+        "rune_lines": list(item.get("rune_lines") or []),
+        "enchant_lines": list(item.get("enchant_lines") or []),
+        "total_resistances": compute_total_resistances(item),
         "uncertain": False,
         "copy_mode": item.get("copy_mode"),
         "weapon_dps": compute_weapon_dps(raw_text),
@@ -1455,6 +1671,7 @@ def grade_item(raw_text, rules):
             "item_level": item.get("item_level"),
             "corrupted": item.get("corrupted"),
             "fractured": item.get("fractured"),
+            "sanctified": item.get("sanctified"),
             "name": item.get("name"),
             "base": item.get("base"),
         },
@@ -1505,7 +1722,12 @@ def grade_item(raw_text, rules):
         return out
 
     matches, unmatched = match_mod_lines(
-        rules, canonical, variant_slug, item["mod_lines"], item.get("mod_groups")
+        rules,
+        canonical,
+        variant_slug,
+        item["mod_lines"],
+        item.get("mod_groups"),
+        item.get("mod_line_meta"),
     )
     out["matches"] = matches
     out["unmatched_mods"] = unmatched
@@ -1555,13 +1777,17 @@ def grade_item(raw_text, rules):
         craft_badges.append("타락(제작 불가)")
     if item.get("fractured"):
         frac_lines = item.get("fractured_lines") or []
+        # 타락+분열 동시에는 제작 불가 결론이 우선한다. 분열 배지에 '제작 가능'을 붙이지 않는다.
+        craft_suffix = "" if item.get("corrupted") else " · 제작 가능"
         if frac_lines:
             first_frac = strip_annotation(frac_lines[0]).strip()
             if len(first_frac) > 28:
                 first_frac = first_frac[:27] + "…"
-            craft_badges.append("분열(%s 고정 · 제작 가능)" % first_frac)
+            craft_badges.append("분열(%s 고정%s)" % (first_frac, craft_suffix))
         else:
-            craft_badges.append("분열(제작 가능)")
+            craft_badges.append("분열(고정%s)" % craft_suffix if item.get("corrupted") else "분열(제작 가능)")
+    if item.get("sanctified"):
+        craft_badges.append("축성")
 
     # --- 희귀도별 판정 ----------------------------------------------------
     grade = "C"
@@ -1595,7 +1821,9 @@ def grade_item(raw_text, rules):
         a_cut = float(cuts.get("A", 55))
         b_cut = float(cuts.get("B", 30))
         # 쓰레기 칸 = 선택된 아키타입 기준 무효/목록 밖 옵션(role == "dead")
-        trash_slots = sum(1 for c in (sb.get("contributions") or []) if c.get("role") == "dead")
+        trash_slots = sum(
+            1 for c in (sb.get("contributions") or []) if c.get("role") == "dead" and not c.get("crafted")
+        )
         if trash_slots >= 2:
             score_state["caps"].append({"code": "trash_slots_2plus", "max_grade": "B", "label": "쓰레기 칸 %d개 → 최대 B 상한" % trash_slots})
         elif trash_slots == 1:
@@ -1765,6 +1993,19 @@ def grade_item(raw_text, rules):
         out["total_score"] = score_state["best"]["total"]
         out["archetype_tag"] = score_state["best"].get("tag")
         out["score_contributions"] = score_state["best"]["contributions"]
+
+    total_res = out.get("total_resistances") or {}
+    if total_res.get("total"):
+        reasons.append(
+            "총 저항합 %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 인챈트·룬 포함, 점수에는 미반영)"
+            % (
+                _fmt_pts(total_res.get("total")),
+                _fmt_pts(total_res.get("fire")),
+                _fmt_pts(total_res.get("cold")),
+                _fmt_pts(total_res.get("lightning")),
+                _fmt_pts(total_res.get("chaos")),
+            )
+        )
 
     # --- 타락/분열 배지 분리 (X 등급 덮어쓰기 없음 — 등급은 아이템 자체 가치 유지) ---
     out["grade"] = grade
@@ -2181,6 +2422,16 @@ class GraderOverlay:
             if top_contribs:
                 sc_txt += "\n" + " · ".join(top_contribs)
             tk.Label(body, text=sc_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13, "bold")).pack(fill="x", pady=(0, 5))
+        total_res = res.get("total_resistances") or {}
+        small_bits = []
+        if total_res.get("total"):
+            small_bits.append("총 저항합 %s%%" % _fmt_pts(total_res.get("total")))
+        if res.get("enchant_lines"):
+            small_bits.append("인챈트 " + " | ".join(res["enchant_lines"]))
+        if res.get("rune_lines"):
+            small_bits.append("룬 " + " | ".join(res["rune_lines"]))
+        if small_bits:
+            tk.Label(body, text=" · ".join(small_bits), bg=bg, fg="#cfd8dc", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 11)).pack(fill="x", pady=(0, 5))
         for r in (res.get("reasons") or [])[:5]:
             tk.Label(body, text="· " + r, bg=bg, fg="#f0f0f0", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13)).pack(fill="x", pady=(1, 1))
         for a in (res.get("actions") or [])[:2]:
@@ -2363,6 +2614,22 @@ def format_result(res):
             lines.append("  - %s T%d (iLvl %s) : %s%s" % (m["family"], m["tier"], m["ilvl"], m["tier_text_kr"], suffix))
     if res.get("unmatched_mods"):
         lines.append("미해석 옵션: " + " | ".join(res["unmatched_mods"]))
+    total_res = res.get("total_resistances") or {}
+    if total_res.get("total"):
+        lines.append(
+            "총 저항합: %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 인챈트·룬 포함)"
+            % (
+                _fmt_pts(total_res.get("total")),
+                _fmt_pts(total_res.get("fire")),
+                _fmt_pts(total_res.get("cold")),
+                _fmt_pts(total_res.get("lightning")),
+                _fmt_pts(total_res.get("chaos")),
+            )
+        )
+    if res.get("enchant_lines"):
+        lines.append("인챈트: " + " | ".join(res["enchant_lines"]))
+    if res.get("rune_lines"):
+        lines.append("룬: " + " | ".join(res["rune_lines"]))
     if res.get("reasons"):
         lines.append("이유:")
         for r in res["reasons"]:

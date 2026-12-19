@@ -2373,8 +2373,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -2408,7 +2406,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -2476,8 +2476,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -2505,7 +2503,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -2566,8 +2566,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -2591,7 +2589,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -4366,8 +4366,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -4401,7 +4399,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -4469,8 +4469,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -4498,7 +4496,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -4559,8 +4559,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -4584,7 +4582,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -6420,8 +6420,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -6455,7 +6453,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -6523,8 +6523,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -6552,7 +6550,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -6613,8 +6613,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -6638,7 +6636,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -8406,8 +8406,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -8441,7 +8439,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -8509,8 +8509,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -8538,7 +8536,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -8599,8 +8599,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -8624,7 +8622,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -10435,8 +10435,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -10470,7 +10468,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -10538,8 +10538,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -10567,7 +10565,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -10628,8 +10628,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -10653,7 +10651,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -12487,8 +12487,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -12522,7 +12520,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -12590,8 +12590,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -12619,7 +12617,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -12680,8 +12680,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -12705,7 +12703,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -14298,8 +14298,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -14333,7 +14331,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -14401,8 +14401,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -14430,7 +14428,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -14491,8 +14491,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -14516,7 +14514,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -16109,8 +16109,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -16144,7 +16142,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -16212,8 +16212,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -16241,7 +16239,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -16302,8 +16302,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -16327,7 +16325,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -18140,8 +18140,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -18175,7 +18173,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -18243,8 +18243,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -18272,7 +18270,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -18333,8 +18333,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -18358,7 +18356,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -20186,8 +20186,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -20221,7 +20219,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -20289,8 +20289,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -20318,7 +20316,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -20379,8 +20379,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -20404,7 +20402,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -21997,8 +21997,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -22032,7 +22030,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -22100,8 +22100,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -22129,7 +22127,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -22190,8 +22190,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -22215,7 +22213,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -23974,8 +23974,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -24009,7 +24007,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -24077,8 +24077,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -24106,7 +24104,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -24167,8 +24167,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -24192,7 +24190,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -25850,8 +25850,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -25885,7 +25883,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -25953,8 +25953,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -25982,7 +25980,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -26043,8 +26043,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -26068,7 +26066,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -27689,8 +27689,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -27724,7 +27722,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -27792,8 +27792,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -27821,7 +27819,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -27882,8 +27882,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -27907,7 +27905,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -29576,8 +29576,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -29611,7 +29609,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -29679,8 +29679,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -29708,7 +29706,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -29769,8 +29769,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -29794,7 +29792,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -31328,8 +31328,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -31363,7 +31361,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -31431,8 +31431,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -31460,7 +31458,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -31521,8 +31521,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -31546,7 +31544,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -33206,8 +33206,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -33241,7 +33239,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -33309,8 +33309,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -33338,7 +33336,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -33399,8 +33399,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -33424,7 +33422,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -35204,8 +35204,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -35239,7 +35237,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -35307,8 +35307,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -35336,7 +35334,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -35397,8 +35397,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -35422,7 +35420,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -36552,8 +36552,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -36587,7 +36585,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -36655,8 +36655,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -36684,7 +36682,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -36745,8 +36745,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -36770,7 +36768,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -38358,8 +38358,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -38393,7 +38391,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -38461,8 +38461,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -38490,7 +38488,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -38551,8 +38551,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -38576,7 +38574,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -40211,8 +40211,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -40246,7 +40244,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -40314,8 +40314,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -40343,7 +40341,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -40404,8 +40404,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -40429,7 +40427,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -41926,8 +41926,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -41961,7 +41959,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -42029,8 +42029,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -42058,7 +42056,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -42119,8 +42119,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -42144,7 +42142,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -43772,8 +43772,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -43807,7 +43805,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -43875,8 +43875,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -43904,7 +43902,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -43965,8 +43965,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -43990,7 +43988,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -45348,8 +45348,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -45383,7 +45381,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -45451,8 +45451,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -45480,7 +45478,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -45541,8 +45541,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -45566,7 +45564,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -56187,8 +56187,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -56222,7 +56220,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -56290,8 +56290,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -56319,7 +56317,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -56380,8 +56380,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -56405,7 +56403,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -64331,8 +64331,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -64366,7 +64364,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -64434,8 +64434,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -64463,7 +64461,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -64524,8 +64524,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -64549,7 +64547,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -75552,8 +75552,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -75587,7 +75585,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -75655,8 +75655,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -75684,7 +75682,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -75745,8 +75745,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -75770,7 +75768,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -84335,8 +84335,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -84370,7 +84368,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -84438,8 +84438,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -84467,7 +84465,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -84528,8 +84528,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -84553,7 +84551,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -86754,8 +86754,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -86789,7 +86787,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -86857,8 +86857,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -86886,7 +86884,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -86947,8 +86947,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -86972,7 +86970,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -89182,8 +89182,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -89217,7 +89215,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -89285,8 +89285,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -89314,7 +89312,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -89375,8 +89375,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -89400,7 +89398,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
@@ -90906,8 +90906,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -90941,7 +90939,9 @@
             "SpellDamage",
             "SpellDamageAndMana",
             "IncreasedCastSpeed",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "spell": {
@@ -91009,8 +91009,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -91038,7 +91036,9 @@
             "LightningDamage",
             "IncreasedAttackSpeed",
             "IncreasedAccuracy",
-            "MinionLife"
+            "MinionLife",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         },
         "minion": {
@@ -91099,8 +91099,6 @@
             "FlaskChargeGeneration",
             "BeltCharmDuration",
             "IncreasedPhysicalDamageReductionRating",
-            "ItemFoundRarityIncrease",
-            "ItemFoundRarityIncreasePrefix",
             "IncreasedPhysicalDamageReductionRatingPercent",
             "DefencesPercentAndStunThreshold",
             "ReducedExtraDamageFromCrits",
@@ -91124,7 +91122,9 @@
             "ColdDamage",
             "LightningDamage",
             "SpellDamage",
-            "WeaponCasterDamagePrefix"
+            "WeaponCasterDamagePrefix",
+            "ItemFoundRarityIncrease",
+            "ItemFoundRarityIncreasePrefix"
           ]
         }
       }
