@@ -1814,6 +1814,50 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
     }
 
 
+
+# 가격을 만드는 핵심 옵션: 기여점수 상위권을 EE2에서 먼저 켤 옵션으로 띄운다.
+# 동점이면 젬 레벨처럼 한 줄로 가격이 뛰는 패밀리를 먼저 보여준다(소환수 젬 +3 사례).
+PRICE_KEY_PRIORITY = {
+    "IncreaseSocketedGemLevel": 0,
+    "BaseSpirit": 1,
+    "MovementVelocity": 2,
+    "ChaosResistance": 3,
+}
+
+
+def key_options(contributions, limit=2):
+    """기여점수(credited) 상위 옵션 목록. 실제 모드 문구(lines)를 라벨로 쓴다."""
+    recs = [c for c in (contributions or []) if float(c.get("credited") or 0) > 0]
+    recs.sort(
+        key=lambda c: (
+            -float(c.get("credited") or 0),
+            PRICE_KEY_PRIORITY.get(c.get("family"), 99),
+            int(c.get("tier", 99)),
+            str(c.get("family") or ""),
+        )
+    )
+    out = []
+    for c in recs[:limit]:
+        label = " / ".join(str(x).strip() for x in (c.get("lines") or []) if str(x).strip())
+        out.append(
+            {
+                "family": c.get("family"),
+                "tier": c.get("tier"),
+                "role": c.get("role"),
+                "credited": c.get("credited"),
+                "label": label or c.get("family"),
+            }
+        )
+    return out
+
+
+def format_key_options(opts):
+    return " · ".join(
+        "%s (T%s, +%s)" % (o.get("label"), o.get("tier"), _fmt_pts(o.get("credited")))
+        for o in (opts or [])
+    )
+
+
 def _public_score_state(state):
     """결과 JSON 에 싣는 점수 상세(내부 set 등은 제거)."""
     best = state["best"]
@@ -1845,6 +1889,7 @@ def _public_score_state(state):
         "paired_gate_block": best.get("paired_gate_block"),
         "allowlist_promoted": bool(state.get("allowlist_promoted")),
         "contributions": best["contributions"],
+        "key_options": key_options(best["contributions"]),
     }
 
 
@@ -2375,6 +2420,7 @@ def grade_item(raw_text, rules):
         out["total_score"] = score_state["best"]["total"]
         out["archetype_tag"] = score_state["best"].get("tag")
         out["score_contributions"] = score_state["best"]["contributions"]
+        out["key_options"] = key_options(score_state["best"]["contributions"])
 
     total_res = out.get("total_resistances") or {}
     if total_res.get("total"):
@@ -2815,6 +2861,8 @@ class GraderOverlay:
             if top_contribs:
                 sc_txt += "\n" + " · ".join(top_contribs)
             tk.Label(body, text=sc_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13, "bold")).pack(fill="x", pady=(0, 5))
+        if res.get("key_options"):
+            tk.Label(body, text="핵심: " + format_key_options(res["key_options"]), bg=bg, fg="#ffecb3", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
         total_res = res.get("total_resistances") or {}
         small_bits = []
         if total_res.get("total"):
@@ -3045,6 +3093,8 @@ def format_result(res):
     if res.get("ilvl_cut"):
         lines.append("ilvl 컷: %s / %s" % (res["ilvl_cut"].get("core_t1"), res["ilvl_cut"].get("core_t2")))
     lines.extend(_format_score_lines(res))
+    if res.get("key_options"):
+        lines.append("핵심 옵션 (EE2에서 먼저 켤 것): " + format_key_options(res["key_options"]))
     if res.get("matches"):
         lines.append("매칭 옵션:")
         for m in res["matches"]:

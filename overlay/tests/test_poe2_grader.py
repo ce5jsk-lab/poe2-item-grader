@@ -2631,5 +2631,47 @@ class ChaosResistanceSeparationTests(unittest.TestCase):
         self.assertEqual(rsb["non_resistance_core"], 22.0)  # 이동 T2만 (카오스 30 제외)
 
 
+
+class KeyOptionsTests(GraderTestBase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.full_rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def grade_rare(self, item_class, base, ilvl, mods, requires):
+        text = self.build_item(item_class, "Rare", base, ilvl, mods, requires=requires)
+        return G.grade_item(text, self.full_rules)
+
+    def test_gem_level_wins_tie_and_label_keeps_actual_value(self):
+        # 소환수 젬 +3 사례: 생명력 T1과 동점(30)이어도 가격 핵심인 젬 레벨을 먼저 띄운다.
+        opts = G.key_options([
+            {"family": "IncreasedLife", "tier": 1, "role": "core", "credited": 30.0,
+             "lines": ["생명력 최대치 +179"]},
+            {"family": "IncreaseSocketedGemLevel", "tier": 1, "role": "core", "credited": 30.0,
+             "lines": ["모든 소환수 스킬 젬 레벨 +3"]},
+            {"family": "FireResistance", "tier": 2, "role": "core", "credited": 22.0,
+             "lines": ["화염 저항 +36%"]},
+            {"family": "ItemFoundRarity", "tier": 1, "role": "dead", "credited": 0.0,
+             "lines": ["아이템 희귀도 20% 증가"]},
+        ])
+        self.assertEqual([o["family"] for o in opts],
+                         ["IncreaseSocketedGemLevel", "IncreasedLife"])
+        self.assertIn("+3", G.format_key_options(opts))
+
+    def test_grade_item_exposes_key_options_in_result_and_format(self):
+        res = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritAndMana", 1).replace(" / ", "\n"),
+                self.tier_text("Sceptres", "Sceptres", "IncreaseSocketedGemLevel", 2),
+            ],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertTrue(res["key_options"])
+        self.assertEqual(res["score"]["key_options"], res["key_options"])
+        self.assertIn("핵심 옵션 (EE2에서 먼저 켤 것):", G.format_result(res))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
