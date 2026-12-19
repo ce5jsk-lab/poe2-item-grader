@@ -75,6 +75,12 @@
           "ChaosResistance",
           "AllResistances"
         ],
+        "resistance_cap_families": [
+          "FireResistance",
+          "ColdResistance",
+          "LightningResistance",
+          "AllResistances"
+        ],
         "single_core_b_allowlist": {
           "MovementVelocity": 1,
           "BaseSpirit": 1,
@@ -213,6 +219,12 @@
         "ColdResistance",
         "LightningResistance",
         "ChaosResistance",
+        "AllResistances"
+      ],
+      "resistance_cap_families": [
+        "FireResistance",
+        "ColdResistance",
+        "LightningResistance",
         "AllResistances"
       ],
       "single_core_b_allowlist": {

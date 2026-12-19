@@ -1050,13 +1050,23 @@ DEFAULT_SCORING = {
     "support_low_default": 2,
     "support_core_ratio": 0.6,
     "cuts": {"S": 70, "A": 55, "B": 30},
-    # 저항군(resistance_families) 합산 기여점 상한 — 저항 3줄만으로 A가 되지 않게 B(30점)에 머문다.
+    # 원소 저항 합산 기여점 상한 — 원소 저항 3줄만으로 A가 되지 않게 B(30점)에 머문다.
+    # 카오스 저항은 상한에서 분리한다(2026-12-19 주인님 승인): 1티어 24~27%로 수치가 낮고
+    # 붙을 확률이 원소 저항의 1/4이라 희귀한데, 상한에 묶이면 원소 저항에 묻혀 깎였다.
+    # 카오스는 티어 점수 그대로 기여한다. resistance_families(카오스 포함)는 S 게이트의
+    # "저항 외 코어" 계산용으로 유지하고, 상한 대상은 resistance_cap_families(원소만)다.
     "resistance_cap": 30,
     "resistance_families": [
         "FireResistance",
         "ColdResistance",
         "LightningResistance",
         "ChaosResistance",
+        "AllResistances",
+    ],
+    "resistance_cap_families": [
+        "FireResistance",
+        "ColdResistance",
+        "LightningResistance",
         "AllResistances",
     ],
     # 방어 이중 계산 축소(확정: 2026-12-19 셋톡 #253~#263): 방어군(ES·회피·방어도 및 하이브리드 방어 패밀리
@@ -1078,11 +1088,15 @@ DEFAULT_SCORING = {
         "IncreasedPhysicalDamageReductionRating",
         "IncreasedPhysicalDamageReductionRatingPercent",
     ],
-    # 저항 스택 채점(확정: 2026-12-19 셋톡 #253~#263): 룬 제외·인챈트 포함 저항 합계 기준 2단계 보너스.
-    #   2단계: 총 저항합 >= 160% 또는 단일 원소(화염/냉기/번개) >= 110% → +20
-    #   1단계: 총 저항합 >= 140% 또는 단일 원소 >= 100% → +10
+    # 저항 스택 채점(확정: 2026-12-19 셋톡 #253~#263, 카오스 분리 2026-12-19 주인님 승인):
+    # 룬 제외·인챈트 포함 **원소 저항 합계**(화염+냉기+번개) 기준 2단계 보너스.
+    # 카오스는 상한 밖에서 티어 점수를 그대로 받으므로, 스택 총합에도 넣으면 같은 줄이
+    # 이중으로 보상받는다. 임계치 140/160도 원소 3줄(45×3=135 일반, 47×3=141 경계) 기준으로
+    # 잡힌 값이라 원소 합계로 분리한다.
+    #   2단계: 원소 저항합 >= 160% 또는 단일 원소(화염/냉기/번개) >= 110% → +20
+    #   1단계: 원소 저항합 >= 140% 또는 단일 원소 >= 100% → +10
     # S 상한 게이트: 보너스로 S가 되려면 보너스 제외 코어가 A컷(55) 이상이어야 한다
-    #   (= 저항군 상한 30을 뺀 저항 외 코어 >= 25). 저항 외 코어가 약하면 최대 A로 묶는다.
+    #   (= 원소 저항 상한 30을 뺀 저항 외 코어 >= 25). 저항 외 코어가 약하면 최대 A로 묶는다.
     "resistance_stack_bonus": {
         "enabled": True,
         "exclude_runes": True,
@@ -1291,13 +1305,15 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     """매칭된 모드들 → 코어/서포트 인정점/총점/옵션별 기여점수.
 
     - 패밀리 단위로 1회만 계산한다(하이브리드 2줄은 매칭 레코드 1개 = 1개 모드, 이중 계산 없음).
-    - 저항군(resistance_families)의 코어/서포트 합산 기여점은 resistance_cap(기본 30)이 상한이다.
-      초과하면 저항 레코드들의 점수를 비례 축소하고 각 레코드에 uncapped_points / capped_by 를 남긴다.
+    - 원소 저항(resistance_cap_families)의 코어/서포트 합산 기여점은 resistance_cap(기본 30)이 상한이다.
+      초과하면 원소 저항 레코드들의 점수를 비례 축소하고 각 레코드에 uncapped_points / capped_by 를 남긴다.
+      카오스 저항은 상한 밖에서 티어 점수 그대로 기여한다(수치 낮고 희귀 — 원소에 묻히지 않게 분리).
     - 방어군(defence_families)은 최고 점수 1줄만 풀점수, 나머지 줄은 defence_decay(0.5x) 감쇠 후
       합산이 defence_cap(45)을 넘으면 최대잔여법으로 45에 맞춰 축소한다(defence_decay / defence_cap 기록).
       종류(ES/회피/방어도) 구분 없이 방어군 전체를 합산한다.
-    - 저항 스택 보너스(resistance_stack_bonus): resistance_totals(룬 제외·인챈트 포함 저항 합계)가
-      임계치를 넘으면 2단계(+20)·1단계(+10) 보너스를 총점에 더한다. 룬은 제외하고 인챈트는 포함한다.
+    - 저항 스택 보너스(resistance_stack_bonus): resistance_totals(룬 제외·인챈트 포함 **원소** 저항 합계)가
+      임계치를 넘으면 2단계(+20)·1단계(+10) 보너스를 총점에 더한다. 룬·카오스는 제외하고 인챈트는 포함한다
+      (카오스는 상한 밖 풀점수로 이미 보상받으므로 스택 총합에서 빼 이중 보상을 막는다).
     - T5 이하 코어는 줄마다 감쇠(100%→50%→25%…) + 합산 상한(기본 8점).
     - 서포트 인정점은 min(서포트 합, 코어 × 0.6) 비례 배분.
     - 단독 코어 B 예외(single_core_b_allowlist): 코어 기여 레코드가 정확히 1개이고 그 패밀리가
@@ -1312,6 +1328,13 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     sup_set = set(support_families or [])
     dead_set = set(dead_families or []) | ALWAYS_DEAD_FAMILIES
     res_set = set(cfg.get("resistance_families") or [])
+    # 상한 대상은 원소 저항만. 구버전 rules 에 resistance_cap_families 가 없으면
+    # resistance_families 에서 카오스만 빼서 같은 동작을 보장한다.
+    cap_families = cfg.get("resistance_cap_families")
+    if cap_families:
+        res_cap_set = set(cap_families)
+    else:
+        res_cap_set = res_set - {"ChaosResistance"}
     def_set = set(cfg.get("defence_families") or [])
 
     by_family = {}
@@ -1477,20 +1500,29 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
             defence_cap["total"] = round(sum(r["points"] for r in ordered), 4)
             defence_cap["capped"] = capped_rows
 
-    # ②-b 저항군 합산 상한: 코어/서포트를 불문하고 저항 패밀리 기여점 합을 cap 이하로 비례 축소
+    # ②-b 원소 저항 합산 상한: 코어/서포트를 불문하고 원소 저항 패밀리 기여점 합을 cap 이하로 비례 축소.
+    # 카오스 저항은 상한 밖 — 티어 점수 그대로 기여한다.
     res_cap = cfg.get("resistance_cap")
     res_recs = [
         r
         for r in records
-        if r["role"] in ("core", "support") and r["family"] in res_set and r["points"] > 0
+        if r["role"] in ("core", "support") and r["family"] in res_cap_set and r["points"] > 0
+    ]
+    chaos_recs = [
+        r
+        for r in records
+        if r["role"] in ("core", "support") and r["family"] == "ChaosResistance" and r["points"] > 0
     ]
     raw_res = sum(r["points"] for r in res_recs)
     resistance_cap = {
         "cap": res_cap,
+        "families": sorted(res_cap_set),
         "raw": round(raw_res, 4),
         "total": round(raw_res, 4),
         "applied": False,
         "capped": [],
+        # 상한에서 분리된 카오스 기여(표시·검증용)
+        "chaos_excluded_points": round(sum(r["points"] for r in chaos_recs), 4),
     }
     if res_cap is not None and raw_res > 0 and float(res_cap) < raw_res:
         # 비례 축소 시 표시 반올림 오차가 누적되지 않도록 최대잔여법(정수)으로 배분한다.
@@ -1516,7 +1548,8 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         resistance_cap["total"] = round(sum(r["points"] for r in res_recs), 4)
         resistance_cap["capped"] = capped_rows
 
-    # ②-d 저항 스택 보너스(확정 #253~#263): 룬 제외·인챈트 포함 저항 합계 기준 2단계(+20/+10).
+    # ②-d 저항 스택 보너스(확정 #253~#263, 카오스 분리): 룬 제외·인챈트 포함 **원소** 저항 합계 기준 2단계(+20/+10).
+    # 카오스는 상한 밖 풀점수를 받으므로 스택 총합에서 제외한다(이중 보상 방지).
     stack_cfg = cfg.get("resistance_stack_bonus") or {}
     if not isinstance(stack_cfg, dict):
         stack_cfg = {}
@@ -1525,6 +1558,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     stack_tiers = [dict(t) for t in raw_tiers if isinstance(t, dict)]
     stack_totals = {}
     stack_total = 0.0
+    stack_grand_total = 0.0
     stack_max_single = 0.0
     stack_max_element = None
     stack_bonus = 0
@@ -1532,7 +1566,12 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     if isinstance(resistance_totals, dict):
         for k in ("fire", "cold", "lightning", "chaos"):
             stack_totals[k] = round(float(resistance_totals.get(k) or 0.0), 4)
+        # 스택 총합 = 원소 저항합(화염+냉기+번개). 카오스 포함 총합(total)은 표시용으로만 남긴다.
         stack_total = round(
+            stack_totals.get("fire", 0.0) + stack_totals.get("cold", 0.0) + stack_totals.get("lightning", 0.0),
+            4,
+        )
+        stack_grand_total = round(
             float(
                 resistance_totals.get("total")
                 if resistance_totals.get("total") is not None
@@ -1558,13 +1597,13 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         "applied": bool(stack_bonus > 0),
         "tier": int(stack_tier_hit.get("tier", 0)) if stack_tier_hit else 0,
         "bonus": stack_bonus,
-        "basis": "rune_excluded_enchant_included",
+        "basis": "rune_excluded_enchant_included_elemental_only",
         "exclude_runes": bool(stack_cfg.get("exclude_runes", True)),
         "include_enchant": bool(stack_cfg.get("include_enchant", True)),
         "total": stack_total,
-        "elemental_total": round(
-            stack_totals.get("fire", 0.0) + stack_totals.get("cold", 0.0) + stack_totals.get("lightning", 0.0), 4
-        ),
+        "elemental_total": stack_total,
+        "grand_total": stack_grand_total,
+        "chaos": round(stack_totals.get("chaos", 0.0), 4),
         "max_single": stack_max_single,
         "max_element": stack_max_element,
         "elements": stack_totals,
@@ -2174,7 +2213,7 @@ def grade_item(raw_text, rules):
         rc = sb.get("resistance_cap") or {}
         if rc.get("applied"):
             reasons.append(
-                "저항군 상한 적용: 저항 합산 %s → %s (상한 %s) — %s"
+                "원소 저항 상한 적용: 원소 저항 합산 %s → %s (상한 %s, 카오스 제외) — %s"
                 % (
                     _fmt_pts(rc.get("raw")),
                     _fmt_pts(rc.get("total")),
@@ -2230,7 +2269,7 @@ def grade_item(raw_text, rules):
             th = rsb.get("threshold") or {}
             el_ko = {"fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스"}
             reasons.append(
-                "저항 스택 보너스 +%d 적용 (%d단계): 룬 제외·인챈트 포함 총 저항합 %s%% / 단일 최대 %s %s%% — 기준 총합 %s%% 또는 단일 %s%%"
+                "저항 스택 보너스 +%d 적용 (%d단계): 룬 제외·인챈트 포함 원소 저항합 %s%% / 단일 최대 %s %s%% — 기준 원소합 %s%% 또는 단일 %s%%"
                 % (
                     int(rsb.get("bonus", 0)),
                     int(rsb.get("tier", 0)),
@@ -2261,7 +2300,7 @@ def grade_item(raw_text, rules):
                         _fmt_pts(c.get("raw_points", 0)),
                     )
                 if c.get("capped_by") == "resistance_cap":
-                    capnote += " (저항군 상한 적용: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
+                    capnote += " (원소 저항 상한 적용: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
                 elif c.get("capped_by") == "defence_cap":
                     capnote += " (방어군 상한 적용: 감쇠 후 %s)" % _fmt_pts(c.get("uncapped_points", 0))
                 if c["role"] == "support" and abs(c["credited"] - c["points"]) > 1e-9:
@@ -2348,14 +2387,14 @@ def grade_item(raw_text, rules):
                 stack_max_key = k
         el_ko = {"fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스"}
         reasons.append(
-            "총 저항합 %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 인챈트·룬 포함) · 스택 기준(룬 제외·인챈트 포함) %s%% (단일 최대 %s %s%%)"
+            "총 저항합 %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 인챈트·룬 포함) · 스택 기준 원소합(룬 제외·인챈트 포함·카오스 제외) %s%% (단일 최대 %s %s%%)"
             % (
                 _fmt_pts(total_res.get("total")),
                 _fmt_pts(total_res.get("fire")),
                 _fmt_pts(total_res.get("cold")),
                 _fmt_pts(total_res.get("lightning")),
                 _fmt_pts(total_res.get("chaos")),
-                _fmt_pts(stack_res.get("total") or 0),
+                _fmt_pts(stack_res.get("elemental_total") or 0),
                 el_ko.get(stack_max_key),
                 _fmt_pts(stack_max_val),
             )
@@ -2873,7 +2912,7 @@ def _format_score_lines(res):
     rc = sc.get("resistance_cap") or {}
     if rc.get("applied"):
         lines.append(
-            "저항군 상한 적용: 합산 %s → %s (상한 %s)"
+            "원소 저항 상한 적용: 합산 %s → %s (상한 %s, 카오스 제외)"
             % (_fmt_pts(rc.get("raw")), _fmt_pts(rc.get("total")), _fmt_pts(rc.get("cap")))
         )
     dd = sc.get("defence_decay") or {}
@@ -2910,7 +2949,7 @@ def _format_score_lines(res):
         th = rsb_line.get("threshold") or {}
         el_ko = {"fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스"}
         lines.append(
-            "저항 스택 보너스: +%d (%d단계 — 룬 제외·인챈트 포함 총 저항합 %s%% / 단일 최대 %s %s%%; 기준 총합 %s%% 또는 단일 %s%%)"
+            "저항 스택 보너스: +%d (%d단계 — 룬 제외·인챈트 포함 원소 저항합 %s%% / 단일 최대 %s %s%%; 기준 원소합 %s%% 또는 단일 %s%%)"
             % (
                 int(rsb_line.get("bonus", 0)),
                 int(rsb_line.get("tier", 0)),
@@ -2958,7 +2997,7 @@ def _format_score_lines(res):
                     _fmt_pts(c.get("raw_points", 0)),
                 )
             if c.get("capped_by") == "resistance_cap":
-                capnote += " (저항군 상한: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
+                capnote += " (원소 저항 상한: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
             elif c.get("capped_by") == "defence_cap":
                 capnote += " (방어군 상한: 감쇠 후 %s)" % _fmt_pts(c.get("uncapped_points", 0))
             if c["role"] == "support":
@@ -3040,11 +3079,11 @@ def format_result(res):
             )
         )
         stack_res = res.get("resistance_stack_totals") or {}
-        if stack_res.get("total") is not None and stack_res.get("total") != total_res.get("total"):
+        if stack_res.get("elemental_total") is not None and stack_res.get("total") != total_res.get("total"):
             lines.append(
-                "스택 기준 저항합(룬 제외·인챈트 포함): %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s)"
+                "스택 기준 원소 저항합(룬 제외·인챈트 포함·카오스 제외): %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s)"
                 % (
-                    _fmt_pts(stack_res.get("total")),
+                    _fmt_pts(stack_res.get("elemental_total")),
                     _fmt_pts(stack_res.get("fire")),
                     _fmt_pts(stack_res.get("cold")),
                     _fmt_pts(stack_res.get("lightning")),

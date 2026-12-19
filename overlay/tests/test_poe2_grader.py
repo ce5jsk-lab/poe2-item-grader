@@ -820,7 +820,7 @@ class ScoreEngineTests(GraderTestBase):
         self.assertIn("52점 B (공격)", out)
         self.assertIn("아키타입: 공격 52점, 주문 30점", out)
         self.assertIn("기여점수", out)
-        self.assertIn("저항군 상한 적용", out)
+        self.assertIn("원소 저항 상한 적용", out)
 
     # --- 하이브리드 1개 모드 1회 계산 ------------------------------------
     def test_hybrid_two_lines_counted_once(self):
@@ -959,9 +959,9 @@ class ScoreEngineTests(GraderTestBase):
             self.assertAlmostEqual(c["credited"], 10.0, places=4)
             self.assertEqual(c["uncapped_points"], 30.0)
         out = G.format_result(res)
-        self.assertIn("저항군 상한 적용: 합산 90 → 30 (상한 30)", out)
-        self.assertIn("저항군 상한: 원래 30", out)
-        self.assertTrue(any("저항군 상한 적용" in r for r in res["reasons"]))
+        self.assertIn("원소 저항 상한 적용: 합산 90 → 30 (상한 30, 카오스 제외)", out)
+        self.assertIn("원소 저항 상한: 원래 30", out)
+        self.assertTrue(any("원소 저항 상한 적용" in r for r in res["reasons"]))
         self.assertTrue(any("FireResistance T1 [코어] +10" in r for r in res["reasons"]))
 
         # 생명력(코어 T1 30)이 함께 붙으면 저항 30 + 생명력 30 = 60 → A(55+)
@@ -1087,6 +1087,11 @@ class NewClassRulesTests(GraderTestBase):
         self.assertEqual(
             set(sc["resistance_families"]),
             {"FireResistance", "ColdResistance", "LightningResistance", "ChaosResistance", "AllResistances"},
+        )
+        # 카오스 저항은 원소 저항 상한에서 분리(2026-12-19 주인님 승인)
+        self.assertEqual(
+            set(sc["resistance_cap_families"]),
+            {"FireResistance", "ColdResistance", "LightningResistance", "AllResistances"},
         )
         self.assertEqual(
             sc["single_core_b_allowlist"],
@@ -1642,20 +1647,25 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
         res = self.grade_rare("Amulets", "Stellar Amulet", 82, mods, "Level 25")
         rc = res["score"]["resistance_cap"]
         self.assertTrue(rc["applied"])
-        self.assertEqual(rc["raw"], 92.0)  # 30+22+15+15+10
+        # 카오스 분리 후: 원소 4줄만 상한 대상(30+22+15+10=77→30), 카오스 T3 15점은 상한 밖 풀점수.
+        self.assertEqual(rc["raw"], 77.0)
         self.assertEqual(rc["total"], 30.0)
-        # 저항 5줄 총합 172%(>=160) → 저항 스택 2단계 +20 (점수제 도입 전 30 → 50).
-        # 저항군 상한 30은 그대로라 기여 레코드 표시 합은 30, 차이 20이 스택 보너스이고 등급은 B 유지.
+        self.assertEqual(rc["chaos_excluded_points"], 15.0)
+        # 스택 총합은 원소만: 45+40+35+모든원소11×3=153%(>=140) → 1단계 +10.
+        # 카오스 19%까지 넣던 구기준(172% 2단계 +20)과 달리 이중 보상을 막는다.
+        # 총점 = 원소 상한 30 + 카오스 15 + 스택 10 = 55점 A (분리 전 50점 B).
         rsb = res["score"]["resistance_stack_bonus"]
         self.assertTrue(rsb["applied"])
-        self.assertEqual(rsb["tier"], 2)
-        self.assertEqual(rsb["bonus"], 20)
-        self.assertEqual(rsb["total"], 172.0)
-        self.assertEqual(res["total_score"], 50)
-        self.assertEqual(res["score"]["base_grade"], "B")
-        self.assertEqual(res["grade"], "B")
+        self.assertEqual(rsb["tier"], 1)
+        self.assertEqual(rsb["bonus"], 10)
+        self.assertEqual(rsb["total"], 153.0)
+        self.assertEqual(rsb["grand_total"], 172.0)
+        self.assertEqual(rsb["chaos"], 19.0)
+        self.assertEqual(res["total_score"], 55)
+        self.assertEqual(res["score"]["base_grade"], "A")
+        self.assertEqual(res["grade"], "A")
 
-        # compute_score 단계: 기여 credited 합과 _fmt_pts 표시 합이 모두 정확히 30
+        # compute_score 단계: 기여 credited 합과 _fmt_pts 표시 합이 모두 정확히 45 (원소 상한 30 + 카오스 15)
         # (resistance_totals 를 주지 않으면 스택 보너스는 0 — 상한 배분만 검증한다)
         score = G.compute_score(
             [
@@ -1670,22 +1680,24 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
             cfg=G.merge_scoring_config(self.full_rules),
         )
         self.assertTrue(score["resistance_cap"]["applied"])
+        self.assertEqual(score["resistance_cap"]["raw"], 77.0)
         self.assertEqual(score["resistance_cap"]["total"], 30.0)
-        self.assertEqual(score["total"], 30)
+        self.assertEqual(score["resistance_cap"]["chaos_excluded_points"], 15.0)
+        self.assertEqual(score["total"], 45)
         self.assertFalse(score["resistance_stack_bonus"]["applied"])
         credited_sum = sum(
             c["credited"] for c in score["contributions"] if c["role"] in ("core", "support")
         )
-        self.assertAlmostEqual(credited_sum, 30.0, places=6)
+        self.assertAlmostEqual(credited_sum, 45.0, places=6)
         shown_sum = sum(
             float(G._fmt_pts(c["credited"]))
             for c in score["contributions"]
             if c["role"] in ("core", "support")
         )
-        self.assertEqual(shown_sum, 30.0)
+        self.assertEqual(shown_sum, 45.0)
 
-        # format_result 단계: 기여점수 줄에 실제로 표시된 숫자들의 합 == 상한 후 저항 합계(30),
-        # 여기에 스택 보너스 20을 더하면 총점 50 == score.total
+        # format_result 단계: 기여점수 줄에 실제로 표시된 숫자들의 합 == 원소 상한 30 + 카오스 15 = 45,
+        # 여기에 스택 보너스 10을 더하면 총점 55 == score.total
         out = G.format_result(res)
         lines = out.splitlines()
         self.assertIn("기여점수:", lines)
@@ -1701,10 +1713,10 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
                 self.assertIsNotNone(m, ln)
                 shown.append(float(m.group(1)))
         self.assertEqual(len(shown), 5)
-        self.assertEqual(sum(shown), 30.0)
-        self.assertEqual(sum(shown), float(rc["total"]))
-        self.assertEqual(float(res["total_score"]) - sum(shown), 20.0)
-        self.assertIn("저항 스택 보너스: +20 (2단계", out)
+        self.assertEqual(sum(shown), 45.0)
+        self.assertEqual(sum(shown), float(rc["total"]) + float(rc["chaos_excluded_points"]))
+        self.assertEqual(float(res["total_score"]) - sum(shown), 10.0)
+        self.assertIn("저항 스택 보너스: +10 (1단계", out)
 
     # 5) Traps/Talismans 아키타입 분류 커버리지 — 공격 아키타입이 전 패밀리를 core/support/dead 로 빠짐없이 분류
     def test_traps_talismans_archetype_classification_coverage(self):
@@ -2036,12 +2048,12 @@ class RealWorldBootsFixturesTests(unittest.TestCase):
         self.assertEqual(rsb["max_single"], 108.0)
         self.assertEqual(rsb["max_element"], "cold")
         self.assertEqual(rsb["non_resistance_core"], 26.0)
-        self.assertEqual(rsb["basis"], "rune_excluded_enchant_included")
+        self.assertEqual(rsb["basis"], "rune_excluded_enchant_included_elemental_only")
         self.assertTrue(any("저항 스택 보너스 +20 적용 (2단계)" in r for r in res["reasons"]))
         formatted = G.format_result(res)
         self.assertIn("총 저항합: 186%", formatted)
         self.assertIn("인챈트: 냉기 저항 +69% (enchant)", formatted)
-        self.assertIn("스택 기준 저항합(룬 제외·인챈트 포함): 168%", formatted)
+        self.assertIn("스택 기준 원소 저항합(룬 제외·인챈트 포함·카오스 제외): 168%", formatted)
         self.assertIn("저항 스택 보너스: +20 (2단계", formatted)
         self.assertIn("78점 S", formatted)
 
@@ -2294,7 +2306,7 @@ class DefenceDecayAndResistanceStackTests(unittest.TestCase):
         self.assertEqual(res["grade"], "A")
         out = G.format_result(res)
         self.assertIn("총 저항합: 142%", out)
-        self.assertIn("스택 기준 저항합(룬 제외·인챈트 포함): 120%", out)
+        self.assertIn("스택 기준 원소 저항합(룬 제외·인챈트 포함·카오스 제외): 120%", out)
         # 같은 저항에 인챈트 20%를 더하면(룬 제외 140%) 1단계 +10 → 70점 S
         txt_ench = txt.replace("결속됨: 냉기 저항 +22% (rune)", "냉기 저항 +20% (enchant)")
         res2 = G.grade_item(txt_ench, self.rules)
@@ -2491,6 +2503,132 @@ class BowLiveIssueImplicitFracturedTests(GraderTestBase):
             [b for b in res["craft_badges"] if b.startswith("분열(")],
             ["분열(냉기 피해 12~24 추가 고정 · 제작 가능)"],
         )
+
+
+class ChaosResistanceSeparationTests(unittest.TestCase):
+    """2026-12-19 주인님 승인: 카오스 저항을 원소 저항 상한(30)에서 분리.
+
+    카오스 1티어는 24~27%로 원소 1티어(41~45%)보다 수치가 낮고 붙을 확률이 1/4이라 희귀한데,
+    상한에 같이 묶이면 원소 저항에 묻혀 깎였다(창고 정리 중 주인님 발견).
+    카오스는 티어 점수 그대로 기여하고, 저항 스택 보너스 총합은 원소만으로 계산한다
+    (카오스까지 넣으면 같은 줄이 풀점수+스택 임계치로 이중 보상받는다).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.normpath(os.path.join(HERE, "..", "..", "rules", "rules-scoring.json")))
+
+    def test_boots_ms_life_two_elemental_chaos_t1_chaos_full_points(self):
+        # 이동30(T2 22)+생명력T1 30+화염45/냉기45(원소 상한 30)+카오스27(T1 30 풀점수) = 112점 S.
+        # 분리 전에는 저항 3줄이 상한 30에 묶여 카오스가 10점으로 깎여 82점 S였다.
+        txt = """아이템 종류: 장화
+아이템 희귀도: 희귀
+시험 장화
+단검발 신발
+--------
+요구 사항: 레벨 80, 59 민첩, 59 지능
+--------
+아이템 레벨: 82
+--------
+이동 속도 30% 증가
+생명력 최대치 +159
+화염 저항 +45%
+냉기 저항 +45%
+카오스 저항 +27%
+--------
+메모: test"""
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["total_score"], 112)
+        rc = res["score"]["resistance_cap"]
+        self.assertTrue(rc["applied"])
+        self.assertEqual(rc["raw"], 60.0)  # 원소 2줄만
+        self.assertEqual(rc["total"], 30.0)
+        self.assertEqual(rc["chaos_excluded_points"], 30.0)
+        self.assertEqual({x["family"] for x in rc["capped"]}, {"FireResistance", "ColdResistance"})
+        contrib = {c["family"]: c for c in res["score"]["contributions"]}
+        self.assertEqual(contrib["ChaosResistance"]["credited"], 30.0)
+        self.assertNotIn("capped_by", contrib["ChaosResistance"])
+        # 원소합 90% < 140 → 스택 보너스 없음 (카오스 포함 117%여도 마찬가지)
+        self.assertFalse(res["score"]["resistance_stack_bonus"]["applied"])
+
+    def test_plain_low_chaos_boots_do_not_jump(self):
+        # 평범한 장화(이동20+화염26/냉기26+카오스11 T5)는 분리해도 B에 머문다 — 과탐 방지.
+        txt = """아이템 종류: 장화
+아이템 희귀도: 희귀
+시험 장화
+단검발 신발
+--------
+요구 사항: 레벨 80, 59 민첩, 59 지능
+--------
+아이템 레벨: 82
+--------
+이동 속도 20% 증가
+화염 저항 +26%
+냉기 저항 +26%
+카오스 저항 +11%
+기절 한계치 +44
+--------
+메모: test"""
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["total_score"], 37)
+        contrib = {c["family"]: c for c in res["score"]["contributions"]}
+        self.assertEqual(contrib["ChaosResistance"]["credited"], 5.0)
+
+    def test_stack_bonus_total_excludes_chaos(self):
+        # 원소합 120% + 카오스 27% = 총합 147%여도 스택 보너스는 원소만 보므로 0.
+        # 카오스 T1은 상한 밖 풀점수 30으로 이미 보상받는다(이중 보상 방지).
+        txt = """아이템 종류: 투구
+아이템 희귀도: 희귀
+제국의 투구
+제국의 대헬름
+--------
+요구 사항: 레벨 80, 115 힘
+--------
+아이템 레벨: 82
+--------
+화염 저항 +40%
+냉기 저항 +40%
+번개 저항 +40%
+카오스 저항 +27%
+생명력 최대치 +179
+--------
+메모: test"""
+        res = G.grade_item(txt, self.rules)
+        rsb = res["score"]["resistance_stack_bonus"]
+        self.assertFalse(rsb["applied"])
+        self.assertEqual(rsb["bonus"], 0)
+        self.assertEqual(rsb["total"], 120.0)
+        self.assertEqual(rsb["grand_total"], 147.0)
+        self.assertEqual(rsb["chaos"], 27.0)
+        contrib = {c["family"]: c for c in res["score"]["contributions"]}
+        self.assertEqual(contrib["ChaosResistance"]["credited"], 30.0)
+        self.assertEqual(res["total_score"], 90)
+        self.assertEqual(res["grade"], "S")
+
+    def test_chaos_counts_as_resistance_core_for_s_gate(self):
+        # S 게이트의 "저항 외 코어"에서는 카오스도 저항으로 센다 — 카오스 풀점수로
+        # 저항 외 코어를 부풀려 스택 보너스 S 게이트를 우회하지 못한다.
+        cfg = G.merge_scoring_config(self.rules)
+        score = G.compute_score(
+            [
+                {"family": "FireResistance", "tier": 1},
+                {"family": "ColdResistance", "tier": 1},
+                {"family": "LightningResistance", "tier": 1},
+                {"family": "ChaosResistance", "tier": 1},
+                {"family": "MovementVelocity", "tier": 2},
+            ],
+            {"FireResistance", "ColdResistance", "LightningResistance", "ChaosResistance", "MovementVelocity"},
+            [],
+            cfg=cfg,
+            resistance_totals={"fire": 47, "cold": 47, "lightning": 47, "chaos": 27, "total": 168},
+        )
+        rsb = score["resistance_stack_bonus"]
+        self.assertEqual(rsb["total"], 141.0)  # 원소만
+        self.assertEqual(rsb["bonus"], 10)
+        self.assertEqual(rsb["non_resistance_core"], 22.0)  # 이동 T2만 (카오스 30 제외)
 
 
 if __name__ == "__main__":

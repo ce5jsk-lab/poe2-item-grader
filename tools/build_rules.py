@@ -1084,6 +1084,13 @@ def main():
                     "ChaosResistance",
                     "AllResistances",
                 ],
+                # 카오스는 원소 저항 상한에서 분리(2026-12-19 주인님 승인)
+                "resistance_cap_families": [
+                    "FireResistance",
+                    "ColdResistance",
+                    "LightningResistance",
+                    "AllResistances",
+                ],
                 "single_core_b_allowlist": {
                     "MovementVelocity": 1,
                     "BaseSpirit": 1,

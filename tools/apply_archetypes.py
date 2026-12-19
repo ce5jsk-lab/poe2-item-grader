@@ -130,6 +130,11 @@ def main() -> None:
         "FireResistance", "ColdResistance", "LightningResistance",
         "ChaosResistance", "AllResistances",
     ]
+    # 카오스 저항은 원소 저항 상한에서 분리(2026-12-19 주인님 승인): 상한 대상은 원소만,
+    # 카오스는 티어 점수 그대로. resistance_families(카오스 포함)는 S 게이트 계산용 유지.
+    scoring["resistance_cap_families"] = [
+        "FireResistance", "ColdResistance", "LightningResistance", "AllResistances",
+    ]
     # 방어 이중 계산 축소(2026-12-19 셋톡 #253~#263): 방어군(ES·회피·방어도·하이브리드 전체 합산) 최고 1줄만
     # 풀점수, 나머지 0.5배 감쇠 후 합산 상한 45.
     scoring["defence_decay"] = 0.5
@@ -140,7 +145,7 @@ def main() -> None:
         "EnergyShieldPercent", "EvasionRatingPercent", "IncreasedEnergyShield", "IncreasedEvasionRating",
         "IncreasedPhysicalDamageReductionRating", "IncreasedPhysicalDamageReductionRatingPercent",
     ]
-    # 저항 스택 보너스: 룬 제외·인챈트 포함 저항 합계 2단계(140/100→+10, 160/110→+20).
+    # 저항 스택 보너스: 룬 제외·인챈트 포함 원소 저항 합계 2단계(140/100→+10, 160/110→+20). 카오스 제외(이중 보상 방지).
     # S 상한 게이트: 보너스 제외 코어가 A컷(55) 이상 = 저항 외 코어 25 이상이어야 S 허용.
     scoring["resistance_stack_bonus"] = {
         "enabled": True,
