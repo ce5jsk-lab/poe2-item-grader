@@ -25,6 +25,9 @@ def load_top_bases() -> tuple[list[str], list[str]]:
                 name_en = base.get("name_en", "").strip()
                 if not name_en or not name_en.isascii():
                     continue
+                upper = name_en.upper()
+                if any(tag in upper for tag in ("DNT", "UNUSED", "TEST", "DEBUG", "PLACEHOLDER", "DUMMY")):
+                    continue
                 if cname in acc_classes:
                     acc_bases.add(name_en)
                 else:
