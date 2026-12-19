@@ -29743,10 +29743,10 @@
       ],
       "combos": [
         {
-          "name": "정신력% + 동료 피해%",
+          "name": "정신력% + 정신력/마나",
           "families": [
             "LocalIncreasedSpiritPercent",
-            "AllDamage"
+            "LocalIncreasedSpiritAndMana"
           ]
         },
         {
@@ -29754,20 +29754,6 @@
           "families": [
             "IncreaseSocketedGemLevel",
             "AllDamage"
-          ]
-        },
-        {
-          "name": "정신력% + 소환수 스킬 레벨",
-          "families": [
-            "LocalIncreasedSpiritPercent",
-            "IncreaseSocketedGemLevel"
-          ]
-        },
-        {
-          "name": "정신력% + 소환수 생명력%",
-          "families": [
-            "LocalIncreasedSpiritPercent",
-            "MinionLife"
           ]
         },
         {

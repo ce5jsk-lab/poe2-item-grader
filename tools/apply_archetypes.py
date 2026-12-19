@@ -185,6 +185,13 @@ def main() -> None:
     archetypes = build_archetypes()
     for cdata in data["classes"].values():
         cdata["archetypes"] = archetypes
+    # Clean legacy Sceptres combos that paired LocalIncreasedSpiritPercent with non-spirit mods
+    if "Sceptres" in data["classes"]:
+        data["classes"]["Sceptres"]["combos"] = [
+            {"name": "정신력% + 정신력/마나", "families": ["LocalIncreasedSpiritPercent", "LocalIncreasedSpiritAndMana"]},
+            {"name": "소환수 스킬 레벨 + 동료 피해%", "families": ["IncreaseSocketedGemLevel", "AllDamage"]},
+            {"name": "동료 피해% + 소환수 생명력%", "families": ["AllDamage", "MinionLife"]},
+        ]
     SCORING_RULES_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {SCORING_RULES_PATH} ({len(data['classes'])} classes, Sherry v0.1 archetypes, scoring enabled).")
 

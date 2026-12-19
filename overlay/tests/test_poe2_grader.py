@@ -1584,6 +1584,45 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
         self.assertEqual(res_s["grade"], "S")
         self.assertTrue(res_s["score"]["paired_core_gates"][0]["passed"])
 
+    # #192/#194 ①: PresenceRadius 는 짝이 아니므로 합산 30점 초과해도 C
+    def test_boundary_spirit_percent_with_presence_radius_is_c(self):
+        res = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 2),
+                self.tier_text("Sceptres", "Sceptres", "PresenceRadius", 1),
+            ],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertGreaterEqual(res["total_score"], 30)
+        self.assertEqual(res["grade"], "C")
+        self.assertFalse(res["score"]["paired_core_gates"][0]["passed"])
+
+    # #192/#194 ②: 허용 짝(LocalIncreasedSpiritAndMana) 최하 티어(T7) + 합산 30점 초과 판정(현재 하한 없음=B, 30 미만이면 C)
+    def test_boundary_spirit_percent_with_lowest_tier_allowed_pair(self):
+        res_above = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritAndMana", 7).replace(" / ", "\n"),
+            ],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertGreaterEqual(res_above["total_score"], 30)
+        self.assertEqual(res_above["grade"], "B")
+        self.assertTrue(res_above["score"]["paired_core_gates"][0]["passed"])
+
+        res_below = self.grade_rare(
+            "Sceptres", "Hallowed Sceptre", 82,
+            [
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 2),
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritAndMana", 7).replace(" / ", "\n"),
+            ],
+            "Level 80, 100 Str, 67 Int",
+        )
+        self.assertLess(res_below["total_score"], 30)
+        self.assertEqual(res_below["grade"], "C")
+
     # 4) 저항 상한(30) 적용 후 기여 레코드 표시 점수 합 == score.total == 상한 후 저항 합계
     def test_resistance_cap_displayed_contribution_sum_matches_total_and_cap(self):
         mods = [
