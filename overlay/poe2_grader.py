@@ -2041,7 +2041,20 @@ def _elemental_res_key_label(elem_recs, resistance_totals=None):
     return "원소저항 +%s%%" % _fmt_key_num(v)
 
 
-def key_options(contributions, limit=2, resistance_totals=None):
+def _rarity_display_candidate(contributions, resistance_totals=None):
+    rarity_recs = [
+        c for c in (contributions or [])
+        if c.get("family") in ALWAYS_DEAD_FAMILIES and int(c.get("tier", 99)) <= 2
+    ]
+    if not rarity_recs:
+        return None
+    best_rarity = min(rarity_recs, key=lambda c: int(c.get("tier", 99)))
+    cand = _key_candidate(best_rarity, resistance_totals)
+    cand["display_only"] = True
+    return cand
+
+
+def key_options(contributions, limit=2, resistance_totals=None, rarity_only=False):
     """EE2 시세 검색에서 먼저 켤 핵심 옵션 1~2개(기여점수 상위, 실제 수치 요약 라벨).
 
     - 원소 저항(화염/냉기/번개/모든 원소)이 2줄 이상이면 합산 기여로 묶어 `원소저항 +135%` 하나로 요약한다.
@@ -2049,7 +2062,12 @@ def key_options(contributions, limit=2, resistance_totals=None):
     - 2번째는 코어이면서 기여 15점(T3) 이상일 때만 표시한다(1위가 압도적이거나 1줄이면 1개).
     - 아이템 희귀도는 점수(ALWAYS_DEAD)는 그대로 두고, T1~T2일 때만 빈 2번째 자리에
       표시 전용으로 얹는다(EE2에서 켤 옵션 힌트, 등급·점수에는 영향 없음).
+    - `rarity_only=True`(C등급 감사 예외): 다른 핵심은 숨기고 희귀도 T1~T2만 단독 표시한다.
+      희귀도 때문에 C로 묻힌 거짓 음성 표본을 모으기 위함이며 등급·점수는 그대로다.
     """
+    if rarity_only:
+        cand = _rarity_display_candidate(contributions, resistance_totals)
+        return [cand] if cand else []
     recs = [c for c in (contributions or []) if float(c.get("credited") or 0) > 0]
     if not recs:
         return []
@@ -2097,14 +2115,8 @@ def key_options(contributions, limit=2, resistance_totals=None):
         if c.get("role") == "core" and float(c.get("credited") or 0) >= KEY_OPTION_SECOND_MIN_CREDITED:
             out.append(c)
     if out and len(out) < limit:
-        rarity_recs = [
-            c for c in (contributions or [])
-            if c.get("family") in ALWAYS_DEAD_FAMILIES and int(c.get("tier", 99)) <= 2
-        ]
-        if rarity_recs:
-            best_rarity = min(rarity_recs, key=lambda c: int(c.get("tier", 99)))
-            cand = _key_candidate(best_rarity, resistance_totals)
-            cand["display_only"] = True
+        cand = _rarity_display_candidate(contributions, resistance_totals)
+        if cand:
             out.append(cand)
     return out
 
@@ -2685,9 +2697,12 @@ def grade_item(raw_text, rules):
                 )
 
     if score_state is not None:
-        # C(패스)·판정 보류 아이템은 시세 검색 힌트를 띄우지 않는다(무효 옵션 과다 표시 방지).
+        # C(패스)는 시세 검색 힌트를 띄우지 않되, 희귀도 T1~T2만은 감사 예외로 단독 표시한다
+        # (희귀도 때문에 C로 묻힌 거짓 음성 표본 수집용, 등급·점수 영향 없음).
         if grade in ("S", "A", "B"):
             key_opts = key_options(score_state["best"]["contributions"], resistance_totals=out.get("total_resistances"))
+        elif grade == "C":
+            key_opts = key_options(score_state["best"]["contributions"], resistance_totals=out.get("total_resistances"), rarity_only=True)
         else:
             key_opts = []
         out["score"] = _public_score_state(

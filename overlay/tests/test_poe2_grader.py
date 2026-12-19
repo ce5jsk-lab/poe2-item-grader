@@ -2751,7 +2751,7 @@ class KeyOptionsTests(GraderTestBase):
         self.assertIn("· 핵심: 카오스저항 +27%, 이속 +30%", G.format_result(res))
 
     def test_dead_or_c_item_has_no_key_option_display(self):
-        # 무효 옵션만 있는 C 아이템: 핵심 옵션 문자열이 비어 있고 표시하지 않는다
+        # 무효 옵션만 있는 C 아이템: 다른 핵심은 숨기되 희귀도 T1~T2만 감사 예외로 단독 표시
         res = self.grade_rare(
             "Helmets", "Imperial Greathelm", 82,
             [
@@ -2761,9 +2761,10 @@ class KeyOptionsTests(GraderTestBase):
             "Level 80, 115 Str",
         )
         self.assertEqual(res["grade"], "C")
-        self.assertEqual(res["key_options"], [])
-        self.assertEqual(res["key_summary"], "")
-        self.assertNotIn("핵심:", G.format_result(res))
+        self.assertEqual([o["family"] for o in res["key_options"]], ["ItemFoundRarityIncrease"])
+        self.assertTrue(res["key_options"][0].get("display_only"))
+        self.assertTrue(res["key_summary"].startswith("아이템 희귀도"))
+        self.assertIn("핵심: " + res["key_summary"], G.format_result(res))
         # 저티어 코어 한 줄로 C가 되는 아이템도 검색 힌트를 띄우지 않는다
         low = self.grade_rare(
             "Helmets", "Imperial Greathelm", 82,
