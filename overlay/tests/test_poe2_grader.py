@@ -1124,7 +1124,8 @@ class NewClassRulesTests(GraderTestBase):
         self.assertEqual(spirit["apply_from_tier"], 1)
         self.assertEqual(spirit["min_score"], 30)
         self.assertIn("BaseSpirit", spirit["requires_any"])
-        self.assertIn("MinionLife", spirit["requires_any"])
+        self.assertIn("LocalIncreasedSpiritAndMana", spirit["requires_any"])
+        self.assertNotIn("MinionLife", spirit["requires_any"])
         # 옛 등급 문구(T1+T1 = S 등)가 정본에 남아 있지 않다
         dumped = json.dumps(self.rules.data["grading"], ensure_ascii=False)
         for stale in ("T1+T1", "T1~T2 단독", "단일 코어 B 예외표"):
@@ -1483,7 +1484,7 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
             "Sceptres", "Hallowed Sceptre", 82,
             [
                 self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
-                self.tier_text("Sceptres", "Sceptres", "MinionLife", 1),
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritAndMana", 1).replace(" / ", "\n"),
             ],
             "Level 80, 100 Str, 67 Int",
         )
@@ -1492,7 +1493,7 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
         gate = res_pair["score"]["paired_core_gates"]
         self.assertEqual(len(gate), 1)
         self.assertTrue(gate[0]["passed"])
-        self.assertIn("MinionLife", gate[0]["pairs"])
+        self.assertIn("LocalIncreasedSpiritAndMana", gate[0]["pairs"])
         self.assertIn("짝 조건 통과", G.format_result(res_pair))
 
     # #186~#188 경계 1: WeaponCasterDamagePrefix 는 SpellDamage 와 같은 짝 조건 게이트에 포함
@@ -1542,39 +1543,39 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
             self.assertEqual(res["score"]["paired_core_gates"], [], fam)
             self.assertIsNone(res["score"]["paired_gate_block"], fam)
 
-    # #186~#188 경계 3: LocalIncreasedSpiritPercent 는 짝이 있으면 총점대로 B/A/S 까지 오른다
+    # #186~#188 경계 3: LocalIncreasedSpiritPercent 는 정신력 직접 짝(BaseSpirit/LocalIncreasedSpiritAndMana)이 있으면 총점대로 B/A/S 까지 오른다
     def test_boundary_local_increased_spirit_percent_pair_scales_b_a_s(self):
-        # B: 정신력% T1(30) + 모든 소환수 스킬 레벨 T2(22) = 52
+        # B: 정신력% T2(22) + 정신력/마나 하이브리드 T2(22) = 44
         res_b = self.grade_rare(
             "Sceptres", "Hallowed Sceptre", 82,
             [
-                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
-                self.tier_text("Sceptres", "Sceptres", "IncreaseSocketedGemLevel", 2),
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 2),
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritAndMana", 2).replace(" / ", "\n"),
             ],
             "Level 80, 100 Str, 67 Int",
         )
-        self.assertEqual(res_b["total_score"], 52)
+        self.assertEqual(res_b["total_score"], 44)
         self.assertEqual(res_b["grade"], "B")
         self.assertTrue(res_b["score"]["paired_core_gates"][0]["passed"])
 
-        # A: 정신력% T1(30) + 소환수 최대 생명력 T1(30) = 60
+        # A: 정신력% T1(30) + 정신력/마나 하이브리드 T1(30) = 60
         res_a = self.grade_rare(
             "Sceptres", "Hallowed Sceptre", 82,
             [
                 self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
-                self.tier_text("Sceptres", "Sceptres", "MinionLife", 1),
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritAndMana", 1).replace(" / ", "\n"),
             ],
             "Level 80, 100 Str, 67 Int",
         )
         self.assertEqual(res_a["total_score"], 60)
         self.assertEqual(res_a["grade"], "A")
 
-        # S: 정신력% T1(30) + 소환수 최대 생명력 T1(30) + 모든 소환수 스킬 레벨 T2(22) = 82 (상위 베이스)
+        # S: 정신력% T1(30) + 정신력/마나 하이브리드 T1(30) + 모든 소환수 스킬 레벨 T2(22) = 82 (상위 베이스)
         res_s = self.grade_rare(
             "Sceptres", "Hallowed Sceptre", 82,
             [
                 self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritPercent", 1),
-                self.tier_text("Sceptres", "Sceptres", "MinionLife", 1),
+                self.tier_text("Sceptres", "Sceptres", "LocalIncreasedSpiritAndMana", 1).replace(" / ", "\n"),
                 self.tier_text("Sceptres", "Sceptres", "IncreaseSocketedGemLevel", 2),
             ],
             "Level 80, 100 Str, 67 Int",

@@ -161,16 +161,10 @@ def main() -> None:
         },
         "LocalIncreasedSpiritPercent": {
             "apply_from_tier": 1,
-            # 셉터에는 BaseSpirit 모드 패밀리가 없다(정신력은 베이스 고정 속성) → 셉터에서 실제로 함께
-            # 붙는 정신력/소환 코어 옵션을 짝으로 인정한다. 짝 없으면 T1(30점)도 C.
+            # 정신력 직접 짝(BaseSpirit · LocalIncreasedSpiritAndMana)만 허용. 일반 좋은 옵(시속/미니언생명 등)은 이중 혜택 방지를 위해 제외.
             "requires_any": [
                 "BaseSpirit",
                 "LocalIncreasedSpiritAndMana",
-                "MinionLife",
-                "PresenceRadius",
-                "IncreaseSocketedGemLevel",
-                "IncreasedCastSpeed",
-                "AllDamage",
             ],
             "min_score": 30,
         },

@@ -859,11 +859,6 @@ DEFAULT_SCORING = {
             "requires_any": [
                 "BaseSpirit",
                 "LocalIncreasedSpiritAndMana",
-                "MinionLife",
-                "PresenceRadius",
-                "IncreaseSocketedGemLevel",
-                "IncreasedCastSpeed",
-                "AllDamage",
             ],
             "min_score": 30,
         },

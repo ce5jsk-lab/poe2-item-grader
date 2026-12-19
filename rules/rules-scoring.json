@@ -136,12 +136,7 @@
             "apply_from_tier": 1,
             "requires_any": [
               "BaseSpirit",
-              "LocalIncreasedSpiritAndMana",
-              "MinionLife",
-              "PresenceRadius",
-              "IncreaseSocketedGemLevel",
-              "IncreasedCastSpeed",
-              "AllDamage"
+              "LocalIncreasedSpiritAndMana"
             ],
             "min_score": 30
           }
@@ -244,12 +239,7 @@
           "apply_from_tier": 1,
           "requires_any": [
             "BaseSpirit",
-            "LocalIncreasedSpiritAndMana",
-            "MinionLife",
-            "PresenceRadius",
-            "IncreaseSocketedGemLevel",
-            "IncreasedCastSpeed",
-            "AllDamage"
+            "LocalIncreasedSpiritAndMana"
           ],
           "min_score": 30
         }
