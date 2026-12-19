@@ -941,6 +941,12 @@ class ScoreEngineTests(GraderTestBase):
         self.assertEqual(res["total_score"], 30)
         self.assertEqual(res["score"]["base_grade"], "B")
         self.assertEqual(res["grade"], "B")
+        # 일반 3저항(T1 45×3=135 < 140) → 저항 스택 보너스 0, 기존 점수·등급 불변
+        rsb = res["score"]["resistance_stack_bonus"]
+        self.assertFalse(rsb["applied"])
+        self.assertEqual(rsb["bonus"], 0)
+        self.assertEqual(rsb["total"], 135.0)
+        self.assertEqual(rsb["max_single"], 45.0)
         rc = res["score"]["resistance_cap"]
         self.assertTrue(rc["applied"])
         self.assertEqual(rc["cap"], 30)
@@ -1638,9 +1644,19 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
         self.assertTrue(rc["applied"])
         self.assertEqual(rc["raw"], 92.0)  # 30+22+15+15+10
         self.assertEqual(rc["total"], 30.0)
-        self.assertEqual(res["total_score"], 30)
+        # 저항 5줄 총합 172%(>=160) → 저항 스택 2단계 +20 (점수제 도입 전 30 → 50).
+        # 저항군 상한 30은 그대로라 기여 레코드 표시 합은 30, 차이 20이 스택 보너스이고 등급은 B 유지.
+        rsb = res["score"]["resistance_stack_bonus"]
+        self.assertTrue(rsb["applied"])
+        self.assertEqual(rsb["tier"], 2)
+        self.assertEqual(rsb["bonus"], 20)
+        self.assertEqual(rsb["total"], 172.0)
+        self.assertEqual(res["total_score"], 50)
+        self.assertEqual(res["score"]["base_grade"], "B")
+        self.assertEqual(res["grade"], "B")
 
         # compute_score 단계: 기여 credited 합과 _fmt_pts 표시 합이 모두 정확히 30
+        # (resistance_totals 를 주지 않으면 스택 보너스는 0 — 상한 배분만 검증한다)
         score = G.compute_score(
             [
                 {"family": "FireResistance", "tier": 1},
@@ -1656,6 +1672,7 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
         self.assertTrue(score["resistance_cap"]["applied"])
         self.assertEqual(score["resistance_cap"]["total"], 30.0)
         self.assertEqual(score["total"], 30)
+        self.assertFalse(score["resistance_stack_bonus"]["applied"])
         credited_sum = sum(
             c["credited"] for c in score["contributions"] if c["role"] in ("core", "support")
         )
@@ -1667,7 +1684,8 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
         )
         self.assertEqual(shown_sum, 30.0)
 
-        # format_result 단계: 기여점수 줄에 실제로 표시된 숫자들의 합 == 총점 == 상한 후 저항 합계
+        # format_result 단계: 기여점수 줄에 실제로 표시된 숫자들의 합 == 상한 후 저항 합계(30),
+        # 여기에 스택 보너스 20을 더하면 총점 50 == score.total
         out = G.format_result(res)
         lines = out.splitlines()
         self.assertIn("기여점수:", lines)
@@ -1684,8 +1702,9 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
                 shown.append(float(m.group(1)))
         self.assertEqual(len(shown), 5)
         self.assertEqual(sum(shown), 30.0)
-        self.assertEqual(sum(shown), float(res["total_score"]))
         self.assertEqual(sum(shown), float(rc["total"]))
+        self.assertEqual(float(res["total_score"]) - sum(shown), 20.0)
+        self.assertIn("저항 스택 보너스: +20 (2단계", out)
 
     # 5) Traps/Talismans 아키타입 분류 커버리지 — 공격 아키타입이 전 패밀리를 core/support/dead 로 빠짐없이 분류
     def test_traps_talismans_archetype_classification_coverage(self):
@@ -1931,7 +1950,9 @@ class RealWorldBootsFixturesTests(unittest.TestCase):
 분열된 아이템"""
         res = G.grade_item(txt, self.rules)
         self.assertEqual(res["grade"], "S")
-        self.assertEqual(res["total_score"], 112)
+        # 방어 이중 계산 축소(2026-12-19 셋톡 #253~#263): 방어군 2줄(DefencesPercent T1 30 + BaseLocalDefences T2 22)은
+        # 최고 1줄(DefencesPercent 30)만 풀점수, BaseLocalDefences 는 0.5배 감쇠(22→11) → 112 → 101점 S.
+        self.assertEqual(res["total_score"], 101)
         self.assertTrue(res["item"]["sanctified"])
         self.assertIn("축성", res["craft_badges"])
         self.assertEqual(res["unmatched_mods"], [])
@@ -1943,7 +1964,18 @@ class RealWorldBootsFixturesTests(unittest.TestCase):
         self.assertEqual(contrib["ItemFoundRarityIncrease"]["credited"], 0.0)
         self.assertTrue(contrib["ItemFoundRarityIncrease"]["crafted"])
         self.assertFalse(any(c["code"].startswith("trash_slots") for c in res["score"]["caps"]))
+        dd = res["score"]["defence_decay"]
+        self.assertTrue(dd["applied"])
+        self.assertEqual(dd["top"]["family"], "DefencesPercent")
+        self.assertEqual(dd["before"], 52.0)
+        self.assertEqual(dd["after"], 41.0)
+        self.assertEqual(contrib["DefencesPercent"]["credited"], 30.0)
+        self.assertEqual(contrib["BaseLocalDefences"]["credited"], 11.0)
+        self.assertEqual(contrib["BaseLocalDefences"]["defence_decay_factor"], 0.5)
+        self.assertFalse(res["score"]["defence_cap"]["applied"])
+        self.assertFalse(res["score"]["resistance_stack_bonus"]["applied"])
         self.assertIn("룬:", G.format_result(res))
+        self.assertIn("방어군 감쇠: 최고 DefencesPercent T1 +30 유지", G.format_result(res))
 
     def test_boots_199divine_enchant_total_resistance_displayed(self):
         txt = """아이템 종류: 장화
@@ -1978,8 +2010,12 @@ class RealWorldBootsFixturesTests(unittest.TestCase):
 --------
 메모: ~b/o 199 divine"""
         res = G.grade_item(txt, self.rules)
-        self.assertEqual(res["grade"], "A")
-        self.assertEqual(res["total_score"], 58)
+        # 저항 스택 보너스(2026-12-19 셋톡 #253~#263): 룬 제외·인챈트 포함 총 저항합 168%/냉기 108% → 2단계 +20.
+        # 58점 A → 78점 S (저항 외 코어 26 = MovementVelocity T2 22 + DefencesPercent T6 4, A컷 55 이상이라 게이트 통과).
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["total_score"], 78)
+        self.assertEqual(res["score"]["base_grade"], "S")
+        self.assertEqual(res["score"]["applied_caps"], [])
         self.assertEqual(res["enchant_lines"], ["냉기 저항 +69% (enchant)"])
         self.assertEqual(len(res["rune_lines"]), 3)
         self.assertEqual(res["unmatched_mods"], [])
@@ -1987,9 +2023,27 @@ class RealWorldBootsFixturesTests(unittest.TestCase):
             res["total_resistances"],
             {"fire": 29, "cold": 126, "lightning": 31, "chaos": 0, "elemental_total": 186, "total": 186},
         )
+        # 스택 임계치 계산용은 룬 제외·인챈트 포함으로 분리: 냉기 69(인챈트)+39=108, 총합 168 (룬 +18 제외)
+        self.assertEqual(
+            res["resistance_stack_totals"],
+            {"fire": 29, "cold": 108, "lightning": 31, "chaos": 0, "elemental_total": 168, "total": 168},
+        )
+        rsb = res["score"]["resistance_stack_bonus"]
+        self.assertTrue(rsb["applied"])
+        self.assertEqual(rsb["tier"], 2)
+        self.assertEqual(rsb["bonus"], 20)
+        self.assertEqual(rsb["total"], 168.0)
+        self.assertEqual(rsb["max_single"], 108.0)
+        self.assertEqual(rsb["max_element"], "cold")
+        self.assertEqual(rsb["non_resistance_core"], 26.0)
+        self.assertEqual(rsb["basis"], "rune_excluded_enchant_included")
+        self.assertTrue(any("저항 스택 보너스 +20 적용 (2단계)" in r for r in res["reasons"]))
         formatted = G.format_result(res)
         self.assertIn("총 저항합: 186%", formatted)
         self.assertIn("인챈트: 냉기 저항 +69% (enchant)", formatted)
+        self.assertIn("스택 기준 저항합(룬 제외·인챈트 포함): 168%", formatted)
+        self.assertIn("저항 스택 보너스: +20 (2단계", formatted)
+        self.assertIn("78점 S", formatted)
 
     def test_boots_60divine_es_triple_resistance_stays_s(self):
         txt = """아이템 종류: 장화
@@ -2022,10 +2076,287 @@ class RealWorldBootsFixturesTests(unittest.TestCase):
 메모: ~b/o 60 divine"""
         res = G.grade_item(txt, self.rules)
         self.assertEqual(res["grade"], "S")
-        self.assertEqual(res["total_score"], 112)
+        # 방어 이중 계산 축소: BaseLocalDefences T1 30 + DefencesPercent T1 30 → 최고 1줄 30 유지 + 나머지 0.5배(30→15) = 45.
+        # 112 → 97점 S (저항 스택 기준 130% < 140 → 보너스 0).
+        self.assertEqual(res["score"]["base_grade"], "S")
+        self.assertEqual(res["total_score"], 97)
         self.assertEqual(res["unmatched_mods"], [])
         self.assertEqual(len(res["rune_lines"]), 3)
         self.assertEqual(res["total_resistances"]["total"], 152)
+        self.assertEqual(res["resistance_stack_totals"]["total"], 130)
+        contrib = {c["family"]: c for c in res["score"]["contributions"]}
+        self.assertEqual(contrib["BaseLocalDefences"]["credited"], 30.0)
+        self.assertEqual(contrib["DefencesPercent"]["credited"], 15.0)
+        self.assertEqual(contrib["DefencesPercent"]["defence_decay_factor"], 0.5)
+        self.assertEqual(contrib["DefencesPercent"]["raw_points"], 30.0)
+        dd = res["score"]["defence_decay"]
+        self.assertTrue(dd["applied"])
+        self.assertEqual(dd["before"], 60.0)
+        self.assertEqual(dd["after"], 45.0)
+        self.assertEqual(dd["top"]["family"], "BaseLocalDefences")
+        self.assertFalse(res["score"]["defence_cap"]["applied"])
+        self.assertEqual(res["score"]["defence_cap"]["raw"], 45.0)
+        rsb = res["score"]["resistance_stack_bonus"]
+        self.assertFalse(rsb["applied"])
+        self.assertEqual(rsb["bonus"], 0)
+        self.assertEqual(rsb["total"], 130.0)
+        out = G.format_result(res)
+        self.assertIn("97점 S", out)
+        self.assertIn("방어군 감쇠: 최고 BaseLocalDefences T1 +30 유지", out)
+        self.assertIn("BaseLocalDefences T1 [코어] +30", out)
+        self.assertIn("DefencesPercent T1 [코어] +15 (방어군 감쇠 ×0.5: 원래 30)", out)
+
+
+class DefenceDecayAndResistanceStackTests(unittest.TestCase):
+    """2026-12-19 셋톡 #253~#263 확정: 방어군 0.5x 감쇠 + 상한 45 / 저항 스택 2단계(+10/+20, 룬 제외·인챈트 포함)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.normpath(os.path.join(HERE, "..", "..", "rules", "rules-scoring.json")))
+
+    def test_defence_three_lines_decayed_and_capped_to_45(self):
+        # 방어 3줄 고티어 도배: Decay(30 + 15 + 15 = 60) → defence_cap 45 (최대잔여법 23/11/11) + 생명력 T1 30 = 75점 S.
+        txt = """아이템 종류: 갑옷
+아이템 희귀도: 희귀
+심연의 갑주
+전쟁군주 흉갑
+--------
+방어도: 1200 (augmented)
+--------
+요구 사항: 레벨 80, 180 힘
+--------
+아이템 레벨: 86
+--------
+방어도 110% 증가
+방어도 +310
+방어도 +95
+방어도 42% 증가
+생명력 최대치 +250
+--------
+메모: test"""
+        res = G.grade_item(txt, self.rules)
+        sc = res["score"]
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["total_score"], 75)
+        dd = sc["defence_decay"]
+        self.assertTrue(dd["applied"])
+        self.assertEqual(dd["factor"], 0.5)
+        self.assertEqual(dd["before"], 90.0)
+        self.assertEqual(dd["after"], 60.0)
+        dc = sc["defence_cap"]
+        self.assertTrue(dc["applied"])
+        self.assertEqual(dc["cap"], 45)
+        self.assertEqual(dc["raw"], 60.0)
+        self.assertEqual(dc["total"], 45.0)
+        self.assertEqual(len(dc["capped"]), 3)
+        contrib = {c["family"]: c for c in sc["contributions"]}
+        self.assertEqual(contrib["BaseLocalDefences"]["credited"], 23.0)
+        self.assertEqual(contrib["BaseLocalDefencesAndDefencePercent"]["credited"], 11.0)
+        self.assertEqual(contrib["DefencesPercent"]["credited"], 11.0)
+        self.assertEqual(contrib["IncreasedLife"]["credited"], 30.0)
+        defence_sum = sum(c["credited"] for c in sc["contributions"] if c.get("capped_by") == "defence_cap")
+        self.assertEqual(defence_sum, 45.0)
+        self.assertEqual(sum(c["credited"] for c in sc["contributions"]), float(res["total_score"]))
+        out = G.format_result(res)
+        self.assertIn("방어군 감쇠: 최고 BaseLocalDefences T1 +30 유지", out)
+        self.assertIn("방어군 상한 적용: 감쇠 후 합산 60 → 45 (상한 45)", out)
+        self.assertTrue(any("방어군 상한 적용" in r for r in res["reasons"]))
+
+    def test_normal_three_res_high_roll_141_with_core_tier1_bonus_a_to_s(self):
+        # 일반 3저항 고롤 47×3=141% + 코어 충분(생명력 T1 30): 보너스 전 60점 A → +10 → 70점 S.
+        txt = """아이템 종류: 투구
+아이템 희귀도: 희귀
+제국의 투구
+제국의 대헬름
+--------
+요구 사항: 레벨 80, 115 힘
+--------
+아이템 레벨: 82
+--------
+화염 저항 +47%
+냉기 저항 +47%
+번개 저항 +47%
+생명력 최대치 +179
+--------
+메모: test"""
+        res = G.grade_item(txt, self.rules)
+        sc = res["score"]
+        self.assertEqual(res["unmatched_mods"], [])
+        rsb = sc["resistance_stack_bonus"]
+        self.assertTrue(rsb["applied"])
+        self.assertEqual(rsb["tier"], 1)
+        self.assertEqual(rsb["bonus"], 10)
+        self.assertEqual(rsb["total"], 141.0)
+        self.assertEqual(rsb["max_single"], 47.0)
+        self.assertEqual(rsb["non_resistance_core"], 30.0)
+        # 보너스 전 60점 A → 보너스 후 70점 S
+        self.assertEqual(sc["core"], 60.0)
+        self.assertEqual(res["total_score"], 70)
+        self.assertEqual(sc["base_grade"], "S")
+        self.assertEqual(sc["applied_caps"], [])
+        self.assertEqual(res["grade"], "S")
+        out = G.format_result(res)
+        self.assertIn("70점 S", out)
+        self.assertIn("저항 스택 보너스: +10 (1단계", out)
+        self.assertIn("저항 스택 보너스 +10 적용 (1단계)", "\n".join(res["reasons"]))
+
+    def test_resistance_stack_bonus_weak_non_resistance_core_capped_to_a(self):
+        # 저항 스택 2단계(+20)가 붙어도 저항 외 코어가 약하면(비저항 코어 22 < 25) S 불가 — 최대 A 상한.
+        txt = """아이템 종류: 장화
+아이템 희귀도: 희귀
+진노의 행진
+단검발 신발
+--------
+요구 사항: 레벨 80, 59 민첩, 59 지능
+--------
+아이템 레벨: 82
+--------
+냉기 저항 +69% (enchant)
+--------
+화염 저항 +47%
+냉기 저항 +47%
+번개 저항 +47%
+이동 속도 30% 증가
+--------
+메모: test"""
+        res = G.grade_item(txt, self.rules)
+        sc = res["score"]
+        self.assertEqual(res["unmatched_mods"], [])
+        rsb = sc["resistance_stack_bonus"]
+        self.assertTrue(rsb["applied"])
+        self.assertEqual(rsb["tier"], 2)
+        self.assertEqual(rsb["bonus"], 20)
+        self.assertEqual(rsb["total"], 210.0)
+        self.assertEqual(rsb["non_resistance_core"], 22.0)
+        self.assertEqual(sc["core"], 52.0)
+        self.assertEqual(res["total_score"], 72)
+        self.assertEqual(sc["base_grade"], "S")
+        self.assertIn("resistance_stack_s_gate", sc["applied_caps"])
+        self.assertEqual(res["grade"], "A")
+        self.assertTrue(any("저항 스택 단독 S 진입 금지" in r for r in res["reasons"]))
+
+        # 보너스 없이 저항 3줄만(47×3=141 → +10, 저항 외 코어 0)이면 30+10=40점 B — S로 새지 않는다.
+        only_res = """아이템 종류: 투구
+아이템 희귀도: 희귀
+제국의 투구
+제국의 대헬름
+--------
+요구 사항: 레벨 80, 115 힘
+--------
+아이템 레벨: 82
+--------
+화염 저항 +47%
+냉기 저항 +47%
+번개 저항 +47%
+--------
+메모: test"""
+        res2 = G.grade_item(only_res, self.rules)
+        sc2 = res2["score"]
+        self.assertTrue(sc2["resistance_stack_bonus"]["applied"])
+        self.assertEqual(sc2["resistance_stack_bonus"]["bonus"], 10)
+        self.assertEqual(sc2["resistance_stack_bonus"]["non_resistance_core"], 0.0)
+        self.assertEqual(res2["total_score"], 40)
+        self.assertEqual(sc2["base_grade"], "B")
+        self.assertEqual(res2["grade"], "B")
+        self.assertNotIn("resistance_stack_s_gate", sc2["applied_caps"])
+
+    def test_resistance_stack_excludes_runes_includes_enchant(self):
+        # 룬 제외·인챈트 포함 분리: 룬 포함 표시 총합은 142%지만 룬 제외 기준 120% < 140 → 보너스 0.
+        txt = """아이템 종류: 투구
+아이템 희귀도: 희귀
+제국의 투구
+제국의 대헬름
+--------
+요구 사항: 레벨 80, 115 힘
+--------
+아이템 레벨: 82
+--------
+결속됨: 냉기 저항 +22% (rune)
+--------
+화염 저항 +40%
+냉기 저항 +40%
+번개 저항 +40%
+생명력 최대치 +179
+--------
+메모: test"""
+        res = G.grade_item(txt, self.rules)
+        sc = res["score"]
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(res["total_resistances"]["total"], 142)
+        self.assertEqual(res["resistance_stack_totals"]["total"], 120)
+        self.assertEqual(res["resistance_stack_totals"]["cold"], 40)
+        rsb = sc["resistance_stack_bonus"]
+        self.assertFalse(rsb["applied"])
+        self.assertEqual(rsb["bonus"], 0)
+        self.assertEqual(rsb["total"], 120.0)
+        self.assertEqual(res["total_score"], 60)
+        self.assertEqual(res["grade"], "A")
+        out = G.format_result(res)
+        self.assertIn("총 저항합: 142%", out)
+        self.assertIn("스택 기준 저항합(룬 제외·인챈트 포함): 120%", out)
+        # 같은 저항에 인챈트 20%를 더하면(룬 제외 140%) 1단계 +10 → 70점 S
+        txt_ench = txt.replace("결속됨: 냉기 저항 +22% (rune)", "냉기 저항 +20% (enchant)")
+        res2 = G.grade_item(txt_ench, self.rules)
+        self.assertEqual(res2["resistance_stack_totals"]["total"], 140)
+        self.assertTrue(res2["score"]["resistance_stack_bonus"]["applied"])
+        self.assertEqual(res2["score"]["resistance_stack_bonus"]["tier"], 1)
+        self.assertEqual(res2["score"]["resistance_stack_bonus"]["bonus"], 10)
+        self.assertEqual(res2["total_score"], 70)
+        self.assertEqual(res2["grade"], "S")
+
+    def test_defence_decay_and_cap_unit(self):
+        # compute_score 단위: 방어군 2줄은 최고 30 + 나머지 0.5배(15) = 45, 3줄은 30+15+15=60 → 상한 45.
+        cfg = G.merge_scoring_config(self.rules)
+        self.assertEqual(cfg["defence_decay"], 0.5)
+        self.assertEqual(cfg["defence_cap"], 45)
+        two = G.compute_score(
+            [
+                {"family": "BaseLocalDefences", "tier": 1},
+                {"family": "DefencesPercent", "tier": 1},
+            ],
+            {"BaseLocalDefences", "DefencesPercent"},
+            [],
+            cfg=cfg,
+        )
+        self.assertTrue(two["defence_decay"]["applied"])
+        self.assertEqual(two["core"], 45.0)
+        self.assertEqual(two["defence_cap"]["applied"], False)
+        three = G.compute_score(
+            [
+                {"family": "BaseLocalDefences", "tier": 1},
+                {"family": "DefencesPercent", "tier": 1},
+                {"family": "IncreasedPhysicalDamageReductionRating", "tier": 1},
+            ],
+            {"BaseLocalDefences", "DefencesPercent", "IncreasedPhysicalDamageReductionRating"},
+            [],
+            cfg=cfg,
+        )
+        self.assertTrue(three["defence_cap"]["applied"])
+        self.assertEqual(three["core"], 45.0)
+        self.assertEqual(sum(c["credited"] for c in three["contributions"]), 45.0)
+
+    def test_defence_families_cover_es_evasion_armour_and_hybrids(self):
+        cfg = G.merge_scoring_config(self.rules)
+        fams = set(cfg["defence_families"])
+        self.assertIn("BaseLocalDefences", fams)
+        self.assertIn("DefencesPercent", fams)
+        self.assertIn("BaseLocalDefencesAndLife", fams)
+        self.assertIn("BaseLocalDefencesAndDefencePercent", fams)
+        self.assertIn("BaseLocalDefencesAndMana", fams)
+        self.assertIn("IncreasedEnergyShield", fams)
+        self.assertIn("EnergyShieldPercent", fams)
+        self.assertIn("IncreasedEvasionRating", fams)
+        self.assertIn("EvasionRatingPercent", fams)
+        self.assertIn("IncreasedPhysicalDamageReductionRating", fams)
+        self.assertIn("IncreasedPhysicalDamageReductionRatingPercent", fams)
+        self.assertIn("DefencesPercentAndStunThreshold", fams)
+        # 설정된 방어 패밀리 이름이 실제 룰셋 패밀리와 일치하는지 확인
+        all_fams = set()
+        for cdata in self.rules.classes.values():
+            for vdata in cdata["variants"].values():
+                all_fams |= set(vdata.get("families", {}).keys())
+        self.assertTrue(fams <= all_fams, fams - all_fams)
 
 
 if __name__ == "__main__":

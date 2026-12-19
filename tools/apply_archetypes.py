@@ -130,6 +130,28 @@ def main() -> None:
         "FireResistance", "ColdResistance", "LightningResistance",
         "ChaosResistance", "AllResistances",
     ]
+    # 방어 이중 계산 축소(2026-12-19 셋톡 #253~#263): 방어군(ES·회피·방어도·하이브리드 전체 합산) 최고 1줄만
+    # 풀점수, 나머지 0.5배 감쇠 후 합산 상한 45.
+    scoring["defence_decay"] = 0.5
+    scoring["defence_cap"] = 45
+    scoring["defence_families"] = [
+        "BaseLocalDefences", "BaseLocalDefencesAndLife", "BaseLocalDefencesAndDefencePercent",
+        "BaseLocalDefencesAndMana", "DefencesPercent", "DefencesPercentAndStunThreshold",
+        "EnergyShieldPercent", "EvasionRatingPercent", "IncreasedEnergyShield", "IncreasedEvasionRating",
+        "IncreasedPhysicalDamageReductionRating", "IncreasedPhysicalDamageReductionRatingPercent",
+    ]
+    # 저항 스택 보너스: 룬 제외·인챈트 포함 저항 합계 2단계(140/100→+10, 160/110→+20).
+    # S 상한 게이트: 보너스 제외 코어가 A컷(55) 이상 = 저항 외 코어 25 이상이어야 S 허용.
+    scoring["resistance_stack_bonus"] = {
+        "enabled": True,
+        "exclude_runes": True,
+        "include_enchant": True,
+        "tiers": [
+            {"tier": 2, "min_total": 160, "min_single": 110, "bonus": 20},
+            {"tier": 1, "min_total": 140, "min_single": 100, "bonus": 10},
+        ],
+        "s_min_non_resistance_core": 25,
+    }
     scoring["single_core_b_allowlist"] = {
         "MovementVelocity": 1,
         "BaseSpirit": 1,
@@ -177,9 +199,15 @@ def main() -> None:
     if "score_engine_v0_2" in gr:
         gr["score_engine_v0_2"]["single_core_b_allowlist"] = scoring["single_core_b_allowlist"]
         gr["score_engine_v0_2"]["paired_core_gates"] = scoring["paired_core_gates"]
+        gr["score_engine_v0_2"]["defence_decay"] = scoring["defence_decay"]
+        gr["score_engine_v0_2"]["defence_cap"] = scoring["defence_cap"]
+        gr["score_engine_v0_2"]["defence_families"] = scoring["defence_families"]
+        gr["score_engine_v0_2"]["resistance_stack_bonus"] = scoring["resistance_stack_bonus"]
         gr["score_engine_v0_2"]["explanation"] = (
-            "저항군 상한 30점. 단독 B 예외는 MovementVelocity T1 / BaseSpirit T1 / IncreaseSocketedGemLevel T1~T2만 허용. "
-            "이속 T2·물리% T2·주문% T2·스피릿% 전체는 짝 옵션+30점 이상일 때만 B."
+            "저항군 상한 30점 + 저항 스택 2단계(룬 제외·인챈트 포함 총합 140/단일 100→+10, 총합 160/단일 110→+20; "
+            "보너스로 S가 되려면 저항 외 코어 25 이상). 방어군(ES·회피·방어도·하이브리드 전체 합산)은 최고 1줄만 풀점수, "
+            "나머지 0.5배 감쇠 후 합산 상한 45. 단독 B 예외는 MovementVelocity T1 / BaseSpirit T1 / "
+            "IncreaseSocketedGemLevel T1~T2만 허용. 이속 T2·물리% T2·주문% T2·스피릿% 전체는 짝 옵션+30점 이상일 때만 B."
         )
     gr.pop("magic_branch", None)
     if "rare" in gr:

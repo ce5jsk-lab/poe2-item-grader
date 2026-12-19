@@ -5,7 +5,7 @@
     "generated": "2026-12-19",
     "source": "poe2db.tw/kr 1.0 클래스 페이지(raw/ 스냅샷, 2026-12-19 (poe2db.tw/kr 1.0 / 일부 us 페이지))",
     "scope": "전 직업·전 부위 범용 엔드게임 기준 (특정 빌드 편향 배제)",
-    "status": "v0.2 — 수치·ilvl·티어는 poe2db 실제 데이터, 등급은 연속식 60% 점수제(저항군 상한 30·단독 예외/짝 조건 분리), 덫·부적 포함",
+    "status": "v0.2 — 수치·ilvl·티어는 poe2db 실제 데이터, 등급은 연속식 60% 점수제(저항군 상한 30·저항 스택 보너스·방어 감쇠/상한 45·단독 예외/짝 조건 분리), 덫·부적 포함",
     "scoring_doc": "docs/scoring-exceptions-v0.2.md",
     "data_files": {
       "classes": "data/classes/<slug>.json (원본 추출물)",
@@ -80,7 +80,7 @@
           "BaseSpirit": 1,
           "IncreaseSocketedGemLevel": 2
         },
-        "explanation": "저항군 상한 30점. 단독 B 예외는 MovementVelocity T1 / BaseSpirit T1 / IncreaseSocketedGemLevel T1~T2만 허용. 이속 T2·물리% T2·주문% T2·스피릿% 전체는 짝 옵션+30점 이상일 때만 B.",
+        "explanation": "저항군 상한 30점 + 저항 스택 2단계(룬 제외·인챈트 포함 총합 140/단일 100→+10, 총합 160/단일 110→+20; 보너스로 S가 되려면 저항 외 코어 25 이상). 방어군(ES·회피·방어도·하이브리드 전체 합산)은 최고 1줄만 풀점수, 나머지 0.5배 감쇠 후 합산 상한 45. 단독 B 예외는 MovementVelocity T1 / BaseSpirit T1 / IncreaseSocketedGemLevel T1~T2만 허용. 이속 T2·물리% T2·주문% T2·스피릿% 전체는 짝 옵션+30점 이상일 때만 B.",
         "paired_core_gates": {
           "MovementVelocity": {
             "apply_from_tier": 2,
@@ -140,6 +140,42 @@
             ],
             "min_score": 30
           }
+        },
+        "defence_decay": 0.5,
+        "defence_cap": 45,
+        "defence_families": [
+          "BaseLocalDefences",
+          "BaseLocalDefencesAndLife",
+          "BaseLocalDefencesAndDefencePercent",
+          "BaseLocalDefencesAndMana",
+          "DefencesPercent",
+          "DefencesPercentAndStunThreshold",
+          "EnergyShieldPercent",
+          "EvasionRatingPercent",
+          "IncreasedEnergyShield",
+          "IncreasedEvasionRating",
+          "IncreasedPhysicalDamageReductionRating",
+          "IncreasedPhysicalDamageReductionRatingPercent"
+        ],
+        "resistance_stack_bonus": {
+          "enabled": true,
+          "exclude_runes": true,
+          "include_enchant": true,
+          "tiers": [
+            {
+              "tier": 2,
+              "min_total": 160,
+              "min_single": 110,
+              "bonus": 20
+            },
+            {
+              "tier": 1,
+              "min_total": 140,
+              "min_single": 100,
+              "bonus": 10
+            }
+          ],
+          "s_min_non_resistance_core": 25
         }
       },
       "rare": {
@@ -243,6 +279,42 @@
           ],
           "min_score": 30
         }
+      },
+      "defence_decay": 0.5,
+      "defence_cap": 45,
+      "defence_families": [
+        "BaseLocalDefences",
+        "BaseLocalDefencesAndLife",
+        "BaseLocalDefencesAndDefencePercent",
+        "BaseLocalDefencesAndMana",
+        "DefencesPercent",
+        "DefencesPercentAndStunThreshold",
+        "EnergyShieldPercent",
+        "EvasionRatingPercent",
+        "IncreasedEnergyShield",
+        "IncreasedEvasionRating",
+        "IncreasedPhysicalDamageReductionRating",
+        "IncreasedPhysicalDamageReductionRatingPercent"
+      ],
+      "resistance_stack_bonus": {
+        "enabled": true,
+        "exclude_runes": true,
+        "include_enchant": true,
+        "tiers": [
+          {
+            "tier": 2,
+            "min_total": 160,
+            "min_single": 110,
+            "bonus": 20
+          },
+          {
+            "tier": 1,
+            "min_total": 140,
+            "min_single": 100,
+            "bonus": 10
+          }
+        ],
+        "s_min_non_resistance_core": 25
       }
     }
   },

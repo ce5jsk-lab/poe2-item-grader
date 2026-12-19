@@ -419,14 +419,19 @@ def parse_item_text(text):
     return item
 
 
-def compute_total_resistances(item):
-    """일반 옵션+인챈트+룬 줄의 저항 수치를 합산한다(점수 변경 없이 판단 재료 표시용).
+def compute_total_resistances(item, include_runes=True):
+    """일반 옵션+인챈트(+룬) 줄의 저항 수치를 합산한다.
 
+    화면 표시용 `total_resistances` 는 기본값(include_runes=True)으로 룬까지 포함한 실전 수치다.
+    저항 스택 보너스(resistance_stack_bonus) 임계치 계산은 반드시 include_runes=False 로 써서
+    **룬 제외 · 인챈트 포함**("일반/프랙처/데세크레이트/제작 + 인챈트") 기준으로 분리 계산한다.
     최대 저항(maximum resistance)은 실제 저항 합에 넣지 않는다. 모든 원소 저항은
     화염/냉기/번개에, 모든 저항은 카오스까지 각각 더한다.
     """
     totals = {"fire": 0.0, "cold": 0.0, "lightning": 0.0, "chaos": 0.0}
-    lines = list(item.get("mod_lines") or []) + list(item.get("enchant_lines") or []) + list(item.get("rune_lines") or [])
+    lines = list(item.get("mod_lines") or []) + list(item.get("enchant_lines") or [])
+    if include_runes:
+        lines += list(item.get("rune_lines") or [])
     patterns = {
         "fire": [r"(?<!최대 )화염 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Fire Resistance"],
         "cold": [r"(?<!최대 )냉기 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Cold Resistance"],
@@ -1017,6 +1022,40 @@ DEFAULT_SCORING = {
         "ChaosResistance",
         "AllResistances",
     ],
+    # 방어 이중 계산 축소(확정: 2026-12-19 셋톡 #253~#263): 방어군(ES·회피·방어도 및 하이브리드 방어 패밀리
+    # 전체 — 종류별 분리 없이 합산) 매칭 줄 중 최고 점수 1줄만 풀점수(1.0x), 나머지 줄은 defence_decay(0.5x)
+    # 감쇠하고, 감쇠 후 합산이 defence_cap(45)을 넘으면 45로 상한한다.
+    "defence_decay": 0.5,
+    "defence_cap": 45,
+    "defence_families": [
+        "BaseLocalDefences",
+        "BaseLocalDefencesAndLife",
+        "BaseLocalDefencesAndDefencePercent",
+        "BaseLocalDefencesAndMana",
+        "DefencesPercent",
+        "DefencesPercentAndStunThreshold",
+        "EnergyShieldPercent",
+        "EvasionRatingPercent",
+        "IncreasedEnergyShield",
+        "IncreasedEvasionRating",
+        "IncreasedPhysicalDamageReductionRating",
+        "IncreasedPhysicalDamageReductionRatingPercent",
+    ],
+    # 저항 스택 채점(확정: 2026-12-19 셋톡 #253~#263): 룬 제외·인챈트 포함 저항 합계 기준 2단계 보너스.
+    #   2단계: 총 저항합 >= 160% 또는 단일 원소(화염/냉기/번개) >= 110% → +20
+    #   1단계: 총 저항합 >= 140% 또는 단일 원소 >= 100% → +10
+    # S 상한 게이트: 보너스로 S가 되려면 보너스 제외 코어가 A컷(55) 이상이어야 한다
+    #   (= 저항군 상한 30을 뺀 저항 외 코어 >= 25). 저항 외 코어가 약하면 최대 A로 묶는다.
+    "resistance_stack_bonus": {
+        "enabled": True,
+        "exclude_runes": True,
+        "include_enchant": True,
+        "tiers": [
+            {"tier": 2, "min_total": 160, "min_single": 110, "bonus": 20},
+            {"tier": 1, "min_total": 140, "min_single": 100, "bonus": 10},
+        ],
+        "s_min_non_resistance_core": 25,
+    },
     # 단독 코어 B 예외표(확정: 2026-12-19 셋톡 #171~#175): family → 허용 최대 티어 번호.
     # 총점 30점 미만이어도 점수와 무관하게 B로 승격한다. 단독 예외는 이 3종뿐이다.
     #   MovementVelocity T1 · BaseSpirit T1 · IncreaseSocketedGemLevel T2 이하
@@ -1211,12 +1250,17 @@ def grade_with_allowlist(total, allowlist_elig, cuts=None, gate_block=None):
     return g, False
 
 
-def compute_score(matches, core_families, support_families, dead_families=None, cfg=None):
+def compute_score(matches, core_families, support_families, dead_families=None, cfg=None, resistance_totals=None):
     """매칭된 모드들 → 코어/서포트 인정점/총점/옵션별 기여점수.
 
     - 패밀리 단위로 1회만 계산한다(하이브리드 2줄은 매칭 레코드 1개 = 1개 모드, 이중 계산 없음).
     - 저항군(resistance_families)의 코어/서포트 합산 기여점은 resistance_cap(기본 30)이 상한이다.
       초과하면 저항 레코드들의 점수를 비례 축소하고 각 레코드에 uncapped_points / capped_by 를 남긴다.
+    - 방어군(defence_families)은 최고 점수 1줄만 풀점수, 나머지 줄은 defence_decay(0.5x) 감쇠 후
+      합산이 defence_cap(45)을 넘으면 최대잔여법으로 45에 맞춰 축소한다(defence_decay / defence_cap 기록).
+      종류(ES/회피/방어도) 구분 없이 방어군 전체를 합산한다.
+    - 저항 스택 보너스(resistance_stack_bonus): resistance_totals(룬 제외·인챈트 포함 저항 합계)가
+      임계치를 넘으면 2단계(+20)·1단계(+10) 보너스를 총점에 더한다. 룬은 제외하고 인챈트는 포함한다.
     - T5 이하 코어는 줄마다 감쇠(100%→50%→25%…) + 합산 상한(기본 8점).
     - 서포트 인정점은 min(서포트 합, 코어 × 0.6) 비례 배분.
     - 단독 코어 B 예외(single_core_b_allowlist): 코어 기여 레코드가 정확히 1개이고 그 패밀리가
@@ -1231,6 +1275,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     sup_set = set(support_families or [])
     dead_set = set(dead_families or []) | ALWAYS_DEAD_FAMILIES
     res_set = set(cfg.get("resistance_families") or [])
+    def_set = set(cfg.get("defence_families") or [])
 
     by_family = {}
     for m in matches or []:
@@ -1307,6 +1352,94 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         rec["points"] = wv
         rec["credited"] = cred
 
+    # ②-a 방어 이중 계산 축소: 방어군 매칭 줄 중 최고 점수 1줄만 풀점수(1.0x), 나머지는 defence_decay(0.5x)
+    # 감쇠 → 감쇠 후 합산이 defence_cap(45)을 넘으면 최대잔여법(정수)으로 45에 맞춰 상한한다.
+    def_decay = cfg.get("defence_decay", 0.5)
+    try:
+        def_decay = float(def_decay)
+    except (TypeError, ValueError):
+        def_decay = 0.5
+    def_cap = cfg.get("defence_cap")
+    def_recs = [
+        r
+        for r in records
+        if r["role"] in ("core", "support") and r["family"] in def_set and r["points"] > 0
+    ]
+    defence_decay = {
+        "factor": def_decay,
+        "applied": False,
+        "top": None,
+        "before": 0.0,
+        "after": 0.0,
+        "rows": [],
+    }
+    defence_cap = {
+        "cap": def_cap,
+        "raw": 0.0,
+        "total": 0.0,
+        "applied": False,
+        "capped": [],
+    }
+    if def_recs:
+        # 최고 점수 1줄이 풀점수(동점이면 낮은 티어 → family 이름순으로 결정적 선택)
+        ordered = sorted(def_recs, key=lambda r: (-float(r["points"]), int(r["tier"]), r["family"]))
+        top = ordered[0]
+        defence_decay["top"] = {
+            "family": top["family"],
+            "tier": top["tier"],
+            "role": top["role"],
+            "points": round(float(top["points"]), 4),
+        }
+        before_total = sum(float(r["points"]) for r in ordered)
+        for idx, r in enumerate(ordered):
+            base = float(r["points"])
+            factor = 1.0 if idx == 0 else def_decay
+            after = base if factor == 1.0 else round(base * factor, 10)
+            if after != base:
+                r["raw_points"] = round(base, 4)
+                r["defence_decay_factor"] = factor
+                r["points"] = after
+                if r["role"] == "core":
+                    r["credited"] = after
+                defence_decay["applied"] = True
+            defence_decay["rows"].append(
+                {
+                    "family": r["family"],
+                    "tier": r["tier"],
+                    "role": r["role"],
+                    "raw": round(base, 4),
+                    "factor": factor,
+                    "points_after": round(after, 4),
+                }
+            )
+        after_total = sum(float(r["points"]) for r in ordered)
+        defence_decay["before"] = round(before_total, 4)
+        defence_decay["after"] = round(after_total, 4)
+        defence_cap["raw"] = round(after_total, 4)
+        defence_cap["total"] = round(after_total, 4)
+        if def_cap is not None and float(def_cap) < after_total:
+            # 표시 반올림 오차가 누적되지 않도록 최대잔여법(정수)으로 배분한다(합계는 정확히 defence_cap).
+            def_alloc = _allocate_rounded([r["points"] for r in ordered], float(def_cap), 1.0)
+            capped_rows = []
+            for r, new_pts in zip(ordered, def_alloc):
+                before = r["points"]
+                r["uncapped_points"] = round(before, 4)
+                r["points"] = float(new_pts)
+                r["credited"] = float(new_pts) if r["role"] == "core" else 0.0
+                r["capped_by"] = "defence_cap"
+                capped_rows.append(
+                    {
+                        "family": r["family"],
+                        "tier": r["tier"],
+                        "role": r["role"],
+                        "raw": round(before, 4),
+                        "points_after": round(float(new_pts), 4),
+                    }
+                )
+            defence_cap["applied"] = True
+            defence_cap["total"] = round(sum(r["points"] for r in ordered), 4)
+            defence_cap["capped"] = capped_rows
+
     # ②-b 저항군 합산 상한: 코어/서포트를 불문하고 저항 패밀리 기여점 합을 cap 이하로 비례 축소
     res_cap = cfg.get("resistance_cap")
     res_recs = [
@@ -1346,7 +1479,78 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         resistance_cap["total"] = round(sum(r["points"] for r in res_recs), 4)
         resistance_cap["capped"] = capped_rows
 
+    # ②-d 저항 스택 보너스(확정 #253~#263): 룬 제외·인챈트 포함 저항 합계 기준 2단계(+20/+10).
+    stack_cfg = cfg.get("resistance_stack_bonus") or {}
+    if not isinstance(stack_cfg, dict):
+        stack_cfg = {}
+    stack_enabled = bool(stack_cfg.get("enabled", True))
+    raw_tiers = stack_cfg.get("tiers") or []
+    stack_tiers = [dict(t) for t in raw_tiers if isinstance(t, dict)]
+    stack_totals = {}
+    stack_total = 0.0
+    stack_max_single = 0.0
+    stack_max_element = None
+    stack_bonus = 0
+    stack_tier_hit = None
+    if isinstance(resistance_totals, dict):
+        for k in ("fire", "cold", "lightning", "chaos"):
+            stack_totals[k] = round(float(resistance_totals.get(k) or 0.0), 4)
+        stack_total = round(
+            float(
+                resistance_totals.get("total")
+                if resistance_totals.get("total") is not None
+                else sum(stack_totals.values())
+            ),
+            4,
+        )
+        # 단일 원소 저항 = 화염/냉기/번개 중 최대(카오스는 원소에 포함하지 않는다)
+        for k in ("fire", "cold", "lightning"):
+            if stack_totals.get(k, 0.0) > stack_max_single:
+                stack_max_single = stack_totals[k]
+                stack_max_element = k
+    if stack_enabled and stack_tiers and (stack_total > 0 or stack_max_single > 0):
+        for spec in sorted(stack_tiers, key=lambda s: -float(s.get("bonus", 0))):
+            min_total = float(spec.get("min_total", 1e9))
+            min_single = float(spec.get("min_single", 1e9))
+            if stack_total >= min_total or stack_max_single >= min_single:
+                stack_bonus = int(spec.get("bonus", 0))
+                stack_tier_hit = spec
+                break
+    resistance_stack_bonus = {
+        "enabled": stack_enabled,
+        "applied": bool(stack_bonus > 0),
+        "tier": int(stack_tier_hit.get("tier", 0)) if stack_tier_hit else 0,
+        "bonus": stack_bonus,
+        "basis": "rune_excluded_enchant_included",
+        "exclude_runes": bool(stack_cfg.get("exclude_runes", True)),
+        "include_enchant": bool(stack_cfg.get("include_enchant", True)),
+        "total": stack_total,
+        "elemental_total": round(
+            stack_totals.get("fire", 0.0) + stack_totals.get("cold", 0.0) + stack_totals.get("lightning", 0.0), 4
+        ),
+        "max_single": stack_max_single,
+        "max_element": stack_max_element,
+        "elements": stack_totals,
+        "threshold": (
+            {
+                "min_total": float(stack_tier_hit.get("min_total", 0)),
+                "min_single": float(stack_tier_hit.get("min_single", 0)),
+            }
+            if stack_tier_hit
+            else None
+        ),
+        "thresholds": stack_tiers,
+        "s_min_non_resistance_core": float(stack_cfg.get("s_min_non_resistance_core", 0) or 0),
+    }
+
     core_score = sum(r["credited"] for r in records if r["role"] == "core")
+    res_core_score = sum(
+        r["credited"] for r in records if r["role"] == "core" and r["family"] in res_set
+    )
+    non_res_core_score = core_score - res_core_score
+    resistance_stack_bonus["resistance_core"] = round(res_core_score, 4)
+    resistance_stack_bonus["non_resistance_core"] = round(non_res_core_score, 4)
+    resistance_stack_bonus["core_side_total"] = round(core_score + stack_bonus, 4)
 
     # ③ 서포트 인정점 = min(서포트 합, 코어 × 0.6) — 표시 합이 총점과 일치하도록 정수 배분
     sup_sum = sum(r["points"] for r in sup_recs)
@@ -1373,7 +1577,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         max_tier = allow.get(only["family"])
         if max_tier is not None and only["tier"] <= int(max_tier):
             allow_elig = {"family": only["family"], "tier": only["tier"], "max_tier": int(max_tier)}
-    total_exact = core_score + credit
+    total_exact = core_score + credit + float(stack_bonus)
     if isinstance(gates, dict):
         for fam, spec in gates.items():
             rec = next((r for r in core_recs if r["family"] == fam), None)
@@ -1414,10 +1618,14 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         "core": round(core_score, 4),
         "support_raw": round(sup_sum, 4),
         "support_credit": round(credit, 4),
+        "resistance_stack_bonus_total": float(stack_bonus),
         "total_exact": round(total_exact, 4),
         "total": int(round(total_exact)),
         "contributions": records,
+        "defence_decay": defence_decay,
+        "defence_cap": defence_cap,
         "resistance_cap": resistance_cap,
+        "resistance_stack_bonus": resistance_stack_bonus,
         "single_core_allowlist": allow_elig,
         "paired_core_gates": gate_records,
         "paired_gate_block": gate_block,
@@ -1483,13 +1691,20 @@ def resolve_archetypes(cls, variant):
     )
 
 
-def score_item_matches(cls, variant, matches, rules=None, cfg=None):
+def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_totals=None):
     """아키타입별로 점수를 계산해 최고 점수 1개를 채택한다(합산 금지)."""
     cfg = cfg or merge_scoring_config(rules)
     archs, explicit = resolve_archetypes(cls, variant)
     results = []
     for a in archs:
-        r = compute_score(matches, a["core_families"], a["support_families"], a["dead_families"], cfg)
+        r = compute_score(
+            matches,
+            a["core_families"],
+            a["support_families"],
+            a["dead_families"],
+            cfg,
+            resistance_totals=resistance_totals,
+        )
         r["archetype"] = a["name"]
         r["tag"] = a["tag"]
         r["base_grade"], r["allowlist_promoted"] = grade_with_allowlist(
@@ -1545,7 +1760,10 @@ def _public_score_state(state):
         "applied_caps": state.get("applied_caps") or [],
         "cuts": state.get("cuts") or dict(DEFAULT_SCORING["cuts"]),
         "support_ratio": state.get("support_ratio", 0.6),
+        "defence_decay": best.get("defence_decay"),
+        "defence_cap": best.get("defence_cap"),
         "resistance_cap": best.get("resistance_cap"),
+        "resistance_stack_bonus": best.get("resistance_stack_bonus"),
         "single_core_allowlist": best.get("single_core_allowlist"),
         "paired_core_gates": best.get("paired_core_gates") or [],
         "paired_gate_block": best.get("paired_gate_block"),
@@ -1656,6 +1874,7 @@ def grade_item(raw_text, rules):
         "rune_lines": list(item.get("rune_lines") or []),
         "enchant_lines": list(item.get("enchant_lines") or []),
         "total_resistances": compute_total_resistances(item),
+        "resistance_stack_totals": compute_total_resistances(item, include_runes=False),
         "uncertain": False,
         "copy_mode": item.get("copy_mode"),
         "weapon_dps": compute_weapon_dps(raw_text),
@@ -1756,7 +1975,14 @@ def grade_item(raw_text, rules):
     cfg = merge_scoring_config(rules)
     score_state = None
     if rarity in ("rare", "magic"):
-        score_state = score_item_matches(cls, variant, matches, rules, cfg)
+        score_state = score_item_matches(
+            cls,
+            variant,
+            matches,
+            rules,
+            cfg,
+            resistance_totals=out.get("resistance_stack_totals"),
+        )
         required = required_families_for(canonical, cls, variant)
         missing_required = [f for f in required if f not in by_family]
         score_state["required_families"] = required
@@ -1832,14 +2058,31 @@ def grade_item(raw_text, rules):
         valid_core_slots = sum(1 for c in (sb.get("contributions") or []) if c.get("role") == "core")
         if rarity == "rare" and len(matches) >= 5 and valid_core_slots < 4:
             score_state["caps"].append({"code": "min_core_slots_4", "max_grade": "B", "label": "풀옵션 희귀 유효 코어 %d칸 < 4칸 → 최대 B 상한" % valid_core_slots})
-        # 서포트 단독 등급 경계 돌파 금지: 코어 점수가 해당 컷 미만이면 서포트 점수로 등급 경계를 넘지 못한다.
+        # 서포트 단독 등급 경계 돌파 금지: 코어(+저항 스택 보너스) 점수가 해당 컷 미만이면 서포트 점수로 등급 경계를 넘지 못한다.
         core_pts = float(sb.get("core", 0.0))
-        if core_pts < b_cut and not score_state.get("allowlist_promoted") and score_state["base_grade"] in ("S", "A", "B"):
-            score_state["caps"].append({"code": "support_no_breakthrough_b", "max_grade": "C", "label": "서포트 단독 B 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_pts), int(b_cut))})
-        elif core_pts < a_cut and score_state["base_grade"] in ("S", "A"):
-            score_state["caps"].append({"code": "support_no_breakthrough_a", "max_grade": "B", "label": "서포트 단독 A 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_pts), int(a_cut))})
-        elif core_pts < s_cut and score_state["base_grade"] == "S":
-            score_state["caps"].append({"code": "support_no_breakthrough_s", "max_grade": "A", "label": "서포트 단독 S 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_pts), int(s_cut))})
+        stack_info = sb.get("resistance_stack_bonus") or {}
+        stack_bonus = float(stack_info.get("bonus") or 0.0)
+        core_side_pts = core_pts + stack_bonus
+        if core_side_pts < b_cut and not score_state.get("allowlist_promoted") and score_state["base_grade"] in ("S", "A", "B"):
+            score_state["caps"].append({"code": "support_no_breakthrough_b", "max_grade": "C", "label": "서포트 단독 B 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_side_pts), int(b_cut))})
+        elif core_side_pts < a_cut and score_state["base_grade"] in ("S", "A"):
+            score_state["caps"].append({"code": "support_no_breakthrough_a", "max_grade": "B", "label": "서포트 단독 A 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_side_pts), int(a_cut))})
+        elif core_side_pts < s_cut and score_state["base_grade"] == "S":
+            score_state["caps"].append({"code": "support_no_breakthrough_s", "max_grade": "A", "label": "서포트 단독 S 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_side_pts), int(s_cut))})
+        # 저항 스택 보너스 S 게이트(#259·#262): 보너스로 S가 되려면 저항 외 코어가 충분해야 한다
+        # (보너스 제외 코어가 A컷 이상 = 저항 상한 30을 뺀 저항 외 코어 >= s_min_non_resistance_core).
+        # 저항만으로 S로 새는 것을 막는다 — 약한 코어 + 저항 스택 보너스는 최대 A.
+        if stack_bonus > 0:
+            non_res_core = float(stack_info.get("non_resistance_core") or 0.0)
+            min_non_res = float(stack_info.get("s_min_non_resistance_core") or 0.0)
+            if min_non_res > 0 and non_res_core < min_non_res:
+                score_state["caps"].append({
+                    "code": "resistance_stack_s_gate",
+                    "grade": "A",
+                    "max_grade": "A",
+                    "label": "저항 스택 단독 S 진입 금지: 저항 외 코어 %s < %s (보너스 제외 코어 %s < A컷 %d) → 최대 A"
+                    % (_fmt_pts(non_res_core), _fmt_pts(min_non_res), _fmt_pts(core_pts), int(a_cut)),
+                })
 
         grade, applied_caps = apply_grade_caps(
             score_state["base_grade"], score_state["caps"]
@@ -1905,6 +2148,61 @@ def grade_item(raw_text, rules):
                     ),
                 )
             )
+        dd = sb.get("defence_decay") or {}
+        if dd.get("applied"):
+            top_dd = dd.get("top") or {}
+            reasons.append(
+                "방어군 감쇠 적용: 최고 %s T%d +%s 유지 · 나머지 ×%s — %s"
+                % (
+                    top_dd.get("family"),
+                    int(top_dd.get("tier", 0)),
+                    _fmt_pts(top_dd.get("points", 0)),
+                    _fmt_pts(dd.get("factor", 0.5)),
+                    ", ".join(
+                        "%s T%d %s→%s (×%s)"
+                        % (
+                            x["family"],
+                            x["tier"],
+                            _fmt_pts(x["raw"]),
+                            _fmt_pts(x["points_after"]),
+                            _fmt_pts(x["factor"]),
+                        )
+                        for x in dd.get("rows", [])
+                        if abs(float(x.get("factor", 1.0)) - 1.0) > 1e-9
+                    ),
+                )
+            )
+        dc = sb.get("defence_cap") or {}
+        if dc.get("applied"):
+            reasons.append(
+                "방어군 상한 적용: 감쇠 후 합산 %s → %s (상한 %s) — %s"
+                % (
+                    _fmt_pts(dc.get("raw")),
+                    _fmt_pts(dc.get("total")),
+                    _fmt_pts(dc.get("cap")),
+                    ", ".join(
+                        "%s T%d %s→%s"
+                        % (x["family"], x["tier"], _fmt_pts(x["raw"]), _fmt_pts(x["points_after"]))
+                        for x in dc.get("capped", [])
+                    ),
+                )
+            )
+        rsb = sb.get("resistance_stack_bonus") or {}
+        if rsb.get("applied"):
+            th = rsb.get("threshold") or {}
+            el_ko = {"fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스"}
+            reasons.append(
+                "저항 스택 보너스 +%d 적용 (%d단계): 룬 제외·인챈트 포함 총 저항합 %s%% / 단일 최대 %s %s%% — 기준 총합 %s%% 또는 단일 %s%%"
+                % (
+                    int(rsb.get("bonus", 0)),
+                    int(rsb.get("tier", 0)),
+                    _fmt_pts(rsb.get("total", 0)),
+                    el_ko.get(rsb.get("max_element"), "?"),
+                    _fmt_pts(rsb.get("max_single", 0)),
+                    _fmt_pts(th.get("min_total", 0)),
+                    _fmt_pts(th.get("min_single", 0)),
+                )
+            )
         if score_state.get("explicit") and len(score_state.get("archetypes") or []) > 1:
             reasons.append(
                 "아키타입 %d개 중 최고 1개 채택: %s (%s)"
@@ -1919,8 +2217,15 @@ def grade_item(raw_text, rules):
         for c in sb["contributions"]:
             if c["role"] in ("core", "support") and (c["points"] > 0 or c["credited"] > 0):
                 capnote = ""
+                if c.get("defence_decay_factor") not in (None, 1, 1.0):
+                    capnote += " (방어군 감쇠 ×%s: 원래 %s)" % (
+                        _fmt_pts(c.get("defence_decay_factor")),
+                        _fmt_pts(c.get("raw_points", 0)),
+                    )
                 if c.get("capped_by") == "resistance_cap":
-                    capnote = " (저항군 상한 적용: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
+                    capnote += " (저항군 상한 적용: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
+                elif c.get("capped_by") == "defence_cap":
+                    capnote += " (방어군 상한 적용: 감쇠 후 %s)" % _fmt_pts(c.get("uncapped_points", 0))
                 if c["role"] == "support" and abs(c["credited"] - c["points"]) > 1e-9:
                     reasons.append(
                         "%s T%d [서포트] +%s → 인정 +%s%s"
@@ -1996,14 +2301,25 @@ def grade_item(raw_text, rules):
 
     total_res = out.get("total_resistances") or {}
     if total_res.get("total"):
+        stack_res = out.get("resistance_stack_totals") or {}
+        stack_max_val = 0
+        stack_max_key = "fire"
+        for k in ("fire", "cold", "lightning"):
+            if float(stack_res.get(k) or 0.0) > stack_max_val:
+                stack_max_val = float(stack_res.get(k) or 0.0)
+                stack_max_key = k
+        el_ko = {"fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스"}
         reasons.append(
-            "총 저항합 %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 인챈트·룬 포함, 점수에는 미반영)"
+            "총 저항합 %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 인챈트·룬 포함) · 스택 기준(룬 제외·인챈트 포함) %s%% (단일 최대 %s %s%%)"
             % (
                 _fmt_pts(total_res.get("total")),
                 _fmt_pts(total_res.get("fire")),
                 _fmt_pts(total_res.get("cold")),
                 _fmt_pts(total_res.get("lightning")),
                 _fmt_pts(total_res.get("chaos")),
+                _fmt_pts(stack_res.get("total") or 0),
+                el_ko.get(stack_max_key),
+                _fmt_pts(stack_max_val),
             )
         )
 
@@ -2482,15 +2798,18 @@ def _format_score_lines(res):
         return []
     lines = []
     tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
+    rsb_line = sc.get("resistance_stack_bonus") or {}
+    bonus_txt = (" + 저항 스택 +%s" % _fmt_pts(rsb_line.get("bonus", 0))) if rsb_line.get("applied") else ""
     if sc.get("applied"):
         lines.append(
-            "점수: %d점 %s%s | 코어 %s + 서포트 인정 %s (서포트 합 %s, 상한 코어×%s)"
+            "점수: %d점 %s%s | 코어 %s + 서포트 인정 %s%s (서포트 합 %s, 상한 코어×%s)"
             % (
                 sc.get("total", 0),
                 res.get("grade"),
                 tag,
                 _fmt_pts(sc.get("core")),
                 _fmt_pts(sc.get("support_credit")),
+                bonus_txt,
                 _fmt_pts(sc.get("support_raw")),
                 _fmt_pts(sc.get("support_ratio", 0.6)),
             )
@@ -2516,6 +2835,51 @@ def _format_score_lines(res):
         lines.append(
             "저항군 상한 적용: 합산 %s → %s (상한 %s)"
             % (_fmt_pts(rc.get("raw")), _fmt_pts(rc.get("total")), _fmt_pts(rc.get("cap")))
+        )
+    dd = sc.get("defence_decay") or {}
+    if dd.get("applied"):
+        top_dd = dd.get("top") or {}
+        lines.append(
+            "방어군 감쇠: 최고 %s T%d +%s 유지 · 나머지 ×%s — %s"
+            % (
+                top_dd.get("family"),
+                int(top_dd.get("tier", 0)),
+                _fmt_pts(top_dd.get("points", 0)),
+                _fmt_pts(dd.get("factor", 0.5)),
+                ", ".join(
+                    "%s T%d %s→%s (×%s)"
+                    % (
+                        x["family"],
+                        x["tier"],
+                        _fmt_pts(x["raw"]),
+                        _fmt_pts(x["points_after"]),
+                        _fmt_pts(x["factor"]),
+                    )
+                    for x in dd.get("rows", [])
+                    if abs(float(x.get("factor", 1.0)) - 1.0) > 1e-9
+                ),
+            )
+        )
+    dc = sc.get("defence_cap") or {}
+    if dc.get("applied"):
+        lines.append(
+            "방어군 상한 적용: 감쇠 후 합산 %s → %s (상한 %s)"
+            % (_fmt_pts(dc.get("raw")), _fmt_pts(dc.get("total")), _fmt_pts(dc.get("cap")))
+        )
+    if rsb_line.get("applied"):
+        th = rsb_line.get("threshold") or {}
+        el_ko = {"fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스"}
+        lines.append(
+            "저항 스택 보너스: +%d (%d단계 — 룬 제외·인챈트 포함 총 저항합 %s%% / 단일 최대 %s %s%%; 기준 총합 %s%% 또는 단일 %s%%)"
+            % (
+                int(rsb_line.get("bonus", 0)),
+                int(rsb_line.get("tier", 0)),
+                _fmt_pts(rsb_line.get("total", 0)),
+                el_ko.get(rsb_line.get("max_element"), "?"),
+                _fmt_pts(rsb_line.get("max_single", 0)),
+                _fmt_pts(th.get("min_total", 0)),
+                _fmt_pts(th.get("min_single", 0)),
+            )
         )
     if sc.get("allowlist_promoted"):
         al = sc.get("single_core_allowlist") or {}
@@ -2548,8 +2912,15 @@ def _format_score_lines(res):
             role = ROLE_KO.get(c["role"], c["role"])
             hyb = " (하이브리드 1모드)" if c.get("hybrid") else ""
             capnote = ""
+            if c.get("defence_decay_factor") not in (None, 1, 1.0):
+                capnote += " (방어군 감쇠 ×%s: 원래 %s)" % (
+                    _fmt_pts(c.get("defence_decay_factor")),
+                    _fmt_pts(c.get("raw_points", 0)),
+                )
             if c.get("capped_by") == "resistance_cap":
-                capnote = " (저항군 상한: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
+                capnote += " (저항군 상한: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
+            elif c.get("capped_by") == "defence_cap":
+                capnote += " (방어군 상한: 감쇠 후 %s)" % _fmt_pts(c.get("uncapped_points", 0))
             if c["role"] == "support":
                 if abs(c["credited"] - c["points"]) > 1e-9 or capnote:
                     lines.append(
@@ -2626,6 +2997,18 @@ def format_result(res):
                 _fmt_pts(total_res.get("chaos")),
             )
         )
+        stack_res = res.get("resistance_stack_totals") or {}
+        if stack_res.get("total") is not None and stack_res.get("total") != total_res.get("total"):
+            lines.append(
+                "스택 기준 저항합(룬 제외·인챈트 포함): %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s)"
+                % (
+                    _fmt_pts(stack_res.get("total")),
+                    _fmt_pts(stack_res.get("fire")),
+                    _fmt_pts(stack_res.get("cold")),
+                    _fmt_pts(stack_res.get("lightning")),
+                    _fmt_pts(stack_res.get("chaos")),
+                )
+            )
     if res.get("enchant_lines"):
         lines.append("인챈트: " + " | ".join(res["enchant_lines"]))
     if res.get("rune_lines"):

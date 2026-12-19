@@ -5,7 +5,7 @@
     "generated": "2026-12-19",
     "source": "poe2db.tw/kr 1.0 클래스 페이지(raw/ 스냅샷, 2026-12-19 (poe2db.tw/kr 1.0 / 일부 us 페이지))",
     "scope": "전 직업·전 부위 범용 엔드게임 기준 (특정 빌드 편향 배제)",
-    "status": "v0.2 — 수치·ilvl·티어는 poe2db 실제 데이터, 등급은 연속식 60% 점수제(저항군 상한 30·단독 예외/짝 조건 분리), 덫·부적 포함",
+    "status": "v0.2 — 수치·ilvl·티어는 poe2db 실제 데이터, 등급은 연속식 60% 점수제(저항군 상한 30·저항 스택 보너스·방어 감쇠/상한 45·단독 예외/짝 조건 분리), 덫·부적 포함",
     "scoring_doc": "docs/scoring-exceptions-v0.2.md",
     "data_files": {
       "classes": "data/classes/<slug>.json (원본 추출물)",

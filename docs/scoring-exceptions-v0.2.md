@@ -1,11 +1,33 @@
-# 점수제 예외·상한·누락 패밀리 기준표 (v0.3 — #171~#175 확정 반영)
+# 점수제 예외·상한·누락 패밀리 기준표 (v0.4 — #253~#263 방어 감쇠·상한 45, 저항 스택 2단계 반영)
 
 정본: **연속식 60% 점수제 단일 기준** (`S 70+ / A 55+ / B 30+ / 미만 C`)
 
 ## 1. 저항군 합산 상한 (`resistance_cap: 30`)
 - 대상: `FireResistance`, `ColdResistance`, `LightningResistance`, `ChaosResistance`, `AllResistances`
 - 규칙: 저항군 합산 기여 점수는 최대 **30점**(코어 T1 1줄 수준)으로 제한한다. 저항 3줄만으로는 B(30점)에 머물고, 생명력·피해 등 다른 코어가 함께 붙어야 A(55점+)로 올라간다.
-- 반올림 표시: 상한 적용 시 최대잔여법으로 정수 배분해 **기여 레코드별 표시 점수의 합 = 상한 후 저항 합계(30) = `score.total`** 이 되도록 맞춘다(표시 합이 29/31로 새지 않음).
+- 반올림 표시: 상한 적용 시 최대잔여법으로 정수 배분해 **기여 레코드별 표시 점수의 합 = 상한 후 저항 합계(30) = `score.total`(스택 보너스 제외)** 이 되도록 맞춘다(표시 합이 29/31로 새지 않음).
+
+### 1-A. 저항 스택 2단계 보너스 (`resistance_stack_bonus`) — 2026-12-19 셋톡 #253~#263 확정
+- 계산 기준: **룬 줄 제외 · 인챈트 줄 포함**(일반/프랙처/데세크레이트/제작 저항 줄 + 인챈트 저항). 룬은 교체 가능해 매물 자체 가치가 아니므로 임계치 계산에서 뺀다. 화면 표시용 `total_resistances`는 기존대로 룬 포함이며, 스택 판정용은 `resistance_stack_totals`(룬 제외)로 분리한다.
+- 단계:
+  - **2단계**: 총 저항합(화염+냉기+번개+카오스) `>= 160%` 또는 단일 원소(화염/냉기/번개) `>= 110%` → **+20**
+  - **1단계**: 총 저항합 `>= 140%` 또는 단일 원소 `>= 100%` → **+10**
+  - 그 미만(일반 매물): **0** (`resistance_cap: 30` 그대로)
+- 보너스는 저항군 상한(30)과 별개로 총점에 가산한다. 카오스는 총 저항합에는 포함하되 "단일 원소 저항"에는 포함하지 않는다.
+- **S 상한 게이트 (`s_min_non_resistance_core: 25`)**: 보너스로 S가 되려면 보너스 제외 코어가 A컷(55) 이상이어야 한다 = **저항 외 코어 25 이상**(저항군 상한 30을 뺀 나머지). 저항 외 코어가 약하면 `resistance_stack_s_gate` 상한으로 **최대 A**(S 불가). 저항만으로 S로 새지 않게 막는다.
+- 실측: 199디바인 마법사 레깅스 = 룬 제외 총합 168%/냉기 108% → 2단계 +20 → **58점 A → 78점 S**(저항 외 코어 26 = MovementVelocity T2 22 + DefencesPercent T6 4).
+- 경계: 일반 3저항 고롤 47×3=141%(+10) + 생명력 T1 30 = **60점 A → 70점 S**(저항 외 코어 30). 저항 스택 +20이 붙어도 저항 외 코어가 22(이동 T2 하나)뿐이면 **72점 A 상한**.
+
+## 1-B. 방어 이중 계산 축소 (`defence_decay: 0.5` + `defence_cap: 45`) — 2026-12-19 셋톡 #253~#263 확정
+- 대상(`defence_families`, 종류별 분리 없이 **방어군 전체 합산**): `BaseLocalDefences`, `BaseLocalDefencesAndLife`, `BaseLocalDefencesAndDefencePercent`, `BaseLocalDefencesAndMana`, `DefencesPercent`, `DefencesPercentAndStunThreshold`, `EnergyShieldPercent`, `EvasionRatingPercent`, `IncreasedEnergyShield`, `IncreasedEvasionRating`, `IncreasedPhysicalDamageReductionRating`, `IncreasedPhysicalDamageReductionRatingPercent` (ES·회피·방어도 플랫/퍼센트/하이브리드 방어군 전체).
+- 규칙:
+  - 방어군 매칭 줄 중 **최고 점수 1줄만 풀점수(1.0x)**, 나머지 방어군 줄은 **0.5배 감쇠**(동점이면 낮은 티어 → family 이름순).
+  - 감쇠 후 방어군 합산이 **45**를 넘으면 **45로 상한(`defence_cap: 45`)**. 상한 배분은 최대잔여법(정수)으로 합계 = 45, 표시 합이 새지 않는다.
+  - `score.defence_decay` / `score.defence_cap`와 기여 레코드(`raw_points`, `defence_decay_factor`, `capped_by: defence_cap`, `uncapped_points`), 이유·출력 줄에 내역을 표시한다.
+- 실측·검증:
+  - 60디바인 모래맹세 샌들: BaseLocalDefences T1 30 + DefencesPercent T1 30×0.5=15 → 방어 45, 총점 **112 → 97점 S** 유지
+  - 120디바인 축성 장화: DefencesPercent T1 30 + BaseLocalDefences T2 22×0.5=11 → 방어 41, 총점 **112 → 101점 S**
+  - 방어 3줄 T1 도배(30+15+15=60) → 상한 45(23/11/11) + 생명력 T1 30 = 75점 S
 
 ## 2. 단일 코어 예외 (단독 경로 vs 짝 조건 경로 분리)
 
@@ -48,7 +70,20 @@
 - `DefencesPercentAndStunThreshold` (공통 서포트): 장화/방패 방어·기절 보강
 - `ReducedExtraDamageFromCrits` (공통 서포트): 타지 치명타 피해 감소 방어 특화
 
-## 4. 엔진 반영 메모 (2026-12-19, 톰 — `7e2ea7e` 룰 스키마 기준)
+## 4. 엔진 반영 메모 (2026-12-19, 톰 — `af33ba2` 이후 룰 스키마 기준)
 - `overlay/poe2_grader.py` `compute_score` / `grade_with_allowlist`: `rules-scoring.json` 의 `grading.scoring.single_core_b_allowlist` 와 `paired_core_gates` 를 그대로 읽는다. 단독 예외는 코어 기여 레코드가 정확히 1개이고 허용 티어 이하면 C→B 승격, 짝 조건 게이트는 `apply_from_tier` 이상 티어의 패밀리가 코어일 때 `requires_any` 중 하나가 짝으로 기여(`credited>0`)하고 합산이 `min_score`(30) 이상일 때만 통과한다. 미통과는 `paired_gate_block` 으로 남기고 등급을 C로 막는다.
-- 저항군 상한·코어 저티어 상한·서포트 인정점 배분은 최대잔여법으로 정수 배분해 **기여점수 표시 합이 `score.total`·`resistance_cap.total` 과 정확히 일치**한다.
+- 저항군 상한·방어군 감쇠/상한·코어 저티어 상한·서포트 인정점 배분은 최대잔여법으로 정수 배분해 **기여점수 표시 합이 `score.total`·`resistance_cap.total`·`defence_cap.total` 과 정확히 일치**한다(저항 스택 보너스는 총점에 따로 가산).
+- 서포트 단독 경계 돌파 금지(`support_no_breakthrough_*`)는 `코어 + 저항 스택 보너스`를 코어 측 점수로 비교한다. 추가로 1-A의 `resistance_stack_s_gate`(보너스 제외 코어 < A컷 → 최대 A) 상한을 씌운다.
+- 실측 픽스처 전/후(`overlay/tests/test_poe2_grader.py`, 총 98개 통과):
+
+| 픽스처 | 전(af33ba2) | 후 | 비고 |
+| --- | --- | --- | --- |
+| 60디바인 모래맹세 샌들 | S 112 | **S 97** | 방어 감쇠 30 + 15 = 45 (상한 45 도달) |
+| 120디바인 축성 장화 | S 112 | **S 101** | 방어 감쇠 30 + 22×0.5 = 41 |
+| 199디바인 마법사 레깅스 | A 58 | **S 78** | 저항 스택 2단계 +20 (룬 제외 168/냉기 108) |
+| 일반 3저항 T1(45×3=135) | B 30 / A 60 | **B 30 / A 60** | 보너스 0 (<140), 불변 |
+| 저항 5줄 아뮬렛(172%) | B 30 | **B 50** | 2단계 +20, 저항 상한 30 유지로 B |
+| 방어 3줄 T1 갑옷 + 생명력 T1 | — | **S 75** | 감쇠 60 → 상한 45(23/11/11) + 30 |
+| 일반 3저항 고롤 47×3=141 + 생명력 T1 | — | **S 70** | 1단계 +10, 60 A → 70 S |
+| 약코어(이동 T2 22) + 저항 스택 +20 | — | **A 72** | `resistance_stack_s_gate` 최대 A (S 불가) |
 - `Traps`(베이스 22·패밀리 23)·`Talismans`(베이스 31·패밀리 27) 아키타입 분류(공격 아키타입 전 패밀리 커버): Traps core 13 / support 7 / dead 3, Talismans core 13 / support 11 / dead 3.
