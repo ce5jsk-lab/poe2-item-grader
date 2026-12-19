@@ -382,15 +382,12 @@ SCORING = {
             "LightningDamage",
         ],
         "combos": [
-            {"name": "정신력% + 동료 피해%", "families": ["LocalIncreasedSpiritPercent", "AllDamage"]},
+            {"name": "정신력% + 정신력/마나", "families": ["LocalIncreasedSpiritPercent", "LocalIncreasedSpiritAndMana"]},
             {"name": "소환수 스킬 레벨 + 동료 피해%", "families": ["IncreaseSocketedGemLevel", "AllDamage"]},
-            {"name": "정신력% + 소환수 스킬 레벨", "families": ["LocalIncreasedSpiritPercent", "IncreaseSocketedGemLevel"]},
-            {"name": "정신력% + 소환수 생명력%", "families": ["LocalIncreasedSpiritPercent", "MinionLife"]},
             {"name": "동료 피해% + 소환수 생명력%", "families": ["AllDamage", "MinionLife"]},
         ],
         "standalone_s": [
             {"family": "IncreaseSocketedGemLevel", "tier": 1, "note": "모든 소환수 스킬 레벨 +4 (T1, ilvl78) — 단독 S급"},
-            {"family": "LocalIncreasedSpiritPercent", "tier": 1, "note": "정신력 61~65% 증가 T1 — 단독으로도 최상급"},
         ],
         "dead_families": ["LightRadiusAndManaRegeneration", "LocalAttributeRequirements"],
     },
@@ -1088,16 +1085,43 @@ def main():
                     "AllResistances",
                 ],
                 "single_core_b_allowlist": {
-                    "MovementVelocity": 2,
+                    "MovementVelocity": 1,
+                    "BaseSpirit": 1,
                     "IncreaseSocketedGemLevel": 2,
-                    "LocalPhysicalDamagePercent": 2,
-                    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 2,
-                    "WeaponCasterDamagePrefix": 2,
-                    "SpellDamage": 2,
-                    "BaseSpirit": 2,
-                    "LocalIncreasedSpiritPercent": 2,
                 },
-                "explanation": "저항군 합산 기여점은 30점 상한. 단일 코어 B 예외표는 해당 패밀리 T1~T2 1줄만으로도 B(시세 검색 후보)로 승격(상한은 최대 B 유지).",
+                "paired_core_gates": {
+                    "MovementVelocity": {
+                        "apply_from_tier": 2,
+                        "requires_any": ["IncreasedLife", "FireResistance", "ColdResistance", "LightningResistance", "ChaosResistance", "AllResistances"],
+                        "min_score": 30,
+                    },
+                    "LocalPhysicalDamagePercent": {
+                        "apply_from_tier": 2,
+                        "requires_any": ["PhysicalDamage", "IncreasedAttackSpeed", "CriticalStrikeChanceIncrease", "CriticalStrikeMultiplier"],
+                        "min_score": 30,
+                    },
+                    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": {
+                        "apply_from_tier": 2,
+                        "requires_any": ["PhysicalDamage", "IncreasedAttackSpeed", "CriticalStrikeChanceIncrease", "CriticalStrikeMultiplier"],
+                        "min_score": 30,
+                    },
+                    "SpellDamage": {
+                        "apply_from_tier": 2,
+                        "requires_any": ["IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease", "IncreaseSocketedGemLevel"],
+                        "min_score": 30,
+                    },
+                    "WeaponCasterDamagePrefix": {
+                        "apply_from_tier": 2,
+                        "requires_any": ["IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease", "IncreaseSocketedGemLevel"],
+                        "min_score": 30,
+                    },
+                    "LocalIncreasedSpiritPercent": {
+                        "apply_from_tier": 1,
+                        "requires_any": ["BaseSpirit", "LocalIncreasedSpiritAndMana"],
+                        "min_score": 30,
+                    },
+                },
+                "explanation": "저항군 상한 30점. 단독 B 예외는 MovementVelocity T1 / BaseSpirit T1 / IncreaseSocketedGemLevel T1~T2만 허용. 이속 T2·물리% T2·주문% T2·스피릿% 전체는 짝 옵션+30점 이상일 때만 B.",
             },
             "magic_branch": {
                 "note": "점수제 엔진(v0.2) 적용 시 매직도 동일 점수제로 판정한다. 아래 분기는 점수제 룰이 꺼진 호환 경로용.",

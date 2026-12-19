@@ -29769,11 +29769,6 @@
           "family": "IncreaseSocketedGemLevel",
           "tier": 1,
           "note": "모든 소환수 스킬 레벨 +4 (T1, ilvl78) — 단독 S급"
-        },
-        {
-          "family": "LocalIncreasedSpiritPercent",
-          "tier": 1,
-          "note": "정신력 61~65% 증가 T1 — 단독으로도 최상급"
         }
       ],
       "dead_families": [
