@@ -1243,7 +1243,7 @@ def start_ctrl_d_hotkey_listener():
 class GraderOverlay:
     POLL_MS = 200
     SHOW_MS = 12000
-    WIDTH = 380
+    WIDTH = 540
 
     def __init__(self, rules, root=None):
         import tkinter as tk  # 지연 import (헤드리스 단위 테스트용)
@@ -1297,24 +1297,24 @@ class GraderOverlay:
         outer = tk.Frame(top, bg=bg, highlightbackground=fg, highlightthickness=2)
         outer.pack(fill="both", expand=True)
         head = tk.Frame(outer, bg=bg)
-        head.pack(fill="x", padx=10, pady=(8, 2))
-        tk.Label(head, text=res["grade"], bg=bg, fg=fg, font=("Malgun Gothic", 26, "bold")).pack(side="left")
+        head.pack(fill="x", padx=14, pady=(10, 4))
+        tk.Label(head, text=res["grade"], bg=bg, fg=fg, font=("Malgun Gothic", 38, "bold")).pack(side="left")
         title = res.get("grade_label") or ""
         item = res.get("item") or {}
         sub = "%s · %s · iLvl %s" % (item.get("base") or item.get("name") or "?", res.get("canonical_class") or "", item.get("item_level"))
-        tk.Label(head, text="%s\n%s" % (title, sub), bg=bg, fg="#ffffff", justify="left", font=("Malgun Gothic", 9)).pack(side="left", padx=(8, 0))
+        tk.Label(head, text="%s\n%s" % (title, sub), bg=bg, fg="#ffffff", justify="left", font=("Malgun Gothic", 14, "bold")).pack(side="left", padx=(12, 0))
         body = tk.Frame(outer, bg=bg)
-        body.pack(fill="x", padx=10, pady=(2, 8))
+        body.pack(fill="x", padx=14, pady=(4, 12))
         dps = res.get("weapon_dps")
         if dps:
             dps_txt = "총 DPS %.1f  |  물리 %.1f  |  원소 %.1f" % (dps["total"], dps["pdps"], dps["edps"])
             if dps.get("cdps", 0) > 0:
                 dps_txt += "  (카오스 %.1f)" % dps["cdps"]
-            tk.Label(body, text=dps_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 30, anchor="w", font=("Malgun Gothic", 9, "bold")).pack(fill="x", pady=(0, 3))
+            tk.Label(body, text=dps_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
         for r in (res.get("reasons") or [])[:5]:
-            tk.Label(body, text="· " + r, bg=bg, fg="#f0f0f0", justify="left", wraplength=self.WIDTH - 30, anchor="w", font=("Malgun Gothic", 9)).pack(fill="x")
+            tk.Label(body, text="· " + r, bg=bg, fg="#f0f0f0", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13)).pack(fill="x", pady=(1, 1))
         for a in (res.get("actions") or [])[:2]:
-            tk.Label(body, text="➜ " + a, bg=bg, fg=fg, justify="left", wraplength=self.WIDTH - 30, anchor="w", font=("Malgun Gothic", 10, "bold")).pack(fill="x", pady=(2, 0))
+            tk.Label(body, text="➜ " + a, bg=bg, fg=fg, justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 15, "bold")).pack(fill="x", pady=(4, 0))
         top.update_idletasks()
         h = max(top.winfo_reqheight(), 90)
         top.geometry("%dx%d+%d+%d" % (self.WIDTH, h, sw - self.WIDTH - 12, 12))
