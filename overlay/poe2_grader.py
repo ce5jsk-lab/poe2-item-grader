@@ -165,6 +165,47 @@ def clean_mod_line(line):
     return strip_inline_ranges(strip_annotation(line)).strip()
 
 
+_DPS_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-~–]\s*(\d+(?:\.\d+)?)")
+
+
+def compute_weapon_dps(text):
+    """무기 클립보드 텍스트에서 총 DPS · 물리 DPS · 원소 DPS(· 카오스 DPS)를 계산한다."""
+    if not text:
+        return None
+    phys = 0.0
+    elem = 0.0
+    chaos = 0.0
+    aps = 0.0
+    for raw_ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        ln = strip_annotation(raw_ln).strip()
+        if not ln or ":" not in ln:
+            continue
+        label, val = ln.split(":", 1)
+        label_l = label.strip().lower()
+        if label_l in ("초당 공격 횟수", "attacks per second"):
+            m = re.search(r"\d+(?:\.\d+)?", val)
+            if m:
+                aps = float(m.group(0))
+            continue
+        ranges = _DPS_RANGE_RE.findall(val)
+        if not ranges:
+            continue
+        avg_sum = sum((float(a) + float(b)) / 2.0 for a, b in ranges)
+        if label_l in ("물리 피해", "physical damage"):
+            phys += avg_sum
+        elif label_l in ("원소 피해", "화염 피해", "냉기 피해", "번개 피해", "elemental damage", "fire damage", "cold damage", "lightning damage"):
+            elem += avg_sum
+        elif label_l in ("카오스 피해", "chaos damage"):
+            chaos += avg_sum
+    if aps <= 0 or (phys + elem + chaos) <= 0:
+        return None
+    pdps = round(phys * aps, 1)
+    edps = round(elem * aps, 1)
+    cdps = round(chaos * aps, 1)
+    total = round((phys + elem + chaos) * aps, 1)
+    return {"total": total, "pdps": pdps, "edps": edps, "cdps": cdps, "aps": aps}
+
+
 def parse_item_text(text):
     """PoE2 Ctrl+C 클립보드 텍스트 → 구조화 dict. 한/영 라벨 모두 지원."""
     raw = text or ""
@@ -746,6 +787,7 @@ def grade_item(raw_text, rules):
         "unmatched_mods": [],
         "uncertain": False,
         "copy_mode": item.get("copy_mode"),
+        "weapon_dps": compute_weapon_dps(raw_text),
         "essence": None,
         "item": {
             "item_class": item.get("item_class"),
@@ -1263,6 +1305,12 @@ class GraderOverlay:
         tk.Label(head, text="%s\n%s" % (title, sub), bg=bg, fg="#ffffff", justify="left", font=("Malgun Gothic", 9)).pack(side="left", padx=(8, 0))
         body = tk.Frame(outer, bg=bg)
         body.pack(fill="x", padx=10, pady=(2, 8))
+        dps = res.get("weapon_dps")
+        if dps:
+            dps_txt = "총 DPS %.1f  |  물리 %.1f  |  원소 %.1f" % (dps["total"], dps["pdps"], dps["edps"])
+            if dps.get("cdps", 0) > 0:
+                dps_txt += "  (카오스 %.1f)" % dps["cdps"]
+            tk.Label(body, text=dps_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 30, anchor="w", font=("Malgun Gothic", 9, "bold")).pack(fill="x", pady=(0, 3))
         for r in (res.get("reasons") or [])[:5]:
             tk.Label(body, text="· " + r, bg=bg, fg="#f0f0f0", justify="left", wraplength=self.WIDTH - 30, anchor="w", font=("Malgun Gothic", 9)).pack(fill="x")
         for a in (res.get("actions") or [])[:2]:
@@ -1314,6 +1362,9 @@ def format_result(res):
     it = res.get("item", {})
     mode = "Ctrl+Alt+C 고급 복사" if res.get("copy_mode") == "ctrl_alt_c" else "Ctrl+C"
     lines.append("아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s | 입력 %s" % (it.get("base") or it.get("name"), res.get("canonical_class"), it.get("item_level"), it.get("corrupted"), it.get("fractured"), mode))
+    dps = res.get("weapon_dps")
+    if dps:
+        lines.append("DPS: 총 %.1f | 물리 %.1f | 원소 %.1f | 카오스 %.1f (공속 %.2f)" % (dps["total"], dps["pdps"], dps["edps"], dps.get("cdps", 0.0), dps["aps"]))
     if res.get("variant"):
         lines.append("변형: %s" % res.get("variant"))
     if res.get("ilvl_cut"):

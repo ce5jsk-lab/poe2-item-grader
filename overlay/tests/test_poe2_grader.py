@@ -692,5 +692,30 @@ class OverlayWindowsStyleTests(unittest.TestCase):
         self.assertFalse(G.apply_windows_overlay_styles(None))
 
 
+class WeaponDpsTests(unittest.TestCase):
+    def test_korean_bow_dps_calculation(self):
+        sample = """아이템 종류: 활
+아이템 희귀도: 희귀
+파멸 안내
+광신자 활
+--------
+물리 피해: 89-149 (augmented)
+냉기 피해: 12-24 (augmented)
+카오스 피해: 7-19 (augmented)
+초당 공격 횟수: 1.33 (augmented)
+--------
+아이템 레벨: 55
+"""
+        dps = G.compute_weapon_dps(sample)
+        self.assertIsNotNone(dps)
+        self.assertEqual(dps["pdps"], 158.3)
+        self.assertEqual(dps["edps"], 23.9)
+        self.assertEqual(dps["cdps"], 17.3)
+        self.assertEqual(dps["total"], 199.5)
+
+    def test_non_weapon_returns_none(self):
+        self.assertIsNone(G.compute_weapon_dps("아이템 종류: 갑옷\n회피: 447\n"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
