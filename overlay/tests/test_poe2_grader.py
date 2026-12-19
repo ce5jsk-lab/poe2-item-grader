@@ -678,6 +678,275 @@ class OutputWordingTests(GraderTestBase):
         self.assertIn("패스", res["actions"][0])
 
 
+class ScoreEngineTests(GraderTestBase):
+    """연속식 60% 점수제 엔진 — 2026-12-19 셰리·투들스 합의 순서/검산/상한 회귀 고정."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        with open(os.path.join(ROOT, "docs", "sample-ctrl-alt-c.txt"), encoding="utf-8") as f:
+            cls.sample_text = f.read()
+
+    def score_rules(self, mutate=None):
+        """점수제 등급을 켠 rules 사본(기본 룰셋은 기존 52개 회귀 보호를 위해 점수제 룰 미적용)."""
+        data = json.loads(json.dumps(self.rules.data))
+        data.setdefault("grading", {})["scoring"] = {"enabled": True}
+        if mutate:
+            mutate(data)
+        return G.Rules(data)
+
+    # --- ③ 연속식 60% 상한 검산 ---------------------------------------
+    def test_support_credit_continuous_60_percent_formula(self):
+        # 코어 10 + 서포트 30 → 인정 6, 총 16 = C
+        self.assertAlmostEqual(G.support_credit(10, 30), 6.0)
+        self.assertEqual(G.grade_from_total(10 + G.support_credit(10, 30)), "C")
+        # 코어 30 + 서포트 30 → 인정 18, 총 48 = B (서포트만으로 A가 되지 않는다)
+        self.assertAlmostEqual(G.support_credit(30, 30), 18.0)
+        self.assertEqual(G.grade_from_total(30 + G.support_credit(30, 30)), "B")
+        # 코어 0점이면 서포트 인정 0점 → C 상한
+        self.assertEqual(G.support_credit(0, 30), 0.0)
+        self.assertEqual(G.grade_from_total(G.support_credit(0, 30)), "C")
+        # 코어 19 vs 21 + 동일 서포트(30): 경계 점프 없음 — 총점 차이 4점 이하
+        t19 = 19 + G.support_credit(19, 30)
+        t21 = 21 + G.support_credit(21, 30)
+        self.assertLessEqual(abs(t21 - t19), 4.0)
+        self.assertLessEqual(abs(round(t21) - round(t19)), 4)
+
+    def test_low_tier_decay_and_cap_never_beat_mid_tier(self):
+        # 코어 T5 4줄 → 줄마다 감쇠 + 합산 상한 8점 (중티어 T4 1줄=10점을 이기지 못한다)
+        low_matches = [{"family": "Low%d" % i, "tier": 5, "hybrid": False} for i in range(4)]
+        low = G.compute_score(low_matches, {"Low%d" % i for i in range(4)}, [], cfg=G.DEFAULT_SCORING)
+        self.assertLessEqual(low["core"], 8.0 + 1e-9)
+        mid = G.compute_score([{"family": "Mid", "tier": 4, "hybrid": False}], {"Mid"}, [], cfg=G.DEFAULT_SCORING)
+        self.assertEqual(mid["core"], 10.0)
+        self.assertGreater(mid["core"], low["core"])
+        # 감쇠 확인: 같은 T5 2줄은 2배가 아니라 1.5배(5 + 2.5)
+        two = G.compute_score(
+            [{"family": "A", "tier": 5, "hybrid": False}, {"family": "B", "tier": 5, "hybrid": False}],
+            {"A", "B"},
+            [],
+            cfg=G.DEFAULT_SCORING,
+        )
+        self.assertAlmostEqual(two["core"], 7.5)
+
+    # --- ① 아키타입 1개 확정 -------------------------------------------------
+    def test_default_archetype_compat_uses_existing_core_support(self):
+        R = self.score_rules()
+        # 코어 T4(10) + 서포트 T1 2줄(15+15=30 → 인정 6) = 총 16점 = C
+        mods_c = [
+            self.tier_text("Helmets", "Helmets_str", "IncreasedLife", 4),
+            self.tier_text("Helmets", "Helmets_str", "Intelligence", 1),
+            self.tier_text("Helmets", "Helmets_str", "IncreasedMana", 1),
+        ]
+        text_c = self.build_item("Helmets", "Rare", "Imperial Greathelm", 82, mods_c, requires="Level 80, 115 Str")
+        res_c = G.grade_item(text_c, R)
+        self.assertEqual(res_c["grade"], "C")
+        self.assertEqual(res_c["total_score"], 16)
+        self.assertEqual(res_c["score"]["core"], 10.0)
+        self.assertEqual(res_c["score"]["support_raw"], 30.0)
+        self.assertAlmostEqual(res_c["score"]["support_credit"], 6.0)
+        self.assertIsNone(res_c["archetype_tag"])
+        self.assertIn("16점", G.format_result(res_c))
+        self.assertIn("[코어] +10", G.format_result(res_c))
+        self.assertIn("인정 +3", G.format_result(res_c))
+
+        # 코어 T1(30) + 같은 서포트 30 → 인정 18, 총 48점 = B
+        mods_b = [
+            self.tier_text("Helmets", "Helmets_str", "IncreasedLife", 1),
+            self.tier_text("Helmets", "Helmets_str", "Intelligence", 1),
+            self.tier_text("Helmets", "Helmets_str", "IncreasedMana", 1),
+        ]
+        text_b = self.build_item("Helmets", "Rare", "Imperial Greathelm", 82, mods_b, requires="Level 80, 115 Str")
+        res_b = G.grade_item(text_b, R)
+        self.assertEqual(res_b["grade"], "B")
+        self.assertEqual(res_b["total_score"], 48)
+        self.assertAlmostEqual(res_b["score"]["support_credit"], 18.0)
+        self.assertEqual(res_b["score"]["base_grade"], "B")
+
+    def test_support_only_is_capped_to_c(self):
+        R = self.score_rules()
+        mods = [
+            self.tier_text("Helmets", "Helmets_str", "Strength", 1),
+            self.tier_text("Helmets", "Helmets_str", "Intelligence", 1),
+            self.tier_text("Helmets", "Helmets_str", "IncreasedMana", 1),
+        ]
+        text = self.build_item("Helmets", "Rare", "Imperial Greathelm", 82, mods, requires="Level 80, 115 Str")
+        res = G.grade_item(text, R)
+        self.assertEqual(res["score"]["core"], 0.0)
+        self.assertEqual(res["score"]["support_credit"], 0.0)
+        self.assertEqual(res["grade"], "C")
+
+    def test_archetype_selection_picks_best_one_and_tags_result(self):
+        def add_archetypes(data):
+            data["classes"]["Gloves"]["archetypes"] = {
+                "공격": {
+                    "tag": "공격",
+                    "core_families": ["IncreasedLife", "FireResistance", "ColdResistance", "LightningResistance", "IncreasedAttackSpeed"],
+                    "support_families": ["Strength", "Dexterity", "Intelligence"],
+                },
+                "주문": {
+                    "tag": "주문",
+                    "core_families": ["IncreasedLife", "FireResistance", "ColdResistance", "LightningResistance", "IncreasedMana"],
+                    "support_families": ["Strength", "Dexterity", "Intelligence"],
+                },
+            }
+
+        R = self.score_rules(add_archetypes)
+        mods = [
+            self.tier_text("Gloves", "Gloves_int", "IncreasedAttackSpeed", 2),
+            self.tier_text("Gloves", "Gloves_int", "FireResistance", 2),
+            self.tier_text("Gloves", "Gloves_int", "ColdResistance", 2),
+            self.tier_text("Gloves", "Gloves_int", "LightningResistance", 3),
+        ]
+        text = self.build_item("Gloves", "Rare", "Sirenscale Gloves", 82, mods, requires="Level 80, 101 Int")
+        res = G.grade_item(text, R)
+        self.assertEqual(res["archetype_tag"], "공격")
+        self.assertEqual(res["total_score"], 81)
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(len(res["score"]["archetypes"]), 2)
+        scores = {a["name"]: a["total"] for a in res["score"]["archetypes"]}
+        self.assertEqual(scores, {"공격": 81, "주문": 59})
+        # 최고 1개(공격)만 채택 → 공격 전용 옵션이 코어로 기여
+        contribs = {c["family"]: c for c in res["score_contributions"]}
+        self.assertEqual(contribs["IncreasedAttackSpeed"]["role"], "core")
+        self.assertEqual(contribs["IncreasedAttackSpeed"]["credited"], 22.0)
+        out = G.format_result(res)
+        self.assertIn("81점 S (공격)", out)
+        self.assertIn("아키타입: 공격 81점, 주문 59점", out)
+        self.assertIn("기여점수", out)
+
+    # --- 하이브리드 1개 모드 1회 계산 ------------------------------------
+    def test_hybrid_two_lines_counted_once(self):
+        R = self.score_rules()
+        parts = self.tier_text(
+            "Bows", "Bows", "LocalIncreasedPhysicalDamagePercentAndAccuracyRating", 1
+        ).split(" / ")
+        self.assertEqual(len(parts), 2)
+        mods = parts + [self.tier_text("Bows", "Bows", "PhysicalDamage", 1)]
+        text = self.build_item("Bows", "Rare", "Fanatic Bow", 82, mods)
+        res = G.grade_item(text, R)
+        hyb = [m for m in res["matches"] if m["family"] == "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"]
+        self.assertEqual(len(hyb), 1)
+        self.assertTrue(hyb[0]["hybrid"])
+        self.assertEqual(len(hyb[0]["lines"]), 2)
+        contribs = [c for c in res["score_contributions"] if c["family"] == "LocalIncreasedPhysicalDamagePercentAndAccuracyRating"]
+        self.assertEqual(len(contribs), 1)
+        self.assertTrue(contribs[0]["hybrid"])
+        # T1(30) + T1(30) = 60 — 하이브리드 2줄이 두 번 계산됐다면 90이 된다
+        self.assertEqual(res["score"]["core"], 60.0)
+        self.assertEqual(res["score"]["total"], 60)
+        self.assertEqual(sum(c["credited"] for c in res["score_contributions"]), 60.0)
+
+        # Ctrl+Alt+C 2줄 하이브리드(BaseLocalDefences)도 1회만
+        res2 = G.grade_item(self.sample_text, R)
+        bd = [c for c in res2["score_contributions"] if c["family"] == "BaseLocalDefences"]
+        self.assertEqual(len(bd), 1)
+        self.assertTrue(bd[0]["hybrid"])
+        self.assertAlmostEqual(
+            sum(c["credited"] for c in res2["score_contributions"]), res2["score"]["total_exact"], places=2
+        )
+
+    # --- ④ 상한: 불확정 티어 → B -----------------------------------------
+    def test_uncertain_tier_caps_final_grade_to_b(self):
+        R = self.score_rules()
+        mods = [
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+            "물리 피해 26~44 추가",  # T1/T2 구간 겹침 → 보수적 T2 + uncertain
+            self.tier_text("Bows", "Bows", "IncreasedAttackSpeed", 2),
+            self.tier_text("Bows", "Bows", "CriticalStrikeChanceIncrease", 1),
+        ]
+        text = self.build_item("Bows", "Rare", "Fanatic Bow", 82, mods)
+        res = G.grade_item(text, R)
+        self.assertTrue(res["uncertain"])
+        self.assertEqual(res["score"]["base_grade"], "S")  # 30+22+22+30 = 104
+        self.assertEqual(res["total_score"], 104)
+        self.assertIn("uncertain", res["score"]["applied_caps"])
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(any("불확정" in r for r in res["reasons"]))
+
+    # --- ④ 상한: iLvl 컷 → A/S는 B로, C는 C 유지 ------------------------------
+    def test_ilvl_cut_caps_a_s_to_b_but_keeps_c_as_c(self):
+        R = self.score_rules()
+        s_mods = [
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+            self.tier_text("Bows", "Bows", "PhysicalDamage", 1),
+            self.tier_text("Bows", "Bows", "IncreasedAttackSpeed", 2),
+            self.tier_text("Bows", "Bows", "CriticalStrikeChanceIncrease", 1),
+        ]
+        res_s = G.grade_item(self.build_item("Bows", "Rare", "Fanatic Bow", 70, s_mods), R)
+        self.assertFalse(res_s["uncertain"])
+        self.assertEqual(res_s["score"]["base_grade"], "S")
+        self.assertIn("ilvl_cut", res_s["score"]["applied_caps"])
+        self.assertEqual(res_s["grade"], "B")
+
+        a_mods = [
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+            self.tier_text("Bows", "Bows", "PhysicalDamage", 1),
+        ]
+        res_a = G.grade_item(self.build_item("Bows", "Rare", "Fanatic Bow", 70, a_mods), R)
+        self.assertEqual(res_a["score"]["base_grade"], "A")  # 60점
+        self.assertIn("ilvl_cut", res_a["score"]["applied_caps"])
+        self.assertEqual(res_a["grade"], "B")
+
+        # 원래 C인 템은 iLvl 컷이 걸려도 B가 되지 않고 C 그대로
+        c_mods = [
+            self.tier_text("Helmets", "Helmets_str", "IncreasedLife", 4),
+            self.tier_text("Helmets", "Helmets_str", "Intelligence", 1),
+            self.tier_text("Helmets", "Helmets_str", "IncreasedMana", 1),
+        ]
+        res_c = G.grade_item(
+            self.build_item("Helmets", "Rare", "Imperial Greathelm", 60, c_mods, requires="Level 80, 115 Str"), R
+        )
+        self.assertEqual(res_c["score"]["base_grade"], "C")
+        self.assertEqual(res_c["total_score"], 16)
+        self.assertIn("ilvl_cut", [c["code"] for c in res_c["score"]["caps"]])
+        self.assertNotIn("ilvl_cut", res_c["score"]["applied_caps"])
+        self.assertEqual(res_c["grade"], "C")
+        self.assertTrue(any("원래 등급 유지" in r for r in res_c["reasons"]))
+
+    def test_required_option_missing_caps_to_b(self):
+        R = self.score_rules()
+        # 장화 이속(MovementVelocity) 누락 → 90점 S여도 최대 B
+        mods = [
+            self.tier_text("Boots", "Boots_dex", "IncreasedLife", 1),
+            self.tier_text("Boots", "Boots_dex", "FireResistance", 1),
+            self.tier_text("Boots", "Boots_dex", "ColdResistance", 1),
+        ]
+        text = self.build_item("Boots", "Rare", "Drakeskin Boots", 82, mods, requires="Level 80, 108 Dex")
+        res = G.grade_item(text, R)
+        self.assertEqual(res["variant"], "Boots_dex")
+        self.assertEqual(res["score"]["base_grade"], "S")
+        self.assertEqual(res["score"]["missing_required"], ["MovementVelocity"])
+        self.assertIn("missing_required", res["score"]["applied_caps"])
+        self.assertEqual(res["grade"], "B")
+
+    # --- 덫 / 부적 판정 보류 -------------------------------------------
+    def test_traps_and_talismans_are_hold_not_unsupported(self):
+        for item_class in ["덫", "Traps", "부적", "Talismans"]:
+            text = self.build_item(item_class, "Rare", "Some Base", 82, ["x 1"])
+            res = G.grade_item(text, self.rules)
+            self.assertTrue(res["hold"], item_class)
+            self.assertEqual(res["status"], "hold", item_class)
+            self.assertEqual(res["grade"], "보류", item_class)
+            self.assertNotIn(res["grade"], ("?", "C"))
+            self.assertIn("판정 보류 (미지원 신규 클래스 — 추후 기준표 추가 예정)", res["grade_label"])
+            self.assertTrue(any("판정 보류" in r for r in res["reasons"]))
+            self.assertFalse(any("지원하지 않는" in r for r in res["reasons"]))
+            self.assertIn("판정 보류", G.format_result(res))
+
+    # --- 기존 룰셋(점수제 룰 미적용)에서도 점수는 계산·표시 -------------------
+    def test_legacy_rules_attach_informational_score(self):
+        res = G.grade_item(self.sample_text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["score"])
+        self.assertFalse(res["score"]["applied"])
+        self.assertIsNotNone(res["total_score"])
+        out = G.format_result(res)
+        self.assertIn("점수(참고)", out)
+        self.assertIn("기여점수", out)
+        json.dumps(res, ensure_ascii=False)  # 결과 객체는 JSON 직렬화 가능해야 한다
+
+
 class OverlayWindowsStyleTests(unittest.TestCase):
     def test_windows_style_flags(self):
         self.assertEqual(G.WIN_WS_EX_NOACTIVATE, 0x08000000)

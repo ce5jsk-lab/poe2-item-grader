@@ -764,12 +764,410 @@ def _find_essence_offer(class_rules, matched_by_family):
     return None
 
 
+# ---------------------------------------------------------------------------
+# 연속식 60% 점수제 엔진 (2026-12-19 셋톡 합의: 셰리·투들스)
+# ---------------------------------------------------------------------------
+# 적용 순서(합의 그대로):
+#   ① 아키타입(빌드 유형) 1개 확정 — `archetypes` 가 있으면 유형별로 계산해 최고 점수 1개 채택,
+#      없으면 기존 core_families/support_families 를 기본 아키타입으로 호환
+#   ② 코어 점수 — 공통 티어 배점표(T1=30/T2=22/T3=15/T4=10) + T5 이하 저티어는 줄마다 감쇠하고
+#      합산 상한(8점)을 둬서 저티어 4줄이 중티어 1줄(T4=10)을 이기지 못하게 한다
+#   ③ 서포트 인정점 = min(서포트 합, 코어 점수 × 0.6) — 코어 0점이면 서포트 인정 0점(→ C 상한),
+#      코어 19점↔21점 경계에서 점수가 튀지 않는 연속식
+#   ④ 그 뒤에 필수옵 누락(장화 이속 등)·iLvl 컷·불확정 티어(uncertain=True) 상한(B)을 씌운다.
+#      상한은 내리기만 한다 — 원래 C 인 아이템은 상한 때문에 B 가 되지 않고 C 그대로.
+DEFAULT_SCORING = {
+    "core_points": {"1": 30, "2": 22, "3": 15, "4": 10},
+    "core_low_points": {"5": 5, "6": 4},
+    "core_low_default": 3,
+    "core_low_from_tier": 5,
+    "core_low_decay": [1.0, 0.5, 0.25, 0.125],
+    "core_low_cap": 8.0,
+    "support_points": {"1": 15, "2": 11, "3": 8, "4": 5},
+    "support_low_default": 2,
+    "support_core_ratio": 0.6,
+    "cuts": {"S": 70, "A": 55, "B": 30},
+    # 점수제 등급을 실제 최종 등급으로 쓸지 여부. rules 에 `grading.scoring.enabled` 또는
+    # 클래스/변형 `archetypes` 가 정의되면 켜진다. 꺼져 있으면 기존 등급 규칙을 유지하고
+    # 점수는 참고용으로만 계산·표시한다(기존 회귀 테스트 보호).
+    "enabled": False,
+}
+
+# 부위별 필수옵(누락 시 최대 B 상한). rules 의 variant/class `required_families` 로 덮어쓸 수 있다.
+DEFAULT_REQUIRED_FAMILIES = {"Boots": ["MovementVelocity"]}
+
+GRADE_RANK = {"S": 3, "A": 2, "B": 1, "C": 0}
+ROLE_KO = {"core": "코어", "support": "서포트", "dead": "무효", "other": "기타"}
+
+# 미지원 신규 클래스(기준표 미비) → C 로 뭉개지 말고 별도 '판정 보류' 상태로 표시한다(셰리·투들스 합의).
+HOLD_CLASS_ALIASES = {"덫", "함정", "trap", "traps", "부적", "talisman", "talismans"}
+HOLD_GRADE = "보류"
+HOLD_LABEL = "판정 보류 (미지원 신규 클래스 — 추후 기준표 추가 예정)"
+
+
+def is_hold_class(item_class):
+    """`덫`/`Traps`, `부적`/`Talismans` 처럼 기준표가 아직 없는 신규 클래스인지."""
+    if not item_class:
+        return False
+    s = re.sub(r"\s+", "", unicodedata.normalize("NFC", str(item_class))).lower()
+    return s in HOLD_CLASS_ALIASES
+
+
+def merge_scoring_config(rules=None):
+    """DEFAULT_SCORING 에 rules 의 `grading.scoring`(또는 `scoring`) 설정을 덮어쓴다."""
+    cfg = {k: (v.copy() if isinstance(v, (dict, list)) else v) for k, v in DEFAULT_SCORING.items()}
+    raw = None
+    if rules is not None:
+        grading = rules.data.get("grading") or {}
+        raw = grading.get("scoring") or rules.data.get("scoring")
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+                merged = dict(cfg[k])
+                merged.update(v)
+                cfg[k] = merged
+            elif isinstance(v, list) and isinstance(cfg.get(k), list):
+                cfg[k] = list(v)
+            else:
+                cfg[k] = v
+    return cfg
+
+
+def _tier_points(table, tier, default=None):
+    if not isinstance(table, dict):
+        return default
+    if tier in table:
+        return float(table[tier])
+    key = str(tier)
+    if key in table:
+        return float(table[key])
+    return default
+
+
+def support_credit(core_score, support_sum, ratio=0.6):
+    """서포트 인정점 = min(서포트 합, 코어 점수 × ratio). 코어 0이면 0(연속식)."""
+    core_score = float(core_score or 0.0)
+    support_sum = float(support_sum or 0.0)
+    if core_score <= 0 or support_sum <= 0:
+        return 0.0
+    return min(support_sum, core_score * float(ratio))
+
+
+def grade_from_total(total, cuts=None):
+    """총점 → 점수제 등급(S/A/B/C). 표시 총점(반올림 정수)과 같은 값으로 판정한다."""
+    cuts = cuts or DEFAULT_SCORING["cuts"]
+    t = float(int(round(float(total or 0.0))))
+    if t >= float(cuts.get("S", 70)):
+        return "S"
+    if t >= float(cuts.get("A", 55)):
+        return "A"
+    if t >= float(cuts.get("B", 30)):
+        return "B"
+    return "C"
+
+
+def compute_score(matches, core_families, support_families, dead_families=None, cfg=None):
+    """매칭된 모드들 → 코어/서포트 인정점/총점/옵션별 기여점수.
+
+    - 패밀리 단위로 1회만 계산한다(하이브리드 2줄은 매칭 레코드 1개 = 1개 모드, 이중 계산 없음).
+    - T5 이하 코어는 줄마다 감쇠(100%→50%→25%…) + 합산 상한(기본 8점).
+    - 서포트 인정점은 min(서포트 합, 코어 × 0.6) 비례 배분.
+    """
+    cfg = cfg or merge_scoring_config(None)
+    core_set = set(core_families or [])
+    sup_set = set(support_families or [])
+    dead_set = set(dead_families or [])
+
+    by_family = {}
+    for m in matches or []:
+        fam = m.get("family")
+        if fam is None:
+            continue
+        prev = by_family.get(fam)
+        if prev is None or int(m.get("tier", 99)) < int(prev.get("tier", 99)):
+            by_family[fam] = m
+
+    records = []
+    for fam, m in by_family.items():
+        tier = int(m.get("tier", 99))
+        records.append(
+            {
+                "family": fam,
+                "tier": tier,
+                "hybrid": bool(m.get("hybrid")),
+                "lines": list(m.get("lines") or []),
+                "role": "other",
+                "points": 0.0,
+                "credited": 0.0,
+            }
+        )
+
+    low_from = int(cfg.get("core_low_from_tier", 5))
+    core_high = 0.0
+    core_low = []
+    sup_recs = []
+    for rec in records:
+        fam = rec["family"]
+        tier = rec["tier"]
+        if fam in core_set:
+            rec["role"] = "core"
+            pts = _tier_points(cfg.get("core_points"), tier)
+            if pts is not None and tier < low_from:
+                rec["points"] = pts
+                rec["credited"] = pts
+                core_high += pts
+            else:
+                core_low.append(rec)
+        elif fam in sup_set:
+            rec["role"] = "support"
+            pts = _tier_points(cfg.get("support_points"), tier)
+            if pts is None or tier >= low_from:
+                pts = float(cfg.get("support_low_default", 2))
+            rec["points"] = pts
+            sup_recs.append(rec)
+        elif fam in dead_set:
+            rec["role"] = "dead"
+
+    # ② 코어 저티어(T5 이하): 줄마다 감쇠 + 합산 상한
+    core_low.sort(key=lambda r: (r["tier"], r["family"]))
+    decay = list(cfg.get("core_low_decay") or [1.0])
+    weighted = []
+    for i, rec in enumerate(core_low):
+        base = _tier_points(cfg.get("core_low_points"), rec["tier"])
+        if base is None:
+            base = float(cfg.get("core_low_default", 3))
+        w = float(decay[min(i, len(decay) - 1)])
+        weighted.append(float(base) * w)
+    raw_low = sum(weighted)
+    cap_low = float(cfg.get("core_low_cap", 8.0))
+    scale = (cap_low / raw_low) if (raw_low > cap_low and raw_low > 0) else 1.0
+    for rec, wv in zip(core_low, weighted):
+        rec["points"] = wv
+        rec["credited"] = wv * scale
+    core_score = core_high + sum(r["credited"] for r in core_low)
+
+    # ③ 서포트 인정점 = min(서포트 합, 코어 × 0.6)
+    sup_sum = sum(r["points"] for r in sup_recs)
+    credit = support_credit(core_score, sup_sum, cfg.get("support_core_ratio", 0.6))
+    if sup_sum > 0 and credit > 0:
+        for rec in sup_recs:
+            rec["credited"] = rec["points"] * (credit / sup_sum)
+    else:
+        for rec in sup_recs:
+            rec["credited"] = 0.0
+
+    total_exact = core_score + credit
+    records.sort(key=lambda r: (-r["credited"], r["tier"], r["family"]))
+    return {
+        "core": round(core_score, 4),
+        "support_raw": round(sup_sum, 4),
+        "support_credit": round(credit, 4),
+        "total_exact": round(total_exact, 4),
+        "total": int(round(total_exact)),
+        "contributions": records,
+    }
+
+
+def resolve_archetypes(cls, variant):
+    """① 아키타입 목록 확정. `archetypes` 가 없으면 기존 core/support 를 기본 아키타입으로 호환."""
+    raw = None
+    if isinstance(variant.get("archetypes"), (dict, list)) and variant.get("archetypes"):
+        raw = variant["archetypes"]
+    elif isinstance(cls.get("archetypes"), (dict, list)) and cls.get("archetypes"):
+        raw = cls["archetypes"]
+    archs = []
+    if isinstance(raw, dict):
+        items = list(raw.items())
+    elif isinstance(raw, list):
+        items = [(None, spec) for spec in raw]
+    else:
+        items = []
+    for idx, (key, spec) in enumerate(items):
+        if isinstance(spec, dict):
+            core = spec.get("core_families") or []
+            sup = spec.get("support_families") or []
+            dead = spec.get("dead_families") or []
+            tag = spec.get("tag") or spec.get("name") or key
+            name = spec.get("name") or key or tag or ("archetype%d" % (idx + 1))
+        elif isinstance(spec, (list, tuple)):
+            core = list(spec)
+            sup = []
+            dead = []
+            tag = key
+            name = key or ("archetype%d" % (idx + 1))
+        else:
+            continue
+        archs.append(
+            {
+                "name": name,
+                "tag": tag,
+                "core_families": set(core),
+                "support_families": set(sup),
+                "dead_families": set(dead),
+                "explicit": True,
+            }
+        )
+    if archs:
+        return archs, True
+    core = set(variant.get("core_families") or cls.get("core_families") or [])
+    sup = set(cls.get("support_families") or [])
+    dead = set(cls.get("dead_families") or [])
+    return (
+        [
+            {
+                "name": "기본",
+                "tag": None,
+                "core_families": core,
+                "support_families": sup,
+                "dead_families": dead,
+                "explicit": False,
+            }
+        ],
+        False,
+    )
+
+
+def score_item_matches(cls, variant, matches, rules=None, cfg=None):
+    """아키타입별로 점수를 계산해 최고 점수 1개를 채택한다(합산 금지)."""
+    cfg = cfg or merge_scoring_config(rules)
+    archs, explicit = resolve_archetypes(cls, variant)
+    results = []
+    for a in archs:
+        r = compute_score(matches, a["core_families"], a["support_families"], a["dead_families"], cfg)
+        r["archetype"] = a["name"]
+        r["tag"] = a["tag"]
+        results.append(r)
+    best = results[0]
+    for r in results[1:]:
+        if r["total_exact"] > best["total_exact"]:
+            best = r
+    summary = [
+        {
+            "name": r["archetype"],
+            "tag": r["tag"],
+            "total": r["total"],
+            "total_exact": r["total_exact"],
+            "grade": grade_from_total(r["total"], cfg.get("cuts")),
+        }
+        for r in results
+    ]
+    return {
+        "best": best,
+        "archetypes": summary,
+        "explicit": explicit,
+        "cuts": dict(cfg.get("cuts") or DEFAULT_SCORING["cuts"]),
+        "support_ratio": float(cfg.get("support_core_ratio", 0.6)),
+    }
+
+
+def _public_score_state(state):
+    """결과 JSON 에 싣는 점수 상세(내부 set 등은 제거)."""
+    best = state["best"]
+    return {
+        "applied": bool(state.get("score_applied")),
+        "engine": "score" if state.get("score_applied") else "legacy",
+        "total": best["total"],
+        "total_exact": best["total_exact"],
+        "core": best["core"],
+        "support_raw": best["support_raw"],
+        "support_credit": best["support_credit"],
+        "base_grade": state.get("base_grade"),
+        "archetype": best.get("archetype"),
+        "archetype_tag": best.get("tag"),
+        "archetype_explicit": bool(state.get("explicit")),
+        "archetypes": state.get("archetypes") or [],
+        "required_families": state.get("required_families") or [],
+        "missing_required": state.get("missing_required") or [],
+        "caps": state.get("caps") or [],
+        "applied_caps": state.get("applied_caps") or [],
+        "cuts": state.get("cuts") or dict(DEFAULT_SCORING["cuts"]),
+        "support_ratio": state.get("support_ratio", 0.6),
+        "contributions": best["contributions"],
+    }
+
+
+def required_families_for(canonical, cls, variant):
+    req = variant.get("required_families") or cls.get("required_families")
+    if req:
+        return list(req)
+    return list(DEFAULT_REQUIRED_FAMILIES.get(canonical, []))
+
+
+def compute_caps(ilvl_below, ilvl, cut_t2, uncertain, missing_required):
+    """④ 점수 뒤에 씌우는 상한 목록(모두 최대 B). 내리기만 한다."""
+    caps = []
+    if missing_required:
+        caps.append(
+            {
+                "code": "missing_required",
+                "grade": "B",
+                "families": list(missing_required),
+                "label": "필수옵 누락: %s — 최대 B" % ", ".join(missing_required),
+            }
+        )
+    if ilvl_below:
+        caps.append(
+            {
+                "code": "ilvl_cut",
+                "grade": "B",
+                "label": "iLvl 컷 미달 (%s < %s) — 최대 B" % (ilvl, cut_t2),
+            }
+        )
+    if uncertain:
+        caps.append(
+            {
+                "code": "uncertain",
+                "grade": "B",
+                "label": "불확정 티어 포함 — 최대 B",
+            }
+        )
+    return caps
+
+
+def apply_grade_caps(grade, caps):
+    """상한을 순서대로 적용해 내리기만 한다(C 는 B 가 되지 않는다)."""
+    g = grade
+    applied = []
+    for cap in caps or []:
+        cap_grade = cap.get("grade", "B")
+        if GRADE_RANK.get(g, -1) > GRADE_RANK.get(cap_grade, 0):
+            g = cap_grade
+            applied.append(cap)
+    return g, applied
+
+
+def _fmt_pts(v):
+    v = float(v or 0.0)
+    if abs(v - round(v)) < 0.05:
+        return "%d" % int(round(v))
+    return ("%.1f" % v).rstrip("0").rstrip(".")
+
+
+def _score_actions(grade, rarity):
+    if rarity == "magic":
+        if grade == "S":
+            return ["제왕(매직→희귀) 또는 에센스"]
+        if grade == "A":
+            return ["에센스(매직→희귀) 또는 제왕"]
+        if grade == "B":
+            return ["애매·보류 — 확장(Augment)/제왕 후 재평가"]
+        return ["패스 — 버림/상점행"]
+    if grade == "S":
+        return ["시세 검색 후보 — 시세 확인 후 판매 / 엑잘(빈 접두·접미) 제작 판단"]
+    if grade == "A":
+        return ["시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인"]
+    if grade == "B":
+        return ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    return ["패스 — 버림/상점행"]
+
+
 # 1차 유효옵·티어 감별기 문구 — 시세(가격)를 단정하지 않는다.
 GRADE_LABELS_UI = {
     "S": "시세 검색 후보 (S)",
     "A": "시세 검색 후보 (A)",
     "B": "애매·보류 (B)",
     "C": "패스 (C)",
+    HOLD_GRADE: HOLD_LABEL,
 }
 
 
@@ -781,6 +1179,8 @@ def grade_item(raw_text, rules):
         "grade_label": "판정 불가",
         "blocked": False,
         "block_reason": None,
+        "hold": False,
+        "status": None,
         "reasons": [],
         "actions": [],
         "matches": [],
@@ -789,6 +1189,10 @@ def grade_item(raw_text, rules):
         "copy_mode": item.get("copy_mode"),
         "weapon_dps": compute_weapon_dps(raw_text),
         "essence": None,
+        "total_score": None,
+        "archetype_tag": None,
+        "score": None,
+        "score_contributions": None,
         "item": {
             "item_class": item.get("item_class"),
             "rarity": item.get("rarity"),
@@ -805,6 +1209,17 @@ def grade_item(raw_text, rules):
     }
     if not item.get("item_class") or not item.get("rarity"):
         out["reasons"].append("PoE2 아이템 텍스트가 아닙니다 (Item Class / Rarity 없음)")
+        return out
+
+    # 덫(Traps)·부적(Talismans): 기준표 미비 신규 클래스 → C로 뭉개지 말고 '판정 보류' 별도 상태
+    if is_hold_class(item["item_class"]):
+        out["grade"] = HOLD_GRADE
+        out["grade_label"] = HOLD_LABEL
+        out["hold"] = True
+        out["status"] = "hold"
+        out["hold_class"] = item["item_class"]
+        out["reasons"].append(HOLD_LABEL)
+        out["actions"].append("임시 보관 — 기준표 추가 후 재판정 (시세는 별도 확인)")
         return out
 
     canonical = rules.canonical_class(item["item_class"])
@@ -860,6 +1275,19 @@ def grade_item(raw_text, rules):
 
     ilvl_below = ilvl is not None and cut_t2 is not None and ilvl < cut_t2
 
+    # --- 연속식 60% 점수제: 아키타입 1개 → 코어 → 서포트 인정점 → (등급은 아래에서 상한과 함께 확정) ---
+    cfg = merge_scoring_config(rules)
+    score_state = None
+    if rarity in ("rare", "magic"):
+        score_state = score_item_matches(cls, variant, matches, rules, cfg)
+        required = required_families_for(canonical, cls, variant)
+        missing_required = [f for f in required if f not in by_family]
+        score_state["required_families"] = required
+        score_state["missing_required"] = missing_required
+        score_state["caps"] = compute_caps(ilvl_below, ilvl, cut_t2, out["uncertain"], missing_required)
+        score_state["base_grade"] = grade_from_total(score_state["best"]["total"], cfg.get("cuts"))
+        score_state["score_applied"] = bool(cfg.get("enabled") or score_state["explicit"])
+
     # --- 타락/분열 최우선 차단 -------------------------------------------
     blocked = bool(item.get("corrupted") or item.get("fractured"))
     block_reason = None
@@ -892,29 +1320,113 @@ def grade_item(raw_text, rules):
     else:  # rare
         grade, reasons, actions = _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, item, variant)
 
-    # 단독 S 는 ilvl 컷/베이스 게이트 예외로 유지
-    standalone_hit, standalone_mod = _standalone_hit(cls.get("standalone_s"), by_family)
-    if standalone_hit and not blocked and ilvl_below:
-        grade = "B"
-        reasons.append("ilvl 컷 미달 (핵심 T2 컷 iLvl %s): 상위 조합 불가 — 단독 S 옵션은 있음" % cut_t2)
-
-    # 베이스 게이트: S는 상위 베이스에서만
-    if not blocked and grade == "S" and rarity in ("rare", "magic"):
-        if not _is_top_base(item, variant.get("top_bases") or []):
-            grade = "A"
-            reasons.append("상위 엔드게임 베이스가 아니어서 S→A로 조정")
-
-    if ilvl_below and not blocked:
-        reasons.append("ilvl %s < 핵심 T2 컷 iLvl %s" % (ilvl, cut_t2))
-
-    # 겹침 보수 판정 표시: 낙관 티어 대신 낮은 쪽(큰 번호)을 채택했음을 이유에 남긴다.
-    for m in matches:
-        if m.get("uncertain"):
-            alts = ", ".join("%s T%d" % (a["family"], a["tier"]) for a in (m.get("alternatives") or []))
-            reasons.append(
-                "티어 겹침 불확정 — 보수적 T%d 채택%s"
-                % (m["tier"], (" (다른 후보: %s)" % alts) if alts else "")
+    if score_state is not None and score_state.get("score_applied"):
+        # ①~④ 합의 순서: 점수(아키타입 1개·코어 감쇠·서포트 60%) → 상한(필수옵·iLvl·불확정) → 베이스 게이트
+        sb = score_state["best"]
+        cuts = score_state.get("cuts") or DEFAULT_SCORING["cuts"]
+        # 타락/분열은 제작 불가(X) 오버라이드라 상한을 씌우기 전의 원본 등급을 남긴다.
+        grade, applied_caps = apply_grade_caps(
+            score_state["base_grade"], score_state["caps"] if not blocked else []
+        )
+        base_gate = False
+        if grade == "S" and rarity in ("rare", "magic"):
+            if not _is_top_base(item, variant.get("top_bases") or []):
+                grade = "A"
+                base_gate = True
+        tagtxt = (" (%s)" % sb["tag"]) if sb.get("tag") else ""
+        reasons = [
+            "점수제 총점 %d점%s — 코어 %s + 서포트 인정 %s (서포트 합 %s, 상한 코어×%s) · 컷 S%d/A%d/B%d"
+            % (
+                sb["total"],
+                tagtxt,
+                _fmt_pts(sb["core"]),
+                _fmt_pts(sb["support_credit"]),
+                _fmt_pts(sb["support_raw"]),
+                _fmt_pts(cfg.get("support_core_ratio", 0.6)),
+                int(cuts.get("S", 70)),
+                int(cuts.get("A", 55)),
+                int(cuts.get("B", 30)),
             )
+        ]
+        if score_state.get("explicit") and len(score_state.get("archetypes") or []) > 1:
+            reasons.append(
+                "아키타입 %d개 중 최고 1개 채택: %s (%s)"
+                % (
+                    len(score_state["archetypes"]),
+                    sb.get("tag") or sb.get("archetype"),
+                    ", ".join(
+                        "%s %d점" % ((a.get("tag") or a.get("name")), a["total"]) for a in score_state["archetypes"]
+                    ),
+                )
+            )
+        for c in sb["contributions"]:
+            if c["role"] in ("core", "support") and (c["points"] > 0 or c["credited"] > 0):
+                if c["role"] == "support" and abs(c["credited"] - c["points"]) > 1e-9:
+                    reasons.append(
+                        "%s T%d [서포트] +%s → 인정 +%s"
+                        % (c["family"], c["tier"], _fmt_pts(c["points"]), _fmt_pts(c["credited"]))
+                    )
+                else:
+                    reasons.append(
+                        "%s T%d [%s] +%s"
+                        % (c["family"], c["tier"], ROLE_KO.get(c["role"], c["role"]), _fmt_pts(c["credited"]))
+                    )
+        for cap in applied_caps:
+            reasons.append("상한 적용: " + cap["label"])
+        score_state["applied_caps"] = [c.get("code") for c in applied_caps]
+        if ilvl_below and not any(c.get("code") == "ilvl_cut" for c in applied_caps):
+            reasons.append("ilvl %s < 핵심 T2 컷 iLvl %s (상한 B — 원래 등급 유지)" % (ilvl, cut_t2))
+        if base_gate:
+            reasons.append("상위 엔드게임 베이스가 아니어서 S→A로 조정")
+        for m in matches:
+            if m.get("uncertain"):
+                alts = ", ".join("%s T%d" % (a["family"], a["tier"]) for a in (m.get("alternatives") or []))
+                reasons.append(
+                    "티어 겹침 불확정 — 보수적 T%d 채택%s"
+                    % (m["tier"], (" (다른 후보: %s)" % alts) if alts else "")
+                )
+        actions = _score_actions(grade, rarity)
+        if rarity == "magic" and len(by_family) <= 1 and grade in ("A", "B"):
+            actions = ["확장(Augment) 후 재평가"]
+            if essence:
+                reasons.append("에센스 후보: %s (%s)" % (essence["name_kr"], essence["note"]))
+    else:
+        # 기존 등급 규칙(점수제 룰이 꺼진 동안의 호환 경로) — 새 상한은 내리기만 적용한다.
+        # 단독 S 는 ilvl 컷/베이스 게이트 예외로 유지
+        standalone_hit, standalone_mod = _standalone_hit(cls.get("standalone_s"), by_family)
+        if standalone_hit and not blocked and ilvl_below:
+            grade = "B"
+            reasons.append("ilvl 컷 미달 (핵심 T2 컷 iLvl %s): 상위 조합 불가 — 단독 S 옵션은 있음" % cut_t2)
+
+        # 베이스 게이트: S는 상위 베이스에서만
+        if not blocked and grade == "S" and rarity in ("rare", "magic"):
+            if not _is_top_base(item, variant.get("top_bases") or []):
+                grade = "A"
+                reasons.append("상위 엔드게임 베이스가 아니어서 S→A로 조정")
+
+        if score_state is not None and not blocked:
+            grade, applied_caps = apply_grade_caps(grade, score_state["caps"])
+            for cap in applied_caps:
+                reasons.append("상한 적용: " + cap["label"])
+            score_state["applied_caps"] = [c.get("code") for c in applied_caps]
+
+        if ilvl_below and not blocked:
+            reasons.append("ilvl %s < 핵심 T2 컷 iLvl %s" % (ilvl, cut_t2))
+
+        # 겹침 보수 판정 표시: 낙관 티어 대신 낮은 쪽(큰 번호)을 채택했음을 이유에 남긴다.
+        for m in matches:
+            if m.get("uncertain"):
+                alts = ", ".join("%s T%d" % (a["family"], a["tier"]) for a in (m.get("alternatives") or []))
+                reasons.append(
+                    "티어 겹침 불확정 — 보수적 T%d 채택%s"
+                    % (m["tier"], (" (다른 후보: %s)" % alts) if alts else "")
+                )
+
+    if score_state is not None:
+        out["score"] = _public_score_state(score_state)
+        out["total_score"] = score_state["best"]["total"]
+        out["archetype_tag"] = score_state["best"].get("tag")
+        out["score_contributions"] = score_state["best"]["contributions"]
 
     # --- 타락/분열 오버라이드 ---
     if blocked:
@@ -1288,6 +1800,7 @@ class GraderOverlay:
             "C": ("#9e9e9e", "#1e1e1e"),
             "X": ("#ff5252", "#2b0000"),
             "고유": ("#c084fc", "#1e0a2b"),
+            HOLD_GRADE: ("#ffb74d", "#2b1a00"),
         }
         fg, bg = colors.get(res["grade"], ("#e0e0e0", "#202020"))
         top = tk.Toplevel(self.root)
@@ -1301,7 +1814,12 @@ class GraderOverlay:
         tk.Label(head, text=res["grade"], bg=bg, fg=fg, font=("Malgun Gothic", 38, "bold")).pack(side="left")
         title = res.get("grade_label") or ""
         item = res.get("item") or {}
-        sub = "%s · %s · iLvl %s" % (item.get("base") or item.get("name") or "?", res.get("canonical_class") or "", item.get("item_level"))
+        sc = res.get("score") or {}
+        score_badge = ""
+        if sc:
+            tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
+            score_badge = " · %d점%s" % (sc.get("total", 0), tag)
+        sub = "%s · %s · iLvl %s%s" % (item.get("base") or item.get("name") or "?", res.get("canonical_class") or "", item.get("item_level"), score_badge)
         tk.Label(head, text="%s\n%s" % (title, sub), bg=bg, fg="#ffffff", justify="left", font=("Malgun Gothic", 14, "bold")).pack(side="left", padx=(12, 0))
         body = tk.Frame(outer, bg=bg)
         body.pack(fill="x", padx=14, pady=(4, 12))
@@ -1311,6 +1829,22 @@ class GraderOverlay:
             if dps.get("cdps", 0) > 0:
                 dps_txt += "  (카오스 %.1f)" % dps["cdps"]
             tk.Label(body, text=dps_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
+        if sc:
+            tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
+            sc_txt = "%d점%s  |  코어 %s + 서포트 인정 %s" % (
+                sc.get("total", 0),
+                tag,
+                _fmt_pts(sc.get("core")),
+                _fmt_pts(sc.get("support_credit")),
+            )
+            top_contribs = [
+                "%s T%d +%s" % (c["family"], c["tier"], _fmt_pts(c["credited"]))
+                for c in (sc.get("contributions") or [])
+                if c.get("credited", 0) > 0
+            ][:4]
+            if top_contribs:
+                sc_txt += "\n" + " · ".join(top_contribs)
+            tk.Label(body, text=sc_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13, "bold")).pack(fill="x", pady=(0, 5))
         for r in (res.get("reasons") or [])[:5]:
             tk.Label(body, text="· " + r, bg=bg, fg="#f0f0f0", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13)).pack(fill="x", pady=(1, 1))
         for a in (res.get("actions") or [])[:2]:
@@ -1355,6 +1889,67 @@ class GraderOverlay:
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+def _format_score_lines(res):
+    sc = res.get("score")
+    if not sc:
+        return []
+    lines = []
+    tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
+    if sc.get("applied"):
+        lines.append(
+            "점수: %d점 %s%s | 코어 %s + 서포트 인정 %s (서포트 합 %s, 상한 코어×%s)"
+            % (
+                sc.get("total", 0),
+                res.get("grade"),
+                tag,
+                _fmt_pts(sc.get("core")),
+                _fmt_pts(sc.get("support_credit")),
+                _fmt_pts(sc.get("support_raw")),
+                _fmt_pts(sc.get("support_ratio", 0.6)),
+            )
+        )
+    else:
+        lines.append(
+            "점수(참고): %d점%s | 코어 %s + 서포트 인정 %s · 점수제 등급 %s (점수제 룰 미적용 — 기존 등급 기준)"
+            % (
+                sc.get("total", 0),
+                tag,
+                _fmt_pts(sc.get("core")),
+                _fmt_pts(sc.get("support_credit")),
+                sc.get("base_grade") or "?",
+            )
+        )
+    if sc.get("archetype_explicit") and len(sc.get("archetypes") or []) > 1:
+        lines.append(
+            "아키타입: "
+            + ", ".join("%s %d점" % ((a.get("tag") or a.get("name")), a["total"]) for a in sc["archetypes"])
+        )
+    contribs = sc.get("contributions") or []
+    if contribs:
+        lines.append("기여점수:")
+        for c in contribs:
+            role = ROLE_KO.get(c["role"], c["role"])
+            hyb = " (하이브리드 1모드)" if c.get("hybrid") else ""
+            if c["role"] == "support":
+                if abs(c["credited"] - c["points"]) > 1e-9:
+                    lines.append(
+                        "  · %s T%d [%s] +%s → 인정 +%s%s"
+                        % (c["family"], c["tier"], role, _fmt_pts(c["points"]), _fmt_pts(c["credited"]), hyb)
+                    )
+                else:
+                    lines.append("  · %s T%d [%s] +%s%s" % (c["family"], c["tier"], role, _fmt_pts(c["points"]), hyb))
+            elif c["role"] == "core":
+                lines.append("  · %s T%d [%s] +%s%s" % (c["family"], c["tier"], role, _fmt_pts(c["credited"]), hyb))
+            else:
+                lines.append("  · %s T%d [%s] +0%s" % (c["family"], c["tier"], role, hyb))
+    caps = sc.get("caps") or []
+    applied = set(sc.get("applied_caps") or [])
+    shown = [c for c in caps if c.get("code") in applied] if applied else []
+    if shown:
+        lines.append("상한 적용: " + " | ".join(c.get("label", "") for c in shown))
+    return lines
+
+
 def format_result(res):
     lines = []
     lines.append("등급: %s (%s)" % (res.get("grade"), res.get("grade_label")))
@@ -1368,6 +1963,7 @@ def format_result(res):
         lines.append("변형: %s" % res.get("variant"))
     if res.get("ilvl_cut"):
         lines.append("ilvl 컷: %s / %s" % (res["ilvl_cut"].get("core_t1"), res["ilvl_cut"].get("core_t2")))
+    lines.extend(_format_score_lines(res))
     if res.get("matches"):
         lines.append("매칭 옵션:")
         for m in res["matches"]:
