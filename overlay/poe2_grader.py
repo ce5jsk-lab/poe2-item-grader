@@ -1577,6 +1577,30 @@ SLOT_FAMILY_WEIGHTS = {
     },
 }
 
+# 슬롯별 등급 컷(2026-12-20 주인님 확정: 활 S와 반지 S는 기준이 다르다).
+# 무기는 물리%·플랫·공속·젬레벨 등 코어가 겹겹이 쌓여 총점이 100을 쉽게 넘고
+# (실측 미러 활 143점), 반지·장화·허리띠는 가격 코어 칸이 적어 같은 총점의
+# 희귀도가 다르다. 그래서 S컷(무기는 A컷도)만 슬롯별로 나누고, B컷 30은 전 슬롯 유지한다
+# A컷을 장화·목걸이에서 움직이면 확정 경계(장화 52점 B, 목걸이 저항 55점 A)가 깨져서다.
+# (T1 코어 단독 30점=B라는 확정 경계와 단독 핵심 옵션 하한을 깨지 않기 위해서다).
+# 수치는 실거래 분포 검증값이 아닌 1차 추정치이며 샘플이 쌓이면 조정한다.
+_WEAPON_CUTS = {"S": 80, "A": 60, "B": 30}
+_OFFHAND_CUTS = {"S": 75, "A": 55, "B": 30}
+_ARMOUR_CUTS = {"S": 70, "A": 55, "B": 30}
+_SMALL_CUTS = {"S": 65, "A": 55, "B": 30}
+SLOT_CUTS = {
+    **{c: dict(_WEAPON_CUTS) for c in (
+        "Bows", "Crossbows", "Spears", "Quarterstaves", "One Hand Swords",
+        "Two Hand Swords", "One Hand Axes", "Two Hand Axes", "One Hand Maces",
+        "Two Hand Maces", "Claws", "Daggers", "Flails", "Traps", "Talismans",
+        "Wands", "Staves", "Sceptres")},
+    **{c: dict(_OFFHAND_CUTS) for c in (
+        "Quivers", "Foci", "Tower Shields", "Targes", "Bucklers", "Crest Shields",
+        "Amulets")},
+    **{c: dict(_ARMOUR_CUTS) for c in ("Helmets", "Body Armours", "Gloves")},
+    **{c: dict(_SMALL_CUTS) for c in ("Boots", "Belts", "Rings")},
+}
+
 DEFAULT_SCORING = {
     "core_points": {"1": 30, "2": 22, "3": 15, "4": 10},
     "core_low_points": {"5": 5, "6": 4},
@@ -1656,6 +1680,8 @@ DEFAULT_SCORING = {
         "standout_min_points": 22,
     },
     "cuts": {"S": 70, "A": 55, "B": 30},
+    # 슬롯별 등급 컷: 전역 cuts보다 우선한다(cuts_for_slot). B컷은 전 슬롯 30 유지.
+    "slot_cuts": SLOT_CUTS,
     # 원소 저항 합산 기여점 상한 — 원소 저항 3줄만으로 A가 되지 않게 B(30점)에 머문다.
     # 카오스 저항은 상한에서 분리한다(2026-12-19 주인님 승인): 1티어 24~27%로 수치가 낮고
     # 붙을 확률이 원소 저항의 1/4이라 희귀한데, 상한에 묶이면 원소 저항에 묻혀 깎였다.
@@ -1956,6 +1982,9 @@ def merge_scoring_config(rules=None):
     cfg["slot_family_weights"] = {
         slot: dict(weights) for slot, weights in (cfg.get("slot_family_weights") or {}).items()
     }
+    cfg["slot_cuts"] = {
+        slot: dict(cuts) for slot, cuts in (cfg.get("slot_cuts") or {}).items()
+    }
     raw = None
     if rules is not None:
         grading = rules.data.get("grading") or {}
@@ -1965,7 +1994,7 @@ def merge_scoring_config(rules=None):
             if k in ("single_core_b_allowlist", "paired_core_gates") and isinstance(v, (dict, list)):
                 # 예외표·짝 조건 게이트 표는 통째로 덮어쓴다(중간에 빈 표로 끌 수도 있게).
                 cfg[k] = dict(v) if isinstance(v, dict) else list(v)
-            elif k == "slot_family_weights" and isinstance(v, dict):
+            elif k in ("slot_family_weights", "slot_cuts") and isinstance(v, dict):
                 # 슬롯→패밀리 2단계 표라 슬롯 단위로 통째 교체하지 않고 패밀리 단위로 덮는다.
                 merged = {slot: dict(w) for slot, w in (cfg.get(k) or {}).items()}
                 for slot, weights in v.items():
@@ -2015,6 +2044,15 @@ def grade_from_total(total, cuts=None):
         return "B"
     return "C"
 
+
+def cuts_for_slot(cfg=None, canonical=None):
+    """슬롯별 등급 컷. 슬롯 표에 있으면 그 값을, 없으면 전역 cuts를 쓴다."""
+    cfg = cfg or merge_scoring_config(None)
+    base = dict(cfg.get("cuts") or DEFAULT_SCORING["cuts"])
+    slot = (cfg.get("slot_cuts") or {}).get(canonical)
+    if isinstance(slot, dict):
+        base.update(slot)
+    return base
 
 def _allocate_rounded(weights, target, step=1.0):
     """가중치 비례 배분하되 반올림 오차가 누적되지 않도록 최대잔여법으로 합계를 target 에 정확히 맞춘다.
@@ -3037,7 +3075,7 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
                 {ln for m in excluded for ln in (m.get("lines") or [])}
             )
             r["base_grade"], r["allowlist_promoted"] = grade_with_allowlist(
-                r["total"], r.get("single_core_allowlist"), cfg.get("cuts"), r.get("paired_gate_block")
+                r["total"], r.get("single_core_allowlist"), cuts_for_slot(cfg, canonical), r.get("paired_gate_block")
             )
             results.append(r)
     # 최고 1개 채택: 등급이 높은 쪽 우선(단일 코어 예외 승격 포함), 같으면 총점 우선.
@@ -3086,7 +3124,8 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
         "best": best,
         "archetypes": summary,
         "explicit": explicit,
-        "cuts": dict(cfg.get("cuts") or DEFAULT_SCORING["cuts"]),
+        "cuts": cuts_for_slot(cfg, canonical),
+        "slot_cuts": {slot: dict(c) for slot, c in (cfg.get("slot_cuts") or {}).items()},
         "support_ratio": float(cfg.get("support_core_ratio", 0.6)),
     }
 
@@ -3434,6 +3473,7 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
         "caps": state.get("caps") or [],
         "applied_caps": state.get("applied_caps") or [],
         "cuts": state.get("cuts") or dict(DEFAULT_SCORING["cuts"]),
+        "slot_cuts": state.get("slot_cuts") or {},
         "support_ratio": state.get("support_ratio", 0.6),
         "defence_decay": best.get("defence_decay"),
         "defence_cap": best.get("defence_cap"),
@@ -3835,7 +3875,7 @@ def grade_item(raw_text, rules):
         score_state["caps"] = compute_caps(ilvl_below, ilvl, cut_t2, out["uncertain"], missing_required)
         sb0 = score_state["best"]
         score_state["base_grade"], score_state["allowlist_promoted"] = grade_with_allowlist(
-            sb0["total"], sb0.get("single_core_allowlist"), cfg.get("cuts"), sb0.get("paired_gate_block")
+            sb0["total"], sb0.get("single_core_allowlist"), cuts_for_slot(cfg, canonical), sb0.get("paired_gate_block")
         )
         score_state["score_applied"] = bool(cfg.get("enabled") or score_state["explicit"])
     # 거짓 양성 감사 3차: 베이스 방어 수치가 상위 베이스 대비 크게 낮으면

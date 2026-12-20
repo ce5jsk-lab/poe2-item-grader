@@ -3086,6 +3086,24 @@ class FamilyWeightAndFoundationTests(unittest.TestCase):
         cfg = G.merge_scoring_config(self.rules)
         self.assertEqual(cfg["slot_family_weights"], G.SLOT_FAMILY_WEIGHTS)
 
+    def test_slot_cuts_differ_by_slot(self):
+        # 주인님 확정: 활 S와 반지 S는 기준이 다르다. B컷 30은 전 슬롯 유지.
+        cfg = G.merge_scoring_config(self.rules)
+        self.assertEqual(G.cuts_for_slot(cfg, "Bows"), {"S": 80, "A": 60, "B": 30})
+        self.assertEqual(G.cuts_for_slot(cfg, "Rings"), {"S": 65, "A": 55, "B": 30})
+        self.assertEqual(G.cuts_for_slot(cfg, "Helmets"), {"S": 70, "A": 55, "B": 30})
+        self.assertEqual(G.cuts_for_slot(cfg, None), {"S": 70, "A": 55, "B": 30})
+        # 같은 70점이라도 활은 A, 반지는 S, 투구는 S다.
+        self.assertEqual(G.grade_from_total(70, G.cuts_for_slot(cfg, "Bows")), "A")
+        self.assertEqual(G.grade_from_total(70, G.cuts_for_slot(cfg, "Rings")), "S")
+        self.assertEqual(G.grade_from_total(70, G.cuts_for_slot(cfg, "Helmets")), "S")
+        for cuts in G.SLOT_CUTS.values():
+            self.assertEqual(cuts["B"], 30)
+
+    def test_slot_cuts_rules_match_code_defaults(self):
+        cfg = G.merge_scoring_config(self.rules)
+        self.assertEqual(cfg["slot_cuts"], G.SLOT_CUTS)
+
 
 class StandaloneFloorTests(unittest.TestCase):
     """단독 핵심 옵션(standalone_s)은 점수가 낮아도 C(버림)로 떨어지지 않는다.
