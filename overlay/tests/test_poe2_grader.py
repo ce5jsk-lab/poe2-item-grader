@@ -5501,5 +5501,56 @@ class Audit15RuneSocketFloorTests(GraderTestBase):
         self.assertEqual(res["socket_floor"], 2)
 
 
+class Audit16BlockedIndeterminateFloorTests(GraderTestBase):
+    """감사 16차: blocked(타락·축성·복제)는 제작만 막을 뿐 판매 가치는
+    남는다. 전용 판정(주얼·플라스크)에서는 판정 불가 B 하한에 blocked
+    제외가 걸려 있어, 미해석 옵션이 있어도 C(버림)가 됐다."""
+
+    JEWEL = (
+        "아이템 종류: 주얼\n희귀도: 희귀\n시험 주얼\n루비 주얼\n"
+        "--------\n아이템 레벨: 82\n--------\n"
+        "민첩 +5\n새로운 핵심 옵션 피해 50%% 증가\n--------\n%s"
+    )
+    FLASK = (
+        "아이템 종류: 생명력 플라스크\n희귀도: 매직\n%s\n"
+        "--------\n아이템 레벨: 82\n--------\n"
+        "새로운 핵심 옵션 피해 50%% 증가\n--------\n타락함"
+    )
+
+    def test_blocked_jewel_unknown_mod_not_c(self):
+        for state in ("타락함", "축성됨", "복제됨"):
+            res = G.grade_item(self.JEWEL % state, self.rules)
+            self.assertEqual(res["grade"], "B", state)
+            self.assertTrue(res["blocked"], state)
+            self.assertTrue(res["indeterminate"], state)
+            self.assertIn("판정 불가", res["verdict_reason"], state)
+            self.assertTrue(
+                any("판매/경매장 가치만 확인" in a for a in res["actions"]), state
+            )
+
+    def test_corrupted_flask_unknown_mod_not_c(self):
+        res = G.grade_item(self.FLASK % "궁극의 생명력 플라스크", self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["blocked"])
+        self.assertIn("판정 불가", res["verdict_reason"])
+        self.assertTrue(any("판매/경매장 가치만 확인" in a for a in res["actions"]))
+
+    def test_low_base_flask_gate_still_caps_c(self):
+        # 낮은 베이스 게이트(base_cap C)는 의도된 상한이라 하한이 덮지 않는다.
+        res = G.grade_item(self.FLASK % "거인 생명력 플라스크", self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertEqual(res["score"]["base_cap"], "C")
+
+    def test_blocked_main_unknown_mod_not_c(self):
+        text = (
+            "아이템 종류: 목걸이\n희귀도: 희귀\n시험 목걸이\n태양의 목걸이\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "민첩 +5\n징표 스킬 제한 +1\n--------\n타락함"
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["blocked"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

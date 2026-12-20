@@ -4947,7 +4947,10 @@ def _grade_jewel(item, out, raw_text):
     out["indeterminate"] = bool(indeterminate)
     out["indeterminate_reasons"] = indeterminate
     out["provisional"] = kind == "time_lost"
-    if grade == "C" and indeterminate and not blocked:
+    # 감사 16차(거짓 음성): blocked(타락·축성·복제)는 제작만 막을 뿐
+    # 판매 가치는 남는다. 미해석 옵션이 가격을 만들 수 있는데 제작 잠김을
+    # 이유로 하한을 빼면 C(버림) 거짓 음성이 된다(감사 14·15차와 같은 원칙).
+    if grade == "C" and indeterminate:
         grade = "B"
         reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림"
                        % ", ".join(indeterminate))
@@ -5004,9 +5007,10 @@ def _grade_jewel(item, out, raw_text):
     out["craft_badges"] = badges
     base_label = GRADE_LABELS_UI.get(grade, grade)
     out["grade_label"] = ("%s · %s" % (base_label, " / ".join(badges))) if badges else base_label
-    out["verdict_reason"] = "%s등급 · 총점 %d점 · %s%s" % (
+    out["verdict_reason"] = "%s등급 · 총점 %d점 · %s%s%s" % (
         grade, best["total"], out["key_summary"] or "핵심 없음",
-        " · 오래된 주얼 잠정" if kind == "time_lost" else "")
+        " · 오래된 주얼 잠정" if kind == "time_lost" else "",
+        " · 판정 불가: " + ", ".join(indeterminate) if indeterminate else "")
     if blocked:
         out["blocked"] = True
         lock_name = "타락" if item.get("corrupted") else ("축성" if item.get("sanctified") else "복제")
@@ -5395,7 +5399,9 @@ def _grade_flask_charm(item, out, raw_text):
         indeterminate.append("희귀 표기 확인")
     out["indeterminate"] = bool(indeterminate)
     out["indeterminate_reasons"] = indeterminate
-    if grade == "C" and indeterminate and not blocked and base_cap != "C":
+    # 감사 16차(거짓 음성): blocked여도 판매 가치는 남으므로 판정 불가
+    # B 하한을 적용한다. 낮은 베이스 게이트(base_cap C)는 의도된 상한이라 유지.
+    if grade == "C" and indeterminate and base_cap != "C":
         grade = "B"
         reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림"
                        % ", ".join(indeterminate))
@@ -5449,8 +5455,9 @@ def _grade_flask_charm(item, out, raw_text):
     out["craft_badges"] = badges
     base_grade_label = GRADE_LABELS_UI.get(grade, grade)
     out["grade_label"] = ("%s · %s" % (base_grade_label, " / ".join(badges))) if badges else base_grade_label
-    out["verdict_reason"] = "%s등급 · 총점 %d점 · %s" % (
-        grade, total, out["key_summary"] or "핵심 없음")
+    out["verdict_reason"] = "%s등급 · 총점 %d점 · %s%s" % (
+        grade, total, out["key_summary"] or "핵심 없음",
+        " · 판정 불가: " + ", ".join(indeterminate) if indeterminate else "")
     if blocked:
         out["blocked"] = True
         lock_name = "타락" if item.get("corrupted") else ("축성" if item.get("sanctified") else "복제")
@@ -6981,8 +6988,9 @@ def grade_item(raw_text, rules):
             actions = actions + ["제작 베이스로 보관 — 빈 칸 제작 판단"]
 
     # 거짓 음성 최종 하한(감사): 추가 투사체/추가 화살 핵심 옵션이나 가치 있는
-    # 미해석 옵션이 있으면 C(버림)로 내리지 않는다.
-    if grade == "C" and not blocked:
+    # 미해석 옵션이 있으면 C(버림)로 내리지 않는다. 감사 16차: blocked
+    # (제작 잠김)여도 판매 가치는 남으므로 하한을 빼지 않는다.
+    if grade == "C":
         fams = {m.get("family") for m in matches}
         if canonical == "Bows" and fams & {"AdditionalArrows"}:
             grade = "B"
@@ -6997,7 +7005,7 @@ def grade_item(raw_text, rules):
         indeterminate.append("티어 불확정")
     out["indeterminate"] = bool(indeterminate)
     out["indeterminate_reasons"] = indeterminate
-    if indeterminate and grade == "C" and not blocked:
+    if indeterminate and grade == "C":
         grade = "B"
         reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림" % ", ".join(indeterminate))
         actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
