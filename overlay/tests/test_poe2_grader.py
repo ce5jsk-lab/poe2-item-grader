@@ -7017,12 +7017,12 @@ class DocumentationConsistencyAudit19Tests(unittest.TestCase):
     def test_readme_overlay_and_test_count_current(self):
         readme = Path(ROOT, "README.md").read_text(encoding="utf-8")
         self.assertIn("`Ctrl+D` 고급 복사 트리거", readme)
-        self.assertIn("전체 테스트 402개", readme)
+        self.assertIn("전체 테스트 412개", readme)
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 402개", doc)
-        self.assertIn("전체 테스트 395개", readme)
+        self.assertIn("현재 전체 412개", doc)
+        self.assertIn("전체 테스트 412개", readme)
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 395개", doc)
+        self.assertIn("현재 전체 412개", doc)
 
 
 class IntegrationEdgeAuditTests(GraderTestBase):
@@ -7350,6 +7350,75 @@ class Audit33LifeImplicitFloorTests(GraderTestBase):
 
     def test_life_implicit_weak_explicit_still_c(self):
         res = self._grade("생명력 최대치 +40", ["힘 +5"])
+        self.assertEqual(res["grade"], "C")
+
+
+class Audit34TopBaseImplicitFloorTests(GraderTestBase):
+    """감사 34차: 상위 베이스 고정 속성 개념이 하한 목록에 없었다.
+
+    화살통 치명타/화살 속도·쇠뇌 재사용 대기시간 회복 고정 속성은
+    명시 코어 T2(22점)와 붙어도 C(버림)였다. 같은 개념이 미해석
+    명시 옵션으로 붙으면 가치 키워드 하한으로 B가 되므로, 상위
+    베이스 고정 속성으로 실재하는 개념만 좁혀 기존 명시 총점
+    15점 조건 하한 대상으로 인정한다. 가치 키워드를 통째로
+    재사용하면 호신부 슬롯 1~2개(감사 19차 제외)까지 걸려
+    표본 11건이 C→B로 뒤집히므로 그쪽은 제외를 유지한다.
+    표본 180건 재채점은 화살 속도 고정 속성 화살통(10엑잘,
+    25점) 1건만 C→B로 분포 C98/B72/A10 → C97/B73/A10이다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, cls_name, base, implicit, mods):
+        lines = [
+            "아이템 종류: %s" % cls_name, "희귀도: 희귀", "시험 아이템", base,
+            "--------",
+        ]
+        if implicit:
+            lines += ["%s (고정 속성)" % implicit, "--------"]
+        lines += ["아이템 레벨: 82", "--------"] + mods
+        return G.grade_item("\n".join(lines), self.rules)
+
+    def test_quiver_crit_implicit_floor(self):
+        res = self._grade(
+            "화살통", "시험 화살통",
+            "공격 치명타 명중 확률 30% 증가", ["공격 속도 12% 증가"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["score"]["implicit_floor"])
+
+    def test_quiver_arrow_speed_implicit_floor(self):
+        res = self._grade(
+            "화살통", "기민한 화살통",
+            "화살 속도 30% 증가", ["공격 속도 12% 증가"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["score"]["implicit_floor"])
+
+    def test_crossbow_cooldown_implicit_floor(self):
+        res = self._grade(
+            "쇠뇌", "황량한 석궁",
+            "재사용 대기시간 회복 속도 25% 증가", ["공격 속도 12% 증가"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["score"]["implicit_floor"])
+
+    def test_no_implicit_still_c(self):
+        res = self._grade(
+            "화살통", "시험 화살통", None, ["공격 속도 12% 증가"])
+        self.assertEqual(res["grade"], "C")
+
+    def test_weak_explicit_still_c(self):
+        # 명시 총점 15점 조건 유지 — 고정 속성만으로 후보 폭증 방지.
+        res = self._grade(
+            "화살통", "시험 화살통",
+            "공격 치명타 명중 확률 30% 증가", ["힘 +5"])
+        self.assertEqual(res["grade"], "C")
+
+    def test_charm_slot_two_still_c(self):
+        # 호신부 슬롯 1~2개는 감사 19차대로 제외 유지.
+        res = self._grade(
+            "허리띠", "시험 허리띠",
+            "호신부 슬롯 2개 보유", ["화염 저항 +40%", "힘 +5"])
         self.assertEqual(res["grade"], "C")
 
 
