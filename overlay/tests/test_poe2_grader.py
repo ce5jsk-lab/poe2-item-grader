@@ -4050,6 +4050,67 @@ class QuiverInflationTests(GraderTestBase):
         cfg = G.merge_scoring_config(self.rules)
         self.assertEqual(cfg["slot_family_weights"]["Quivers"]["FireDamage"], 0.75)
         self.assertEqual(cfg["slot_family_weights"]["Quivers"]["PhysicalDamage"], 1.0)
+class Audit7Tests(SlotAffixGateBase):
+    """감사 7차: 상한 후 조합 선택·긴 하이브리드·숫자 없는 미해석 옵션."""
+
+    def test_combo_rank_uses_grade_after_caps(self):
+        # 활×원소 77점은 유효 코어 3칸 상한으로 B가 되지만,
+        # 활×물리·번개 75점은 상한 없이 A다. 상한 전 총점만으로 고르면 B로 묻힌다.
+        res = self.grade("Bows", "Fanatic Bow", [
+            "번개 피해 12~234 추가",
+            "물리 피해 20~35 추가",
+            "격분 충전 획득 시 50% 확률로 격분 충전 1개 추가 획득",
+            "모든 투사체 스킬 레벨 +1",
+            "물리 피해 134% 증가",
+            "화염 피해 85~129 추가",
+        ])
+        self.assertEqual(res["grade"], "A")
+        self.assertEqual(res["total_score"], 75)
+        self.assertIn("활×물리·번개", res["slot_affix_gate"]["combo"])
+        by_combo = {
+            a["combo"]: a for a in res["score"]["archetypes"]
+            if a["name"] == "공격" and a.get("combo")
+        }
+        self.assertEqual(by_combo["활×원소 · 공격×투사체"]["rank_grade"], "B")
+        self.assertEqual(by_combo["활×물리·번개 · 공격×투사체"]["rank_grade"], "A")
+
+    def test_three_line_defence_hybrid_not_swallowed_by_two_line(self):
+        res = self.grade(
+            "Body Armours", "Base",
+            ["방어도 +52", "회피 +50", "방어도 및 회피 42% 증가"],
+            requires="Level 76, 50 Str, 50 Dex",
+        )
+        self.assertEqual(
+            [(m["family"], m["tier"]) for m in res["matches"]],
+            [("BaseLocalDefencesAndDefencePercent", 1)],
+        )
+        self.assertEqual(res["total_score"], 22)
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_magic_valuable_unmatched_not_discarded_as_c(self):
+        res = self.grade(
+            "Wands", "Runic Fork", ["모든 스킬 레벨 +2"], rarity="Magic",
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["score"]["unmatched_floor"], ["모든 스킬 레벨 +2"])
+
+    def test_no_digit_valuable_mod_line_is_kept(self):
+        res = self.grade("Rings", "Gold Ring", ["추가 저주 적용 가능"])
+        self.assertEqual(res["unmatched_mods"], ["추가 저주 적용 가능"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("미해석 옵션 하한", G.format_result(res))
+
+    def test_reduced_valuable_keyword_line_no_floor(self):
+        res = self.grade("Boots", "Iron Greaves", ["이동 속도 35% 감소"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["score"]["unmatched_floor"])
+
+    def test_flavour_keyword_line_is_not_a_mod(self):
+        res = self.grade("Rings", "Gold Ring", [
+            "생명력 최대치 +20", "--------", "저주의 속삭임이 들린다",
+        ])
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(res["grade"], "C")
 
 
 if __name__ == "__main__":

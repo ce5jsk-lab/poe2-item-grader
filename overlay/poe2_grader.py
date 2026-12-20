@@ -236,6 +236,26 @@ def display_only_kind(line):
     return None
 
 
+# 파서가 해석하지 못한 옵션 중 C(버림)로 묻으면 거짓 음성 비용이 큰 키워드.
+# 숫자 없는 옵션(예: 추가 저주 적용 가능)도 이 키워드가 있으면 모드 줄로 남긴다.
+_VALUABLE_UNKNOWN_KEYWORDS = (
+    "스킬 레벨", "충전", "투사체", "정신력", "저주", "추가 화살",
+    "스킬 부여", "슬롯", "막기 확률", "이동 속도",
+)
+
+
+def _valuable_unknown_lines(lines):
+    """미해석 줄 중 가치 키워드가 있는 줄만 반환한다(감소·페널티 줄 제외)."""
+    out = []
+    for ln in lines or []:
+        low = str(ln).lower()
+        if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
+            continue
+        if any(k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS):
+            out.append(ln)
+    return out
+
+
 _DPS_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-~–]\s*(\d+(?:\.\d+)?)")
 
 
@@ -410,7 +430,8 @@ def parse_item_text(text):
         if low.startswith(("note:", "메모")):
             continue
         cleaned_raw = strip_annotation(s)
-        if not cleaned_raw or not re.search(r"\d", cleaned_raw):
+        # 헤더가 있는 블록 안의 줄은 숫자 없는 옵션(추가 저주 등)도 옵션이다.
+        if not cleaned_raw:
             continue
         cur_group["raw_lines"].append(s)
         cur_group["lines"].append(strip_inline_ranges(cleaned_raw))
@@ -424,12 +445,23 @@ def parse_item_text(text):
 
     # 모드 줄 추출: 숫자를 포함하고, ':' 로 시작하는 속성 줄이 아닌 줄
     # (클립보드의 속성 줄은 모두 'Quality: +20%' 처럼 콜론을 포함한다. 콜론만으로 걸러낸다.)
-    for sec in item["sections"]:
+    ilvl_section_idx = next(
+        (
+            i for i, sec in enumerate(item["sections"])
+            if any(_FIELD_RE["item_level"].match(x) for x in sec)
+        ),
+        None,
+    )
+    for sec_idx, sec in enumerate(item["sections"]):
         # 이름/베이스 섹션(헤더)과 필드 섹션은 건너뛴다
         sec_has_rarity = any(_FIELD_RE["rarity"].match(x) for x in sec)
         sec_has_class = any(_FIELD_RE["item_class"].match(x) for x in sec)
         if sec_has_rarity or sec_has_class:
             continue
+        sec_has_digit_mod = any(
+            re.search(r"\d", x) and ":" not in x and "：" not in x
+            for x in sec
+        )
         current_affix = None
         current_group_remaining = 0
         current_group_fractured = False
@@ -476,11 +508,26 @@ def parse_item_text(text):
             if display_kind == "enchant":
                 item["enchant_lines"].append(clean_mod_line(s))
                 continue
-            if ":" in s or "：" in s:
-                continue
             if low.startswith(("note:", "메모")):
                 continue
-            if not re.search(r"\d", s):
+            # 속성 줄(콜론 포함)은 제외하되, 스킬 부여처럼 콜론이 옵션 문구의
+            # 일부인 줄은 미해석 옵션으로 남겨 C로 묻지 않는다.
+            if (":" in s or "：" in s) and not (
+                s.startswith("스킬 부여:") or low.startswith("grants skill:")
+            ):
+                continue
+            # 숫자 없는 줄은 보통 설명문이지만, 가치 키워드가 있거나 고급 복사
+            # 헤더 블록 안이면 옵션이다(예: 추가 저주 적용 가능).
+            if not re.search(r"\d", s) and not (
+                current_affix in ("prefix", "suffix", "fractured", "corrupted")
+                or (
+                    _valuable_unknown_lines([s])
+                    and (
+                        sec_has_digit_mod
+                        or (ilvl_section_idx is not None and sec_idx == ilvl_section_idx + 1)
+                    )
+                )
+            ):
                 continue
             cleaned = clean_mod_line(s)
             if cleaned:
@@ -1348,8 +1395,10 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
                     cands.append(mt)
         if not cands:
             continue
-        # 겹침 시 보수적(큰 티어 번호 = 낮은 품질) 채택. 같은 티어면 줄 수 많은 묶음 우선.
-        cands.sort(key=lambda m: (-m["tier"], -len(m["segments"]), m["family"]))
+        # 겹침 시 줄 수가 많은 묶음을 먼저 본다. 3줄 하이브리드 T1(방어 flat+방어%)를
+        # 2줄 하이브리드 T6(방어 flat)이 먼저 삼키면 점수가 22→3으로 무너진다.
+        # 같은 줄 수 안에서는 보수적(큰 티어 번호 = 낮은 품질) 채택을 유지한다.
+        cands.sort(key=lambda m: (-len(m["segments"]), -m["tier"], m["family"]))
         chosen = cands[0]
         nseg = len(chosen["segments"])
         for k in range(nseg):
@@ -3028,8 +3077,72 @@ def _slot_gate_combo_variants(canonical, matches):
     return variants
 
 
-def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_totals=None, canonical=None):
-    """아키타입×조합별로 점수를 계산해 최고 점수 1개를 채택한다(합산 금지)."""
+def _rank_grade_after_caps(result, cfg, canonical, rarity, matches, unmatched, resistance_total):
+    """조합 선택용 상한 후 등급.
+
+    상한 전 등급만으로 최고 조합을 고르면, A77 조합이 유효 코어 칸 상한으로
+    B가 되는 동안 상한 없는 A75 조합을 버리는 거짓 음성이 생긴다. grade_item이
+    나중에 씌우는 조합 의존 상한(쓰레기 칸·유효 코어 칸·방어 기초·치명타 단독·
+    서포트 단독 돌파·저항 스택 S 게이트)을 여기서 먼저 반영해 순위를 매긴다.
+    필수옵·iLvl·불확정·무기 DPS·베이스 방어 상한은 조합 공통이라 순위에 넣지 않는다.
+    """
+    grade = result.get("base_grade") or "C"
+    caps = []
+    contributions = result.get("contributions") or []
+    trash_slots = sum(
+        1 for c in contributions if c.get("role") == "dead" and not c.get("crafted")
+    )
+    if trash_slots >= 2:
+        caps.append("B")
+    elif trash_slots == 1:
+        caps.append("A")
+    valid_core_slots = sum(1 for c in contributions if c.get("role") == "core")
+    if rarity == "rare" and len(matches or []) >= 5 and valid_core_slots < 4:
+        caps.append("B")
+    for cap in armour_foundation_caps(
+        canonical, rarity, matches, unmatched, contributions, resistance_total, cfg
+    ):
+        caps.append(cap.get("grade") or cap.get("max_grade") or "B")
+    crit_families = {
+        "CriticalStrikeChanceIncrease",
+        "CriticalStrikeMultiplier",
+        "SpellCriticalStrikeChanceIncrease",
+    }
+    credited = [
+        c for c in contributions
+        if c.get("role") in ("core", "support") and float(c.get("credited") or 0) > 0
+    ]
+    if len(credited) >= 2 and all(c.get("family") in crit_families for c in credited):
+        caps.append("B")
+    cuts = cuts_for_slot(cfg, canonical)
+    core_side = float(result.get("core") or 0.0) + float(
+        (result.get("resistance_stack_bonus") or {}).get("bonus") or 0.0
+    )
+    if core_side < float(cuts.get("B", 30)) and not result.get("allowlist_promoted") and grade in ("S", "A", "B"):
+        caps.append("C")
+    elif core_side < float(cuts.get("A", 55)) and grade in ("S", "A"):
+        caps.append("B")
+    elif core_side < float(cuts.get("S", 70)) and grade == "S":
+        caps.append("A")
+    stack = result.get("resistance_stack_bonus") or {}
+    if float(stack.get("bonus") or 0.0) > 0:
+        min_non_res = float(stack.get("s_min_non_resistance_core") or 0.0)
+        if min_non_res > 0 and float(stack.get("non_resistance_core") or 0.0) < min_non_res:
+            caps.append("A")
+    for cap in caps:
+        if GRADE_RANK.get(grade, -1) > GRADE_RANK.get(cap, 0):
+            grade = cap
+    return grade
+
+
+def score_item_matches(
+    cls, variant, matches, rules=None, cfg=None, resistance_totals=None, canonical=None,
+    rarity=None, unmatched=None, resistance_total=None,
+):
+    """아키타입×조합별로 점수를 계산해 최고 1개를 채택한다(합산 금지).
+
+    순위는 상한 전 총점이 아니라 조합 의존 상한을 반영한 등급을 먼저 본다.
+    """
     cfg = cfg or merge_scoring_config(rules)
     archs, explicit = resolve_archetypes(cls, variant)
     combos = _slot_gate_combo_variants(canonical, matches)
@@ -3091,12 +3204,16 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
             r["base_grade"], r["allowlist_promoted"] = grade_with_allowlist(
                 r["total"], r.get("single_core_allowlist"), cuts_for_slot(cfg, canonical), r.get("paired_gate_block")
             )
+            r["rank_grade"] = _rank_grade_after_caps(
+                r, cfg, canonical, rarity, matches, unmatched, resistance_total
+            )
             results.append(r)
-    # 최고 1개 채택: 등급이 높은 쪽 우선(단일 코어 예외 승격 포함), 같으면 총점 우선.
+    # 최고 1개 채택: 상한 후 등급이 높은 쪽 우선, 같으면 상한 전 등급·총점 우선.
     # 동점이면 조합이 가리키는 아키타입(주문 스킬 레벨 → 주문 등)을 우선해
     # 마법봉·목걸이가 첫 아키타입인 공격으로 나가는 오표기를 막는다.
     def _rank(r):
         return (
+            GRADE_RANK.get(r.get("rank_grade"), -1),
             GRADE_RANK.get(r["base_grade"], -1),
             r["total_exact"],
             1 if r.get("archetype_hint") and r.get("archetype_hint") == r.get("archetype") else 0,
@@ -3111,6 +3228,7 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
         r["archetype"]
         for r in results
         if r.get("combo") == best.get("combo")
+        and GRADE_RANK.get(r.get("rank_grade"), -1) == GRADE_RANK.get(best.get("rank_grade"), -1)
         and GRADE_RANK.get(r["base_grade"], -1) == GRADE_RANK.get(best["base_grade"], -1)
         and r["total_exact"] == best["total_exact"]
     }
@@ -3131,6 +3249,7 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
             "total": r["total"],
             "total_exact": r["total_exact"],
             "grade": r["base_grade"],
+            "rank_grade": r.get("rank_grade"),
         }
         for r in results
     ]
@@ -3499,6 +3618,8 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
         "allowlist_promoted": bool(state.get("allowlist_promoted")),
         "standalone_floor": state.get("standalone_floor"),
         "slot_weight_floor": state.get("slot_weight_floor"),
+        "unmatched_floor": state.get("unmatched_floor"),
+        "implicit_floor": state.get("implicit_floor"),
         "contributions": best["contributions"],
         "key_options": key_opts,
         "key_summary": format_key_options(key_opts),
@@ -3872,6 +3993,9 @@ def grade_item(raw_text, rules):
             cfg,
             resistance_totals=out.get("resistance_stack_totals"),
             canonical=canonical,
+            rarity=rarity,
+            unmatched=unmatched,
+            resistance_total=(out.get("resistance_stack_totals") or {}).get("total"),
         )
         excluded_lines = set(score_state["best"].get("slot_gate_excluded_lines") or [])
         for m in matches:
@@ -4120,11 +4244,8 @@ def grade_item(raw_text, rules):
         # 점수는 그대로 두고 B(시세 검색 후보) 하한만 적용한다.
         score_state["unmatched_floor"] = None
         score_state["implicit_floor"] = None
-        valuable_unmatched = [
-            ln for ln in (unmatched or [])
-            if any(k in ln for k in ("스킬 레벨", "충전", "투사체", "정신력"))
-        ]
-        if grade == "C" and rarity == "rare" and valuable_unmatched:
+        valuable_unmatched = _valuable_unknown_lines(unmatched)
+        if grade == "C" and rarity in ("rare", "magic") and valuable_unmatched:
             grade = "B"
             score_state["unmatched_floor"] = valuable_unmatched
         if grade == "C" and rarity in ("rare", "magic"):
