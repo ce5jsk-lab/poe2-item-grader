@@ -2600,8 +2600,8 @@ def compute_caps(ilvl_below, ilvl, cut_t2, uncertain, missing_required):
         caps.append(
             {
                 "code": "uncertain",
-                "grade": "B",
-                "label": "불확정 티어 포함 — 최대 B",
+                "grade": "A",
+                "label": "불확정 티어 포함 — 최대 A",
             }
         )
     return caps

@@ -177,7 +177,7 @@ class CorruptedFracturedTests(GraderTestBase):
         ]
         text = self.build_item("Bows", "Rare", "Fanatic Bow", 82, mods)
         res = G.grade_item(text, self.rules)
-        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["grade"], "A")
         self.assertFalse(res.get("blocked", False))
         self.assertTrue(any("분열(" in b and "고정" in b for b in res["craft_badges"]))
         self.assertIn("LocalPhysicalDamagePercent", [m["family"] for m in res["matches"]])
@@ -868,7 +868,7 @@ class ScoreEngineTests(GraderTestBase):
         self.assertEqual(res["score"]["base_grade"], "S")  # 30+22+22+30 = 104
         self.assertEqual(res["total_score"], 104)
         self.assertIn("uncertain", res["score"]["applied_caps"])
-        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["grade"], "A")
         self.assertTrue(any("불확정" in r for r in res["reasons"]))
 
     # --- ④ 상한: iLvl 컷 → A/S는 B로, C는 C 유지 ------------------------------
@@ -1867,7 +1867,7 @@ class RealWorldGloveFixturesTests(unittest.TestCase):
         res = G.grade_item(txt, self.rules)
         self.assertNotEqual(res["grade"], "X")
         # 물리 플랫 8~17 티어 불확정 상한으로 최종 B 고정
-        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["grade"], "A")
         self.assertEqual(res["total_score"], 92)
         self.assertTrue(res["item"]["corrupted"])
         self.assertTrue(res["item"]["fractured"])
