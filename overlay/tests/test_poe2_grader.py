@@ -1866,9 +1866,10 @@ class RealWorldGloveFixturesTests(unittest.TestCase):
 메모: ~b/o 1 chaos"""
         res = G.grade_item(txt, self.rules)
         self.assertNotEqual(res["grade"], "X")
-        # 물리 플랫 8~17 티어 불확정 상한으로 최종 B 고정
+        # 슬롯별 가중치(2026-12-20 가이드 표): 장갑은 공격 옵션이 우선이라
+        # 생명력·저항 0.8, 방어% 0.7, 치명타 0.85로 낮아져 92→82점. 등급 A는 유지.
         self.assertEqual(res["grade"], "A")
-        self.assertEqual(res["total_score"], 92)
+        self.assertEqual(res["total_score"], 82)
         self.assertTrue(res["item"]["corrupted"])
         self.assertTrue(res["item"]["fractured"])
         self.assertIn("타락(제작 불가)", res["craft_badges"])
@@ -3060,6 +3061,29 @@ class FamilyWeightAndFoundationTests(unittest.TestCase):
         self.assertEqual(
             G.armour_foundation_caps("Helmets", "magic", weak_matches, [], weak_contrib, 34, cfg), []
         )
+
+    def test_slot_family_weights_differ_by_slot(self):
+        # 가이드 표: 생명력·저항은 투구 필수(1.0)지만 장갑은 공격 옵션이 우선이라 0.8.
+        cfg = G.merge_scoring_config(self.rules)
+        matches = [{"family": "IncreasedLife", "tier": 1}, {"family": "FireResistance", "tier": 1}]
+        core = {"IncreasedLife", "FireResistance"}
+        helmet = G.compute_score(matches, core, [], cfg=cfg, canonical="Helmets")
+        gloves = G.compute_score(matches, core, [], cfg=cfg, canonical="Gloves")
+        h = {c["family"]: c for c in helmet["contributions"]}
+        g = {c["family"]: c for c in gloves["contributions"]}
+        self.assertEqual(h["IncreasedLife"]["weight"], 1.0)
+        self.assertEqual(g["IncreasedLife"]["weight"], 0.8)
+        self.assertEqual(g["FireResistance"]["weight"], 0.8)
+        self.assertEqual(g["IncreasedLife"]["weight_source"], "slot")
+        self.assertLess(gloves["total"], helmet["total"])
+        # 슬롯 미지정(구 호출)은 전역 가중치로 폴백한다.
+        plain = G.compute_score(matches, core, [], cfg=cfg)
+        self.assertEqual(plain["total"], helmet["total"])
+
+    def test_slot_family_weights_rules_match_code_defaults(self):
+        # rules 표와 코드 기본값이 어긋나면 어느 쪽이 정본인지 알 수 없게 된다.
+        cfg = G.merge_scoring_config(self.rules)
+        self.assertEqual(cfg["slot_family_weights"], G.SLOT_FAMILY_WEIGHTS)
 
 
 class StandaloneFloorTests(unittest.TestCase):

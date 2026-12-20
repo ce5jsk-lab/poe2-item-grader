@@ -1450,6 +1450,133 @@ def _find_essence_offer(class_rules, matched_by_family):
 #      코어 19점↔21점 경계에서 점수가 튀지 않는 연속식
 #   ④ 그 뒤에 필수옵 누락(장화 이속 등)·iLvl 컷·불확정 티어(uncertain=True) 상한(B)을 씌운다.
 #      상한은 내리기만 한다 — 원래 C 인 아이템은 상한 때문에 B 가 되지 않고 C 그대로.
+# 가이드 기반 슬롯별 가중치(docs/guide-valid-options.md, 2026-12-20).
+# 전역 family_weights 위에 슬롯(canonical class)별 값을 우선 적용한다.
+# 필수 옵션은 1.0, 선택 옵션은 낮춘다. 같은 생명력·저항이라도 투구(필수 1.0)와
+# 장갑(공격 옵션이 우선이라 0.8)처럼 슬롯마다 가치가 다르다는 주인님 지적 반영.
+# 수치는 가이드 필수/선택 구분을 옮긴 1차 추정치이며 실거래 검증값이 아니다.
+# 단, 확정 경계 기준(T1 단독 30점·짝 합산·카오스 풀점수 등)을 깨는 코어 패밀리는
+# 슬롯 표에서도 1.0을 유지한다. 슬롯 차이는 방어·정확도·재생·플라스크·능력치류와
+# 장갑 생명력/저항처럼 가이드상 우선순위가 슬롯마다 갈리는 곳에 적용한다.
+def _res_weights(v):
+    return {k: v for k in ("FireResistance", "ColdResistance", "LightningResistance", "ChaosResistance")}
+
+
+_WEAPON_SLOT_WEIGHTS = {
+    "LocalPhysicalDamagePercent": 1.0,
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": 1.0,
+    "PhysicalDamage": 1.0,
+    "IncreasedWeaponElementalDamagePercent": 1.0,
+    "FireDamage": 1.0, "ColdDamage": 1.0, "LightningDamage": 1.0,
+    "IncreasedAttackSpeed": 1.0,
+    "CriticalStrikeChanceIncrease": 1.0, "CriticalStrikeMultiplier": 1.0,
+    "IncreaseSocketedGemLevel": 1.0,
+}
+_CASTER_SLOT_WEIGHTS = {
+    "WeaponCasterDamagePrefix": 1.0, "SpellDamageAndMana": 1.0,
+    "IncreasedCastSpeed": 1.0, "SpellCriticalStrikeChanceIncrease": 1.0,
+    "CriticalStrikeMultiplier": 1.0, "IncreaseSocketedGemLevel": 1.0,
+}
+_SHIELD_SLOT_WEIGHTS = {
+    "IncreasedLife": 1.0, "DefencesPercent": 0.9, "BaseLocalDefences": 0.6,
+    "IncreasedShieldBlockPercentage": 1.0, "MaximumResistances": 0.95,
+    "MaximumChaosResistance": 0.95, "MaximumFireResist": 0.95,
+    "MaximumColdResist": 0.95, "MaximumLightningResistance": 0.95,
+    "ReducedPhysicalDamageTaken": 0.85, "ReducedExtraDamageFromCrits": 0.8,
+    "AllResistances": 0.95, "ArmourAppliesToElementalDamage": 0.55,
+    "EvasionAppliesToDeflection": 0.55, "EnergyShieldRegeneration": 0.6,
+    **_res_weights(1.0),
+}
+SLOT_FAMILY_WEIGHTS = {
+    **{c: dict(_WEAPON_SLOT_WEIGHTS) for c in (
+        "Bows", "Crossbows", "Spears", "Quarterstaves", "One Hand Swords",
+        "Two Hand Swords", "One Hand Axes", "Two Hand Axes", "One Hand Maces",
+        "Two Hand Maces", "Claws", "Daggers", "Flails")},
+    "Traps": {**_WEAPON_SLOT_WEIGHTS, "TrapCooldownRecoveryWeapon": 1.0, "TrapGlobalLimit": 1.0},
+    "Talismans": {**_WEAPON_SLOT_WEIGHTS, "WarcriesExertAnAdditionalAttack": 1.0, "DruidShapeshiftEffect": 1.0},
+    **{c: dict(_CASTER_SLOT_WEIGHTS) for c in ("Wands", "Staves")},
+    "Sceptres": {
+        "LocalIncreasedSpiritPercent": 1.0, "AllDamage": 1.0, "MinionLife": 0.85,
+        "IncreaseSocketedGemLevel": 1.0, "IncreasedCastSpeed": 0.8,
+        "IncreasedAttackSpeed": 0.7, "PresenceRadius": 0.7,
+        "CriticalStrikeChanceIncrease": 0.75, "CriticalStrikeMultiplier": 0.75,
+    },
+    "Quivers": {
+        "DamageWithWeaponTypeSkill": 0.95, "AdditionalArrows": 1.0,
+        "IncreasedAttackSpeed": 1.0, "CriticalStrikeChanceIncrease": 1.0,
+        "CriticalStrikeMultiplier": 1.0, "PhysicalDamage": 1.0,
+        "FireDamage": 1.0, "ColdDamage": 1.0, "LightningDamage": 1.0,
+        "ChanceToPierce": 0.7, "ProjectileSpeed": 0.7,
+    },
+    **{c: dict(_SHIELD_SLOT_WEIGHTS) for c in ("Tower Shields", "Targes", "Bucklers", "Crest Shields")},
+    "Foci": {
+        "DefencesPercent": 0.8, "BaseLocalDefences": 0.55,
+        "BaseLocalDefencesAndMana": 0.7, "IncreasedCastSpeed": 0.85,
+        "SpellCriticalStrikeChanceIncrease": 0.85, "CriticalStrikeMultiplier": 0.85,
+        "IncreasedMana": 0.85, "IncreaseSocketedGemLevel": 1.0,
+        "WeaponCasterDamagePrefix": 1.0,
+    },
+    "Gloves": {
+        "IncreasedLife": 0.8, "DefencesPercent": 0.7, "BaseLocalDefences": 0.45,
+        "BaseLocalDefencesAndLife": 0.8, "ArmourAppliesToElementalDamage": 0.45,
+        "EvasionAppliesToDeflection": 0.45, "EnergyShieldRegeneration": 0.55,
+        "IncreasedAttackSpeed": 1.0, "CriticalStrikeChanceIncrease": 0.85,
+        "IncreasedAccuracy": 0.7, "IncreaseSocketedGemLevel": 1.0,
+        **_res_weights(0.8),
+    },
+    "Boots": {
+        "MovementVelocity": 1.0, "IncreasedLife": 1.0, "DefencesPercent": 0.85,
+        "BaseLocalDefences": 0.5, "DefencesPercentAndStunThreshold": 0.65,
+        "StunThreshold": 0.35, "ArmourAppliesToElementalDamage": 0.45,
+        "EvasionAppliesToDeflection": 0.45, "EnergyShieldRegeneration": 0.55,
+        "LifeRegeneration": 0.35, **_res_weights(1.0),
+    },
+    "Body Armours": {
+        "IncreasedLife": 1.0, "DefencesPercent": 0.85, "BaseLocalDefences": 0.5,
+        "BaseLocalDefencesAndDefencePercent": 0.75, "BaseLocalDefencesAndLife": 0.9,
+        "BaseSpirit": 1.0, "ArmourAppliesToElementalDamage": 0.5,
+        "EvasionAppliesToDeflection": 0.5, "EnergyShieldRegeneration": 0.6,
+        "LifeRegeneration": 0.4, **_res_weights(1.0),
+    },
+    "Helmets": {
+        "IncreasedLife": 1.0, "DefencesPercent": 0.85, "BaseLocalDefences": 0.5,
+        "BaseLocalDefencesAndLife": 0.9, "BaseLocalDefencesAndMana": 0.6,
+        "ArmourAppliesToElementalDamage": 0.5, "EvasionAppliesToDeflection": 0.5,
+        "EnergyShieldRegeneration": 0.6, "IncreaseSocketedGemLevel": 1.0,
+        "CriticalStrikeChanceIncrease": 0.8, "IncreasedAccuracy": 0.5,
+        **_res_weights(1.0),
+    },
+    "Amulets": {
+        "IncreaseSocketedGemLevel": 1.0, "BaseSpirit": 1.0, "IncreasedLife": 1.0,
+        "AllResistances": 1.0, "CriticalStrikeChanceIncrease": 1.0,
+        "CriticalStrikeMultiplier": 1.0, "IncreasedCastSpeed": 1.0,
+        "SpellDamage": 1.0, "MaximumLifeIncreasePercent": 0.9,
+        "MaximumManaIncreasePercent": 0.85, "AllAttributes": 0.75,
+        "IncreasedEnergyShield": 0.7, "EnergyShieldPercent": 0.7,
+        "EvasionRatingPercent": 0.7, "IncreasedPhysicalDamageReductionRatingPercent": 0.7,
+        "PercentDamageGoesToMana": 0.7, "DamageTakenGainedAsLife": 0.7,
+        **_res_weights(1.0),
+    },
+    "Rings": {
+        "IncreasedLife": 1.0, "AllResistances": 1.0, "IncreasedCastSpeed": 0.85,
+        "PhysicalDamage": 1.0, "FireDamage": 1.0, "ColdDamage": 1.0,
+        "LightningDamage": 1.0, "FireDamagePercentage": 0.85,
+        "ColdDamagePercentage": 0.85, "LightningDamagePercentage": 0.85,
+        "IncreasedChaosDamage": 0.85, "IncreasedAccuracy": 0.7,
+        "Dexterity": 1.0, "Intelligence": 1.0, "Strength": 1.0,
+        "AllAttributes": 0.75, "IncreasedMana": 0.85, "ManaRegeneration": 0.7,
+        **_res_weights(1.0),
+    },
+    "Belts": {
+        "IncreasedLife": 1.0, "BeltFlaskChargesGained": 0.85,
+        "BeltCharmChargesGained": 0.75, "BeltFlaskChargesUsed": 0.85,
+        "BeltCharmChargesUsed": 0.75, "BeltFlaskRecoveryRate": 0.85,
+        "FlaskChargeGeneration": 0.85, "BeltCharmDuration": 0.75,
+        "IncreasedPhysicalDamageReductionRating": 0.45, "StunThreshold": 0.35,
+        "Strength": 0.7, "IncreasedMana": 0.7, **_res_weights(1.0),
+    },
+}
+
 DEFAULT_SCORING = {
     "core_points": {"1": 30, "2": 22, "3": 15, "4": 10},
     "core_low_points": {"5": 5, "6": 4},
@@ -1496,6 +1623,8 @@ DEFAULT_SCORING = {
         "ReducedAilmentDuration": 0.5,
         "Thorns": 0.3,
     },
+    # 슬롯별 가중치: 전역 family_weights보다 우선한다(compute_score의 canonical 기준).
+    "slot_family_weights": SLOT_FAMILY_WEIGHTS,
     # 코어 목록에 있어도 실제로는 보조 성격이라 서포트로 내리는 패밀리.
     # 서포트 인정점 상한(코어×0.6) 안에 들어가므로 단독으로 등급을 끌어올리지 못한다.
     "role_demotions": {
@@ -1824,6 +1953,9 @@ def is_hold_class(item_class):
 def merge_scoring_config(rules=None):
     """DEFAULT_SCORING 에 rules 의 `grading.scoring`(또는 `scoring`) 설정을 덮어쓴다."""
     cfg = {k: (v.copy() if isinstance(v, (dict, list)) else v) for k, v in DEFAULT_SCORING.items()}
+    cfg["slot_family_weights"] = {
+        slot: dict(weights) for slot, weights in (cfg.get("slot_family_weights") or {}).items()
+    }
     raw = None
     if rules is not None:
         grading = rules.data.get("grading") or {}
@@ -1833,6 +1965,13 @@ def merge_scoring_config(rules=None):
             if k in ("single_core_b_allowlist", "paired_core_gates") and isinstance(v, (dict, list)):
                 # 예외표·짝 조건 게이트 표는 통째로 덮어쓴다(중간에 빈 표로 끌 수도 있게).
                 cfg[k] = dict(v) if isinstance(v, dict) else list(v)
+            elif k == "slot_family_weights" and isinstance(v, dict):
+                # 슬롯→패밀리 2단계 표라 슬롯 단위로 통째 교체하지 않고 패밀리 단위로 덮는다.
+                merged = {slot: dict(w) for slot, w in (cfg.get(k) or {}).items()}
+                for slot, weights in v.items():
+                    if isinstance(weights, dict):
+                        merged.setdefault(slot, {}).update(weights)
+                cfg[k] = merged
             elif isinstance(v, dict) and isinstance(cfg.get(k), dict):
                 merged = dict(cfg[k])
                 merged.update(v)
@@ -2020,7 +2159,7 @@ def defence_base_ratio(header, top_bases):
     return round(sum(ratios) / len(ratios), 4)
 
 
-def compute_score(matches, core_families, support_families, dead_families=None, cfg=None, resistance_totals=None):
+def compute_score(matches, core_families, support_families, dead_families=None, cfg=None, resistance_totals=None, canonical=None):
     """매칭된 모드들 → 코어/서포트 인정점/총점/옵션별 기여점수.
 
     - 패밀리 단위로 1회만 계산한다(하이브리드 2줄은 매칭 레코드 1개 = 1개 모드, 이중 계산 없음).
@@ -2047,10 +2186,14 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     sup_set = set(support_families or [])
     # 패밀리별 가치 가중치 + 역할 강등(코어→서포트). 가중치는 티어 배점에 곱한다.
     family_weights = cfg.get("family_weights") or {}
+    # 가이드 기반 슬롯별 가중치: canonical 슬롯 표에 있으면 전역 가중치보다 우선한다.
+    slot_weights = (cfg.get("slot_family_weights") or {}).get(canonical) or {}
     role_demotions = cfg.get("role_demotions") or {}
 
     def _weight(fam):
         try:
+            if fam in slot_weights:
+                return float(slot_weights[fam])
             return float(family_weights.get(fam, 1.0))
         except (TypeError, ValueError):
             return 1.0
@@ -2101,6 +2244,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         fam = rec["family"]
         tier = rec["tier"]
         rec["weight"] = _weight(fam)
+        rec["weight_source"] = "slot" if fam in slot_weights else "global"
         # 티어 내 굴림 위치(감사 3차): 점수에는 곱하지 않는다 — T1 단독 30점=B 같은
         # 확정 경계 기준이 굴림값 때문에 흔들리면 안 된다. 대신 기여 레코드에
         # roll_percentile/roll_factor 를 노출해 하한·상한 굴림을 구분해 보여준다.
@@ -2662,6 +2806,7 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
                 dead,
                 cfg,
                 resistance_totals=resistance_totals,
+                canonical=canonical,
             )
             seen = set()
             for m in excluded:
