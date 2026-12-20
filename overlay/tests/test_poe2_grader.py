@@ -3060,6 +3060,45 @@ class FamilyWeightAndFoundationTests(unittest.TestCase):
         )
 
 
+class StandaloneFloorTests(unittest.TestCase):
+    """단독 핵심 옵션(standalone_s)은 점수가 낮아도 C(버림)로 떨어지지 않는다.
+
+    2026-12-20 실측 샘플: 솔 버클(100엑잘) — 플라스크 초당 충전 T1(weight 1)이
+    서포트 분류 + 인정 상한에 묻혀 C 8점이 됐다. C는 버림 판정이라 거짓 음성
+    비용이 크므로 등급 하한 B를 적용한다(점수는 그대로, S로 띄우지 않음).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def test_belt_flask_charge_generation_t1_not_c(self):
+        text = "\n".join(
+            [
+                "아이템 종류: 허리띠",
+                "아이템 희귀도: 희귀",
+                "솔 버클",
+                "섬세한 허리띠",
+                "--------",
+                "아이템 레벨: 80",
+                "--------",
+                "플라스크로 회복하는 생명력 34% 증가",
+                "번개 저항 +22%",
+                "1초마다 생명력 8.5 재생",
+                "플라스크 충전량 33% 증가",
+                "플라스크가 1초마다 충전 0.57 획득",
+            ]
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertLess(res["total_score"], 30)
+        floor = res["score"].get("standalone_floor")
+        self.assertIsNotNone(floor)
+        self.assertEqual(floor["family"], "FlaskChargeGeneration")
+        self.assertEqual(floor["tier"], 1)
+        self.assertIn("단독 핵심 옵션 하한", G.format_result(res))
+
+
 class FamilyDisplayNameTests(unittest.TestCase):
     """옵션명은 내부 키가 아니라 한국어 명칭으로 표시한다(표시 계층만 매핑)."""
 

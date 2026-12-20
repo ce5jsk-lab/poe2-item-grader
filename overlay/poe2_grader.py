@@ -2562,6 +2562,7 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
         "paired_core_gates": best.get("paired_core_gates") or [],
         "paired_gate_block": best.get("paired_gate_block"),
         "allowlist_promoted": bool(state.get("allowlist_promoted")),
+        "standalone_floor": state.get("standalone_floor"),
         "contributions": best["contributions"],
         "key_options": key_opts,
         "key_summary": format_key_options(key_opts),
@@ -2970,6 +2971,23 @@ def grade_item(raw_text, rules):
             if not _is_top_base(item, variant.get("top_bases") or []):
                 grade = "A"
                 base_gate = True
+        # 단독 핵심 옵션 안전장치(2026-12-20 실측): standalone_s 표에 있는 초저확률
+        # T1 옵션(허리띠 플라스크 초당 충전 등)은 아키타입에서 서포트로 분류돼
+        # 서포트 인정 상한(코어×0.6)에 묻히면 총점이 C 구간까지 떨어진다.
+        # 실측 샘플 솔 버클(100엑잘, 플라스크 초당 충전 T1)이 C 8점으로 나온 사례.
+        # C는 버림 판정이라 거짓 음성 비용이 크므로, 단독 핵심 옵션이 있으면
+        # 점수는 그대로 두고 등급 하한만 B(시세 검색 후보)로 올린다. S로 띄우지는
+        # 않는다 — 나머지 옵션이 쓰레기인 매물을 비싼 쓰레기로 배우지 않기 위해서다.
+        standalone_hit, standalone_mod = _standalone_hit(cls.get("standalone_s"), by_family)
+        score_state["standalone_floor"] = None
+        if standalone_hit and grade == "C" and not sb.get("paired_gate_block"):
+            grade = "B"
+            score_state["standalone_floor"] = {
+                "family": standalone_hit["family"],
+                "tier": standalone_mod["tier"],
+                "max_tier": int(standalone_hit.get("tier", 1)),
+                "note": standalone_hit.get("note"),
+            }
         tagtxt = (" (%s)" % sb["tag"]) if sb.get("tag") else ""
         reasons = [
             "점수제 총점 %d점%s — 코어 %s + 서포트 인정 %s (서포트 합 %s, 상한 코어×%s) · 컷 S%d/A%d/B%d"
@@ -2996,6 +3014,12 @@ def grade_item(raw_text, rules):
                     sb["total"],
                     int(cuts.get("B", 30)),
                 )
+            )
+        if score_state.get("standalone_floor"):
+            sf = score_state["standalone_floor"]
+            reasons.append(
+                "단독 핵심 옵션 하한 적용: %s T%d — 총점 %d점이지만 C(버림) 금지, B(시세 검색 후보)로 올림"
+                % (family_display_name(sf.get("family")), int(sf.get("tier", 0)), sb["total"])
             )
         if sb.get("paired_gate_block"):
             gb = sb["paired_gate_block"]
@@ -3784,6 +3808,12 @@ def _format_score_lines(res):
         lines.append(
             "단일 코어 B 예외: %s T%d (허용 T%d 이하) → B 승격"
             % (family_display_name(al.get("family")), int(al.get("tier", 0)), int(al.get("max_tier", 0)))
+        )
+    if sc.get("standalone_floor"):
+        sf = sc["standalone_floor"]
+        lines.append(
+            "단독 핵심 옵션 하한: %s T%d → C 금지, B로 올림"
+            % (family_display_name(sf.get("family")), int(sf.get("tier", 0)))
         )
     if sc.get("paired_gate_block"):
         gb = sc["paired_gate_block"]
