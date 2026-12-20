@@ -2830,6 +2830,104 @@ class KeyOptionsTests(GraderTestBase):
         self.assertNotIn("ItemFoundRarityIncrease", [o["family"] for o in full])
 
 
+class TradeSampleRegressionTests(GraderTestBase):
+    """2026-12-20 경매장 샘플 5개 회귀 테스트.
+
+    거래소 표기(명중 시 추가피해·정신력 최대치·치명타 확률)와 룰셋에 없던
+    패밀리(추가 화살·소환수 피해), 고정 속성(스킬 슬롯)·인챈트성 옵션
+    (최대 퀄리티·투사체 사거리 감소)이 미해석으로 남지 않아야 한다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def sample(self, item_class, name, base, ilvl, requires, mods):
+        return self.build_item(item_class, "Rare", base, ilvl, mods, requires=requires, name=name)
+
+    def test_alias_variants(self):
+        self.assertIn(
+            "명중 시 화염 피해 (20~24)~(33~36) 추가",
+            G._kr_alias_variants("공격 시 화염 피해 (20~24)~(33~36) 추가"),
+        )
+        self.assertIn(
+            "명중 시 화염 피해 (88~101)~(133~154) 추가",
+            G._kr_alias_variants("화염 피해 (88~101)~(133~154) 추가"),
+        )
+        self.assertIn("정신력 최대치 +(47~50)", G._kr_alias_variants("정신력 +(47~50)"))
+        self.assertIn(
+            "치명타 확률 (35~38)% 증가",
+            G._kr_alias_variants("공격 치명타 명중 확률 (35~38)% 증가"),
+        )
+
+    def test_trade_samples_no_unmatched(self):
+        samples = [
+            self.sample("Bows", "강풍의 연발 사격", "연발 사격 대궁", 67, "Level 58, 67 Dex",
+                        ["최대 퀄리티 +20%", "투사체 사거리 50% 감소", "물리 피해 21~31 추가",
+                         "모든 투사체 스킬 레벨 +2", "물리 공격 피해의 6.41%를 생명력으로 흡수",
+                         "처치한 적 하나당 생명력 20 획득"]),
+            self.sample("Amulets", "시신의 묵주", "혈석 목걸이", 82, "Level 56",
+                        ["생명력 최대치 +39", "정신력 최대치 +41", "생명력 최대치 +91", "지능 +14",
+                         "모든 원소 저항 +7%", "카오스 저항 +28%", "소환수가 주는 피해 34% 증가"]),
+            self.sample("Quivers", "명예의 바늘", "맹독성 화살통", 74, "Level 52",
+                        ["활 공격 시 화살 1개 추가 발사", "공격 속도 9% 증가",
+                         "명중 시 화염 피해 8~12 추가", "명중 시 냉기 피해 9~13 추가",
+                         "명중 시 번개 피해 1~36 추가", "정확도 +234", "치명타 확률 20% 증가"]),
+            self.sample("Body Armours", "솔 장막", "그늘진 의복", 81, "Level 67, 67 Dex, 67 Int",
+                        ["지능과 동일한 정확도 획득", "회피 및 에너지 보호막 42% 증가",
+                         "생명력 최대치 +247", "화염 저항 +38%", "기절 한계치 +215",
+                         "플레이어에게 적용되는 점화 지속시간 57% 감소"]),
+            self.sample("Rings", "역병 손아귀", "무보석 반지", 80, "Level 60",
+                        ["스킬 슬롯 1개 추가", "물리 피해 9~13 추가", "명중 시 화염 피해 5~9 추가",
+                         "명중 시 번개 피해 1~56 추가", "생명력 최대치 +99", "힘 +19", "민첩 +18"]),
+        ]
+        for text in samples:
+            res = G.grade_item(text, self.rules)
+            self.assertEqual(res["unmatched_mods"], [], text)
+
+    def test_quiver_additional_arrow_escapes_c(self):
+        text = self.sample("Quivers", "명예의 바늘", "맹독성 화살통", 74, "Level 52",
+                           ["활 공격 시 화살 1개 추가 발사", "공격 속도 9% 증가",
+                            "명중 시 화염 피해 8~12 추가", "명중 시 냉기 피해 9~13 추가",
+                            "명중 시 번개 피해 1~36 추가", "정확도 +234", "치명타 확률 20% 증가"])
+        res = G.grade_item(text, self.rules)
+        self.assertNotEqual(res["grade"], "C")
+        fams = {m["family"] for m in res["matches"]}
+        self.assertTrue(
+            {"AdditionalArrowFlat", "FireDamage", "ColdDamage", "LightningDamage",
+             "CriticalStrikeChanceIncrease"} <= fams
+        )
+
+    def test_amulet_spirit_and_minion_damage_matched(self):
+        text = self.sample("Amulets", "시신의 묵주", "혈석 목걸이", 82, "Level 56",
+                           ["생명력 최대치 +39", "정신력 최대치 +41", "생명력 최대치 +91", "지능 +14",
+                            "모든 원소 저항 +7%", "카오스 저항 +28%", "소환수가 주는 피해 34% 증가"])
+        res = G.grade_item(text, self.rules)
+        fams = {m["family"] for m in res["matches"]}
+        self.assertIn("BaseSpirit", fams)
+        self.assertIn("MinionDamageIncrease", fams)
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_ring_skill_slot_is_display_only_implicit(self):
+        text = self.sample("Rings", "역병 손아귀", "무보석 반지", 80, "Level 60",
+                           ["스킬 슬롯 1개 추가", "물리 피해 9~13 추가", "명중 시 화염 피해 5~9 추가",
+                            "명중 시 번개 피해 1~56 추가", "생명력 최대치 +99", "힘 +19", "민첩 +18"])
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["implicit_lines"], ["스킬 슬롯 1개 추가"])
+        self.assertEqual(res["unmatched_mods"], [])
+        fams = {m["family"] for m in res["matches"]}
+        self.assertTrue({"PhysicalDamage", "FireDamage", "LightningDamage"} <= fams)
+
+    def test_bow_enchant_like_lines_are_display_only(self):
+        text = self.sample("Bows", "강풍의 연발 사격", "연발 사격 대궁", 67, "Level 58, 67 Dex",
+                           ["최대 퀄리티 +20%", "투사체 사거리 50% 감소", "물리 피해 21~31 추가",
+                            "모든 투사체 스킬 레벨 +2", "물리 공격 피해의 6.41%를 생명력으로 흡수",
+                            "처치한 적 하나당 생명력 20 획득"])
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["enchant_lines"], ["최대 퀄리티 +20%", "투사체 사거리 50% 감소"])
+        self.assertEqual(res["unmatched_mods"], [])
+
+
 class FamilyDisplayNameTests(unittest.TestCase):
     """옵션명은 내부 키가 아니라 한국어 명칭으로 표시한다(표시 계층만 매핑)."""
 

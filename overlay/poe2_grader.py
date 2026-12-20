@@ -206,6 +206,24 @@ def clean_mod_line(line):
     return strip_inline_ranges(strip_annotation(line)).strip()
 
 
+# 베이스 고정 속성/인챈트성 옵션 중 거래소·복사 표기에서 주석 없이 섞여 들어오는 줄.
+# 점수에는 넣지 않고 고정 속성/인챈트로 표시만 하며, 미해석 경고로 남기지 않는다.
+_DISPLAY_ONLY_PATTERNS = [
+    ("implicit", re.compile(r"^스킬 슬롯 \d+개 추가$")),
+    ("enchant", re.compile(r"^최대 퀄리티 \+\d+%$")),
+    ("enchant", re.compile(r"^투사체 사거리 \d+% 감소$")),
+]
+
+
+def display_only_kind(line):
+    """고정 속성/인챈트로 표시만 할 줄이면 그 종류를, 아니면 None 을 반환한다."""
+    cleaned = normalize_text_ws(clean_mod_line(line))
+    for kind, rx in _DISPLAY_ONLY_PATTERNS:
+        if rx.match(cleaned):
+            return kind
+    return None
+
+
 _DPS_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-~–]\s*(\d+(?:\.\d+)?)")
 
 
@@ -426,6 +444,13 @@ def parse_item_text(text):
                 # 고정 속성(implicit)은 베이스 고정 옵션 — 명시적 모드 매칭/unmatched 에서 분리한다.
                 item["implicit_lines"].append(s)
                 continue
+            display_kind = display_only_kind(s)
+            if display_kind == "implicit":
+                item["implicit_lines"].append(clean_mod_line(s))
+                continue
+            if display_kind == "enchant":
+                item["enchant_lines"].append(clean_mod_line(s))
+                continue
             if ":" in s or "：" in s:
                 continue
             if low.startswith(("note:", "메모")):
@@ -518,6 +543,64 @@ def looks_like_item_text(text):
 # ---------------------------------------------------------------------------
 # 규칙 로딩 및 매처 컴파일
 # ---------------------------------------------------------------------------
+def _kr_alias_variants(text):
+    """룰셋(poe2db) 문구와 거래소/인게임 복사 표기가 다른 경우의 별칭 문구 목록.
+
+    - 공격 추가피해: 룰셋 `공격 시 화염 피해 … 추가`(화살통·반지 등) 또는
+      `화염 피해 … 추가`(활 등) ↔ 거래소 `명중 시 화염 피해 … 추가`
+    - 정신력: 룰셋 `정신력 +(…)` ↔ 거래소 `정신력 최대치 +N`
+    - 치명타 확률: 룰셋 `공격 치명타 명중 확률 …` ↔ 거래소 `치명타 확률 N% 증가`
+    원문 문구는 그대로 두고 별칭을 추가로 매칭하므로 기존 표기도 계속 잡힌다.
+    """
+    t = normalize_text_ws(text or "")
+    variants = []
+    if t.startswith("공격 시 ") and "피해" in t and t.endswith("추가"):
+        variants.append("명중 시 " + t[len("공격 시 "):])
+        variants.append(t[len("공격 시 "):])
+    elif re.match(r"^(물리|화염|냉기|번개|카오스) 피해 \(", t) and t.endswith("추가"):
+        variants.append("명중 시 " + t)
+        variants.append("공격 시 " + t)
+    if t.startswith("정신력 +("):
+        variants.append("정신력 최대치 " + t[len("정신력 "):])
+    if t.startswith("공격 치명타 명중 확률 "):
+        variants.append("치명타 확률 " + t[len("공격 치명타 명중 확률 "):])
+    return variants
+
+
+# 룰셋 JSON 에 아직 없는 패밀리 보완(2026-12-20 경매장 샘플 검증에서 발견).
+# 티어 구간은 poe2db 유사 옵션 기준 추정치다 — 확정 데이터가 아니므로 과장하지 않고
+# 기존 코어 티어 점수 체계(T1=30/T2=22/T3=15/T4=10)에 맞춰 보수적으로 잡았다.
+# 룰셋 재생성 시 이 패밀리들이 JSON 에 들어오면 이 보완 표는 제거해도 된다.
+EXTRA_FAMILIES = {
+    "Quivers": [
+        {
+            "family": "AdditionalArrowFlat",
+            "gen": "suffix",
+            # 추가 화살 +1 은 화살통 핵심 옵션이라 단일 티어 T1(코어 30점)로 둔다.
+            "tiers": [(1, 1, "활 공격 시 화살 (1)개 추가 발사")],
+        },
+    ],
+    "Amulets": [
+        {
+            "family": "MinionDamageIncrease",
+            "gen": "prefix",
+            # 추정 구간: 소환수 피해% 접두어 유사 옵션(주문 피해 T1 39~45% 등)보다
+            # 살짝 높게 잡은 추정치. 샘플 34%는 T3(코어 15점)가 된다.
+            "tiers": [
+                (1, 1, "소환수가 주는 피해 (46—50)% 증가"),
+                (2, 1, "소환수가 주는 피해 (40—45)% 증가"),
+                (3, 1, "소환수가 주는 피해 (30—39)% 증가"),
+                (4, 1, "소환수가 주는 피해 (20—29)% 증가"),
+                (5, 1, "소환수가 주는 피해 (10—19)% 증가"),
+            ],
+        },
+    ],
+}
+
+# EXTRA_FAMILIES 패밀리는 아키타입 core 목록에 없어도 코어로 채점한다.
+EXTRA_CORE_FAMILIES = {"AdditionalArrowFlat", "MinionDamageIncrease"}
+
+
 class Rules:
     def __init__(self, data):
         self.data = data
@@ -612,8 +695,10 @@ class Rules:
                     segs.append(
                         {
                             "kr": _compile_segment(kseg),
+                            "kr_alts": [_compile_segment(v) for v in _kr_alias_variants(kseg)],
                             "en": _compile_segment(se) if se else None,
                             "text_kr": kseg,
+                            "texts": [kseg] + _kr_alias_variants(kseg),
                             "text_en": se,
                         }
                     )
@@ -627,6 +712,33 @@ class Rules:
                         "kr_text": t["kr"],
                         "en_text": t.get("en"),
                         "segments": segs,
+                    }
+                )
+        # 룰셋에 없는 패밀리 보완(EXTRA_FAMILIES) — 이미 있으면 중복 추가하지 않는다.
+        existing = {m["family"] for m in matchers}
+        for extra in EXTRA_FAMILIES.get(canonical, []):
+            if extra["family"] in existing:
+                continue
+            for tier, ilvl, kr_text in extra["tiers"]:
+                matchers.append(
+                    {
+                        "family": extra["family"],
+                        "gen": extra.get("gen"),
+                        "tier": tier,
+                        "ilvl": ilvl,
+                        "weight": None,
+                        "kr_text": kr_text,
+                        "en_text": None,
+                        "segments": [
+                            {
+                                "kr": _compile_segment(kr_text),
+                                "kr_alts": [],
+                                "en": None,
+                                "text_kr": kr_text,
+                                "texts": [kr_text],
+                                "text_en": None,
+                            }
+                        ],
                     }
                 )
         self._matcher_cache[key] = matchers
@@ -747,6 +859,16 @@ def _seg_matches(seg, line_norm, allow_above_max=False):
     return True
 
 
+def _segment_matches(seg, line_norm, allow_above_max=False):
+    """세그먼트 1개가 줄과 맞는지 — 룰셋 문구·별칭 문구·영문 문구 중 하나라도 맞으면 True."""
+    if _seg_matches(seg["kr"], line_norm, allow_above_max=allow_above_max):
+        return True
+    for alt in seg.get("kr_alts") or []:
+        if _seg_matches(alt, line_norm, allow_above_max=allow_above_max):
+            return True
+    return bool(_seg_matches(seg["en"], line_norm, allow_above_max=allow_above_max))
+
+
 def _match_record(mt, lines, hybrid):
     return {
         "family": mt["family"],
@@ -779,14 +901,65 @@ def _group_candidates(matchers, group_norm, allow_above_t1=False):
         ok = True
         for seg, line_norm in zip(segs, group_norm):
             if not (
-                _seg_matches(seg["kr"], line_norm, allow_above_max=allow_above_t1)
-                or _seg_matches(seg["en"], line_norm, allow_above_max=allow_above_t1)
+                _segment_matches(seg, line_norm, allow_above_max=allow_above_t1)
             ):
                 ok = False
                 break
         if ok:
             cands.append(mt)
     return cands
+
+
+_ADDED_DAMAGE_FAMILIES = {"PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage", "ChaosDamage"}
+
+
+def _added_damage_band_crossing(singles, line_norm):
+    """추가피해 `A~B` 에서 A·B 가 서로 다른 티어 밴드에 걸친 경우의 보수적 매칭.
+
+    거래소 표기 수치가 룰셋 티어 밴드 경계를 넘나들면(예: 냉기 9~13 — 하한은 T4,
+    상한은 T5 밴드) 어느 티어에도 정확히 안 들어가 미해석이 됐다. 하한·상한이 각각
+    같은 패밀리의 어느 티어 밴드엔 들어갈 때만, 더 나쁜(큰) 티어 번호로 채택한다.
+    """
+    by_family = {}
+    for mt in singles:
+        if mt["family"] in _ADDED_DAMAGE_FAMILIES:
+            by_family.setdefault(mt["family"], []).append(mt)
+    for fam, mts in by_family.items():
+        lo_tiers = []
+        hi_tiers = []
+        textual = False
+        for mt in mts:
+            seg = mt["segments"][0]
+            ranges = seg["kr"]["ranges"] if seg.get("kr") else []
+            if len(ranges) != 2:
+                continue
+            for text in seg.get("texts") or [seg.get("text_kr")]:
+                compiled = _compile_segment(text)
+                if compiled is None:
+                    continue
+                m = compiled["regex"].match(line_norm)
+                if not m:
+                    continue
+                vals = _captured_values(m)
+                if len(vals) != 2:
+                    continue
+                textual = True
+                v_lo = vals[0][0]
+                v_hi = vals[1][0]
+                if ranges[0][0] - 1e-6 <= v_lo <= ranges[0][1] + 1e-6:
+                    lo_tiers.append(mt["tier"])
+                if ranges[1][0] - 1e-6 <= v_hi <= ranges[1][1] + 1e-6:
+                    hi_tiers.append(mt["tier"])
+        if textual and lo_tiers and hi_tiers:
+            want = max(min(lo_tiers), min(hi_tiers))
+            for mt in mts:
+                if mt["tier"] == want:
+                    return mt
+            # 해당 티어 레코드가 없으면 가장 가까운 더 나쁜 티어
+            worse = [mt for mt in mts if mt["tier"] > want]
+            if worse:
+                return min(worse, key=lambda m: m["tier"])
+    return None
 
 
 def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, mod_line_meta=None):
@@ -896,7 +1069,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
             ok = True
             for k, seg in enumerate(mt["segments"]):
                 line_norm = norm_lines[i + k]
-                if not (_seg_matches(seg["kr"], line_norm) or _seg_matches(seg["en"], line_norm)):
+                if not _segment_matches(seg, line_norm):
                     ok = False
                     break
             if ok:
@@ -908,8 +1081,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
 
             def _has_exact_single(line_norm):
                 return any(
-                    _seg_matches(mt["segments"][0]["kr"], line_norm)
-                    or _seg_matches(mt["segments"][0]["en"], line_norm)
+                    _segment_matches(mt["segments"][0], line_norm)
                     for mt in singles_for_guard
                 )
 
@@ -927,8 +1099,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
                 for k, seg in enumerate(mt["segments"]):
                     line_norm = norm_lines[i + k]
                     if not (
-                        _seg_matches(seg["kr"], line_norm, allow_above_max=True)
-                        or _seg_matches(seg["en"], line_norm, allow_above_max=True)
+                        _segment_matches(seg, line_norm, allow_above_max=True)
                     ):
                         ok = False
                         break
@@ -960,7 +1131,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         cands = []
         for mt in singles:
             seg = mt["segments"][0]
-            if _seg_matches(seg["kr"], line_norm) or _seg_matches(seg["en"], line_norm):
+            if _segment_matches(seg, line_norm):
                 cands.append(mt)
         if not cands:
             # T1 상한 초과 수치(예: 생명력 +181 > T1 140~159)는 T1 이상으로 처리
@@ -968,8 +1139,12 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
                 if mt["tier"] != 1:
                     continue
                 seg = mt["segments"][0]
-                if _seg_matches(seg["kr"], line_norm, allow_above_max=True) or _seg_matches(seg["en"], line_norm, allow_above_max=True):
+                if _segment_matches(seg, line_norm, allow_above_max=True):
                     cands.append(mt)
+        if not cands:
+            crossing = _added_damage_band_crossing(singles, line_norm)
+            if crossing is not None:
+                cands = [crossing]
         if not cands:
             continue
         # 밴드 겹침 시 낙관(작은 티어 번호) 대신 보수적(큰 티어 번호) 티어 채택 + 불확정 표시
@@ -986,7 +1161,11 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         _attach_meta(rec, i, 1)
         results.append(rec)
 
-    unmatched = [mod_lines[i] for i, u in enumerate(used) if not u]
+    unmatched = [
+        mod_lines[i]
+        for i, u in enumerate(used)
+        if not u and display_only_kind(mod_lines[i]) is None
+    ]
     return results, unmatched
 
 
@@ -1191,6 +1370,8 @@ ROLE_KO = {"core": "코어", "support": "서포트", "dead": "무효", "other": 
 FAMILY_DISPLAY_NAMES_KO = {
     "AdditionalAmmo": "추가 장전 볼트",
     "AdditionalArrows": "추가 투사체 초과 확률",
+    "AdditionalArrowFlat": "추가 화살",
+    "MinionDamageIncrease": "소환수 피해",
     "AdditionalChargeChance": "격분 충전 추가 획득 확률",
     "AdditionalShadeLimit": "음영 제한",
     "AftershockChance": "여진 초과 확률",
@@ -1457,7 +1638,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
       아니면 paired_gate_block 으로 남겨 grade_with_allowlist 가 C로 막는다.
     """
     cfg = cfg or merge_scoring_config(None)
-    core_set = set(core_families or [])
+    core_set = set(core_families or []) | EXTRA_CORE_FAMILIES
     sup_set = set(support_families or [])
     dead_set = set(dead_families or []) | ALWAYS_DEAD_FAMILIES
     res_set = set(cfg.get("resistance_families") or [])
