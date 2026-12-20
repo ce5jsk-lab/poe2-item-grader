@@ -85,14 +85,24 @@ MINION_SUPPORT = [
 ]
 
 
+def build_archetype_common() -> dict:
+    """전 군 공통 유효옵. rules에는 한 번만 저장한다."""
+    return {
+        "core_families": list(COMMON_CORE),
+        "support_families": list(COMMON_SUPPORT),
+        "dead_families": list(COMMON_DEAD),
+    }
+
+
 def build_archetypes() -> dict:
+    """군별 오버레이만 반환한다. 판정 시 archetype_common과 합쳐진다."""
     return {
         "attack": {
             "name": "공격",
             "tag": "공격",
-            "core_families": COMMON_CORE + ATTACK_CORE,
-            "support_families": COMMON_SUPPORT + ATTACK_SUPPORT,
-            "dead_families": COMMON_DEAD + [
+            "core_families": list(ATTACK_CORE),
+            "support_families": list(ATTACK_SUPPORT),
+            "dead_families": [
                 "WeaponCasterDamagePrefix", "SpellDamage", "SpellDamageAndMana",
                 "IncreasedCastSpeed", "MinionLife",
             ],
@@ -100,9 +110,9 @@ def build_archetypes() -> dict:
         "spell": {
             "name": "주문",
             "tag": "주문",
-            "core_families": COMMON_CORE + SPELL_CORE,
-            "support_families": COMMON_SUPPORT + SPELL_SUPPORT,
-            "dead_families": COMMON_DEAD + [
+            "core_families": list(SPELL_CORE),
+            "support_families": list(SPELL_SUPPORT),
+            "dead_families": [
                 "PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage",
                 "IncreasedAttackSpeed", "IncreasedAccuracy", "MinionLife",
             ],
@@ -110,9 +120,9 @@ def build_archetypes() -> dict:
         "minion": {
             "name": "소환",
             "tag": "소환",
-            "core_families": COMMON_CORE + MINION_CORE,
-            "support_families": COMMON_SUPPORT + MINION_SUPPORT,
-            "dead_families": COMMON_DEAD + [
+            "core_families": list(MINION_CORE),
+            "support_families": list(MINION_SUPPORT),
+            "dead_families": [
                 "PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage",
                 "SpellDamage", "WeaponCasterDamagePrefix",
             ],
@@ -217,6 +227,12 @@ def main() -> None:
     gr.pop("magic_branch", None)
     if "rare" in gr:
         gr["rare"].pop("legacy_note", None)
+    scoring["archetype_common"] = build_archetype_common()
+    data.setdefault("meta", {})["guide_valid_options"] = {
+        "version": "2026-12-20",
+        "date": "2026-12-20",
+        "source": "docs/guide-valid-options.md",
+    }
     archetypes = build_archetypes()
     for cdata in data["classes"].values():
         cdata["archetypes"] = archetypes

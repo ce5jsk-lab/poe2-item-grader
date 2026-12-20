@@ -19,6 +19,7 @@
 핵심 로직(파싱·매칭·등급)은 Tkinter 없이 import 가능하도록 분리되어 있다(단위 테스트는 overlay/tests/).
 """
 import argparse
+import datetime
 import json
 import math
 import os
@@ -28,6 +29,54 @@ import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_RULES = os.path.normpath(os.path.join(HERE, "..", "rules", "rules-draft.json"))
+
+# 가이드 유효 옵션 데이터의 기준 버전. rules 파일의 meta.guide_valid_options가
+# 있으면 그 값을 우선하고, 없으면 이 기본값을 결과·콘솔·오버레이에 표시한다.
+# 1.0 초기에는 메타가 빨리 바뀌므로 기준일이 오래되면 갱신 필요를 눈에 띄게 붙인다.
+GUIDE_VALID_OPTIONS_DEFAULT = {
+    "version": "2026-12-20",
+    "date": "2026-12-20",
+    "source": "docs/guide-valid-options.md",
+}
+GUIDE_VALID_OPTIONS_STALE_DAYS = 45
+
+
+def guide_valid_options_info(rules=None, today=None):
+    """유효옵 데이터 버전·기준일·출처를 정규화해 반환한다."""
+    raw = None
+    data = getattr(rules, "data", None)
+    if isinstance(data, dict):
+        raw = (data.get("meta") or {}).get("guide_valid_options")
+        if raw is None:
+            raw = ((data.get("grading") or {}).get("scoring") or {}).get(
+                "guide_valid_options"
+            )
+    info = dict(GUIDE_VALID_OPTIONS_DEFAULT)
+    if isinstance(raw, dict):
+        for key in ("version", "date", "source"):
+            if raw.get(key):
+                info[key] = str(raw[key])
+    elif raw:
+        info["version"] = str(raw)
+    info["stale"] = False
+    info["age_days"] = None
+    try:
+        base_date = datetime.date.fromisoformat(str(info.get("date") or "")[:10])
+        current = today or datetime.date.today()
+        if isinstance(current, datetime.datetime):
+            current = current.date()
+        age = (current - base_date).days
+        info["age_days"] = age
+        info["stale"] = age > GUIDE_VALID_OPTIONS_STALE_DAYS
+    except (TypeError, ValueError):
+        pass
+    label = "유효옵 데이터 %s" % info["version"]
+    if info.get("date") and info["date"] != info["version"]:
+        label += " (기준일 %s)" % info["date"]
+    if info["stale"]:
+        label += " · 갱신 필요"
+    info["label"] = label
+    return info
 
 # ---------------------------------------------------------------------------
 # 텍스트 정규화 / 파싱
@@ -1905,14 +1954,58 @@ DEFAULT_SCORING = {
             "min_score": 30,
         },
     },
+    # 공통+군별 오버레이: 저항·생명력 같은 공통 유효옵은 archetype_common에 한 번만 두고,
+    # 각 아키타입의 core/support/dead_families에는 군별 추가분만 적는다.
+    # 클래스/변형 archetype_common은 전역 공통표에 합집합으로 더해진다.
+    "archetype_common": {
+        "core_families": [],
+        "support_families": [],
+        "dead_families": [],
+    },
     # 점수제 등급을 실제 최종 등급으로 쓸지 여부. rules 에 `grading.scoring.enabled` 또는
     # 클래스/변형 `archetypes` 가 정의되면 켜진다. 꺼져 있으면 기존 등급 규칙을 유지하고
     # 점수는 참고용으로만 계산·표시한다(기존 회귀 테스트 보호).
     "enabled": False,
 }
 
-# 부위별 필수옵(누락 시 최대 B 상한). rules 의 variant/class `required_families` 로 덮어쓸 수 있다.
-DEFAULT_REQUIRED_FAMILIES = {"Boots": ["MovementVelocity"]}
+# 부위별 필수옵. rules 의 variant/class `required_families` 로 덮어쓸 수 있다.
+# 문자열 항목은 대체 불가 hard 필수옵(누락 시 최대 B)이다. dict 항목은 soft 필수옵으로,
+# `substitutes` 중 서로 다른 선택 옵션이 `min_substitutes`개 이상, 각 T`max_tier` 이하,
+# 인정점 합계 `min_substitute_points` 이상이면 필수옵 누락 상한을 적용하지 않는다.
+# 장화 이동 속도는 다른 옵션으로 기능이 대체되지 않으므로 hard로 유지한다.
+# 투구·갑옷 생명력은 ES·방어·저항·정신력·젬 레벨 조합이 실제로 수요를 만들 수 있어
+# soft로 두고, 대체 조합까지 약할 때만 S 진입을 막는다(최대 A, 버림 판정은 아님).
+_SOFT_LIFE_REQUIRED = {
+    "family": "IncreasedLife",
+    "cap": "A",
+    "substitutes": [
+        "MaximumLifeIncreasePercent",
+        "BaseLocalDefencesAndLife",
+        "DefencesPercent",
+        "BaseLocalDefences",
+        "BaseLocalDefencesAndDefencePercent",
+        "BaseLocalDefencesAndMana",
+        "EnergyShieldPercent",
+        "IncreasedEnergyShield",
+        "BaseSpirit",
+        "IncreaseSocketedGemLevel",
+        "FireResistance",
+        "ColdResistance",
+        "LightningResistance",
+        "ChaosResistance",
+        "AllResistances",
+        "CriticalStrikeChanceIncrease",
+        "IncreasedAccuracy",
+    ],
+    "min_substitutes": 2,
+    "min_substitute_points": 30,
+    "max_tier": 2,
+}
+DEFAULT_REQUIRED_FAMILIES = {
+    "Boots": ["MovementVelocity"],
+    "Helmets": [dict(_SOFT_LIFE_REQUIRED)],
+    "Body Armours": [dict(_SOFT_LIFE_REQUIRED)],
+}
 
 GRADE_RANK = {"S": 3, "A": 2, "B": 1, "C": 0}
 ROLE_KO = {"core": "코어", "support": "서포트", "dead": "무효", "other": "기타"}
@@ -2079,6 +2172,10 @@ def merge_scoring_config(rules=None):
     cfg["slot_cuts"] = {
         slot: dict(cuts) for slot, cuts in (cfg.get("slot_cuts") or {}).items()
     }
+    cfg["archetype_common"] = {
+        key: list((cfg.get("archetype_common") or {}).get(key) or [])
+        for key in ("core_families", "support_families", "dead_families")
+    }
     raw = None
     if rules is not None:
         grading = rules.data.get("grading") or {}
@@ -2088,6 +2185,16 @@ def merge_scoring_config(rules=None):
             if k in ("single_core_b_allowlist", "paired_core_gates") and isinstance(v, (dict, list)):
                 # 예외표·짝 조건 게이트 표는 통째로 덮어쓴다(중간에 빈 표로 끌 수도 있게).
                 cfg[k] = dict(v) if isinstance(v, dict) else list(v)
+            elif k == "archetype_common" and isinstance(v, dict):
+                merged = {
+                    key: list((cfg.get(k) or {}).get(key) or [])
+                    for key in ("core_families", "support_families", "dead_families")
+                }
+                for key in merged:
+                    for family in v.get(key) or []:
+                        if family not in merged[key]:
+                            merged[key].append(family)
+                cfg[k] = merged
             elif k in ("slot_family_weights", "slot_cuts") and isinstance(v, dict):
                 # 슬롯→패밀리 2단계 표라 슬롯 단위로 통째 교체하지 않고 패밀리 단위로 덮는다.
                 merged = {slot: dict(w) for slot, w in (cfg.get(k) or {}).items()}
@@ -2769,8 +2876,36 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     }
 
 
-def resolve_archetypes(cls, variant):
-    """① 아키타입 목록 확정. `archetypes` 가 없으면 기존 core/support 를 기본 아키타입으로 호환."""
+def _archetype_common_sets(cls, variant, common=None):
+    """전역→클래스→변형 archetype_common을 합집합으로 모은다."""
+    merged = {
+        "core_families": set(),
+        "support_families": set(),
+        "dead_families": set(),
+    }
+    for source in (
+        common,
+        (cls or {}).get("archetype_common"),
+        (variant or {}).get("archetype_common"),
+    ):
+        if not isinstance(source, dict):
+            continue
+        for key in merged:
+            merged[key].update(source.get(key) or [])
+    return merged
+
+
+def resolve_archetypes(cls, variant, common=None):
+    """① 아키타입 목록 확정.
+
+    공통 유효옵은 전역/클래스/변형 `archetype_common`에 한 번만 두고, 각
+    아키타입의 core/support/dead_families는 군별 오버레이로 해석한다.
+    기존처럼 아키타입마다 전체 목록을 펼친 rules도 그대로 동작한다.
+    `archetypes`가 없으면 기존 core/support를 기본 아키타입으로 호환한다.
+    """
+    cls = cls or {}
+    variant = variant or {}
+    common_sets = _archetype_common_sets(cls, variant, common)
     raw = None
     if isinstance(variant.get("archetypes"), (dict, list)) and variant.get("archetypes"):
         raw = variant["archetypes"]
@@ -2785,9 +2920,15 @@ def resolve_archetypes(cls, variant):
         items = []
     for idx, (key, spec) in enumerate(items):
         if isinstance(spec, dict):
-            core = spec.get("core_families") or []
-            sup = spec.get("support_families") or []
-            dead = spec.get("dead_families") or []
+            core = list(spec.get("core_families") or [])
+            core += list(spec.get("core_overlay_families") or [])
+            core += list(spec.get("overlay_core_families") or [])
+            sup = list(spec.get("support_families") or [])
+            sup += list(spec.get("support_overlay_families") or [])
+            sup += list(spec.get("overlay_support_families") or [])
+            dead = list(spec.get("dead_families") or [])
+            dead += list(spec.get("dead_overlay_families") or [])
+            dead += list(spec.get("overlay_dead_families") or [])
             tag = spec.get("tag") or spec.get("name") or key
             name = spec.get("name") or key or tag or ("archetype%d" % (idx + 1))
         elif isinstance(spec, (list, tuple)):
@@ -2802,9 +2943,18 @@ def resolve_archetypes(cls, variant):
             {
                 "name": name,
                 "tag": tag,
-                "core_families": set(core) - ALWAYS_DEAD_FAMILIES,
-                "support_families": set(sup) - ALWAYS_DEAD_FAMILIES,
-                "dead_families": set(dead) | ALWAYS_DEAD_FAMILIES,
+                "core_families": (
+                    common_sets["core_families"] | set(core)
+                ) - ALWAYS_DEAD_FAMILIES,
+                "support_families": (
+                    common_sets["support_families"] | set(sup)
+                ) - ALWAYS_DEAD_FAMILIES,
+                "dead_families": (
+                    common_sets["dead_families"] | set(dead)
+                ) | ALWAYS_DEAD_FAMILIES,
+                "common_core_count": len(common_sets["core_families"]),
+                "common_support_count": len(common_sets["support_families"]),
+                "common_dead_count": len(common_sets["dead_families"]),
                 "explicit": True,
             }
         )
@@ -3207,7 +3357,9 @@ def score_item_matches(
     순위는 상한 전 총점이 아니라 조합 의존 상한을 반영한 등급을 먼저 본다.
     """
     cfg = cfg or merge_scoring_config(rules)
-    archs, explicit = resolve_archetypes(cls, variant)
+    archs, explicit = resolve_archetypes(
+        cls, variant, common=cfg.get("archetype_common")
+    )
     combos = _slot_gate_combo_variants(canonical, matches)
     results = []
     for a in archs:
@@ -3354,6 +3506,10 @@ def score_item_matches(
         "best": best,
         "evaluation_profile": evaluation_profile,
         "archetypes": summary,
+        "archetype_common": {
+            key: list((cfg.get("archetype_common") or {}).get(key) or [])
+            for key in ("core_families", "support_families", "dead_families")
+        },
         "explicit": explicit,
         "cuts": cuts_for_slot(cfg, canonical),
         "slot_cuts": {slot: dict(c) for slot, c in (cfg.get("slot_cuts") or {}).items()},
@@ -3718,7 +3874,11 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
         "evaluation_profile": state.get("evaluation_profile"),
         "archetype_explicit": bool(state.get("explicit")),
         "archetypes": state.get("archetypes") or [],
+        "archetype_common": state.get("archetype_common") or {},
+        "guide_valid_options": state.get("guide_valid_options"),
         "required_families": state.get("required_families") or [],
+        "required_status": state.get("required_status") or [],
+        "required_substitutions": state.get("required_substitutions") or [],
         "missing_required": state.get("missing_required") or [],
         "caps": state.get("caps") or [],
         "applied_caps": state.get("applied_caps") or [],
@@ -3744,21 +3904,204 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
     }
 
 
+def _normalize_required_specs(raw):
+    """required_families 항목을 hard/soft 필수옵 명세로 정규화한다."""
+    specs = []
+    for item in raw or []:
+        if isinstance(item, str):
+            specs.append(
+                {
+                    "family": item,
+                    "cap": "B",
+                    "substitutes": [],
+                    "min_substitutes": 0,
+                    "min_substitute_points": 0.0,
+                    "max_tier": 2,
+                    "hard": True,
+                }
+            )
+        elif isinstance(item, dict):
+            family = item.get("family") or item.get("name")
+            if not family:
+                continue
+            substitutes = (
+                item.get("substitutes")
+                or item.get("substitute_families")
+                or item.get("optional_substitutes")
+                or []
+            )
+            cap = str(item.get("cap") or item.get("max_grade") or "B").upper()
+            if cap not in GRADE_RANK:
+                cap = "B"
+            try:
+                min_substitutes = int(
+                    item.get("min_substitutes", item.get("min_count", 2 if substitutes else 0))
+                )
+            except (TypeError, ValueError):
+                min_substitutes = 2 if substitutes else 0
+            try:
+                min_points = float(
+                    item.get(
+                        "min_substitute_points",
+                        item.get("min_points", 30 if substitutes else 0),
+                    )
+                )
+            except (TypeError, ValueError):
+                min_points = 30.0 if substitutes else 0.0
+            try:
+                max_tier = int(
+                    item.get("max_tier", item.get("substitute_max_tier", 2))
+                )
+            except (TypeError, ValueError):
+                max_tier = 2
+            specs.append(
+                {
+                    "family": str(family),
+                    "cap": cap,
+                    "substitutes": [str(x) for x in substitutes],
+                    "min_substitutes": max(0, min_substitutes),
+                    "min_substitute_points": max(0.0, min_points),
+                    "max_tier": max(1, max_tier),
+                    "hard": not bool(substitutes),
+                }
+            )
+    return specs
+
+
+def required_specs_for(canonical, cls, variant):
+    cls = cls or {}
+    variant = variant or {}
+    req = variant.get("required_families")
+    if req is None:
+        req = cls.get("required_families")
+    if req is None:
+        req = DEFAULT_REQUIRED_FAMILIES.get(canonical, [])
+    return _normalize_required_specs(req)
+
+
 def required_families_for(canonical, cls, variant):
-    req = variant.get("required_families") or cls.get("required_families")
-    if req:
-        return list(req)
-    return list(DEFAULT_REQUIRED_FAMILIES.get(canonical, []))
+    """기존 호출 호환용: 필수 패밀리 이름만 반환한다."""
+    return [spec["family"] for spec in required_specs_for(canonical, cls, variant)]
 
 
-def compute_caps(ilvl_below, ilvl, cut_t2, uncertain, missing_required):
-    """④ 점수 뒤에 씌우는 상한 목록(모두 최대 B). 내리기만 한다."""
+def evaluate_required_specs(specs, by_family, contributions=None):
+    """필수옵 충족/선택 조합 대체/누락을 판정한다.
+
+    대체는 서로 다른 선택 패밀리의 확정 인정점만 센다. 미확정·슬롯 게이트
+    제외 옵션은 대체 근거로 쓰지 않는다.
+    """
+    by_family = by_family or {}
+    credited = {}
+    for contrib in contributions or []:
+        family = contrib.get("family")
+        points = float(contrib.get("credited") or 0.0)
+        if (
+            not family
+            or points <= 0
+            or contrib.get("role") not in ("core", "support")
+            or contrib.get("slot_provisional")
+            or contrib.get("slot_gate_excluded")
+        ):
+            continue
+        prev = credited.get(family)
+        if prev is None or points > float(prev.get("credited") or 0.0):
+            credited[family] = contrib
+
+    statuses = []
+    substitutions = []
+    missing = []
+    for spec in specs or []:
+        family = spec["family"]
+        status = {
+            "family": family,
+            "cap": spec.get("cap") or "B",
+            "hard": bool(spec.get("hard")),
+            "status": "missing",
+            "substitutes": [],
+            "substitute_points": 0.0,
+            "min_substitutes": int(spec.get("min_substitutes") or 0),
+            "min_substitute_points": float(
+                spec.get("min_substitute_points") or 0.0
+            ),
+            "max_tier": int(spec.get("max_tier") or 2),
+        }
+        if family in by_family:
+            status["status"] = "satisfied"
+            statuses.append(status)
+            continue
+        hits = []
+        for substitute in spec.get("substitutes") or []:
+            contrib = credited.get(substitute)
+            if not contrib:
+                continue
+            tier = int(contrib.get("tier") or 99)
+            if tier > status["max_tier"]:
+                continue
+            hits.append(
+                {
+                    "family": substitute,
+                    "tier": tier,
+                    "credited": round(float(contrib.get("credited") or 0.0), 4),
+                }
+            )
+        hits.sort(key=lambda x: (-x["credited"], x["tier"], x["family"]))
+        points = round(sum(x["credited"] for x in hits), 4)
+        status["substitutes"] = hits
+        status["substitute_points"] = points
+        if (
+            hits
+            and len(hits) >= status["min_substitutes"]
+            and points + 1e-9 >= status["min_substitute_points"]
+        ):
+            status["status"] = "substituted"
+            substitutions.append(dict(status))
+        else:
+            missing.append(family)
+        statuses.append(status)
+    return {
+        "required_families": [spec["family"] for spec in specs or []],
+        "required_status": statuses,
+        "required_substitutions": substitutions,
+        "missing_required": missing,
+    }
+
+
+def compute_caps(
+    ilvl_below, ilvl, cut_t2, uncertain, missing_required, required_status=None
+):
+    """④ 점수 뒤에 씌우는 상한 목록. 내리기만 한다."""
     caps = []
-    if missing_required:
+    if required_status:
+        missing_by_cap = {}
+        for status in required_status:
+            if status.get("status") != "missing":
+                continue
+            cap = status.get("cap") or "B"
+            missing_by_cap.setdefault(cap, []).append(status)
+        for cap, rows in missing_by_cap.items():
+            families = [row["family"] for row in rows]
+            soft = any(not row.get("hard") for row in rows)
+            label = "필수옵 누락: %s — 최대 %s" % (
+                ", ".join(family_display_name(f) for f in families),
+                cap,
+            )
+            if soft:
+                label += " (선택 조합 대체 미충족)"
+            caps.append(
+                {
+                    "code": "missing_required",
+                    "grade": cap,
+                    "max_grade": cap,
+                    "families": families,
+                    "label": label,
+                }
+            )
+    elif missing_required:
         caps.append(
             {
                 "code": "missing_required",
                 "grade": "B",
+                "max_grade": "B",
                 "families": list(missing_required),
                 "label": "필수옵 누락: %s — 최대 B" % ", ".join(family_display_name(f) for f in missing_required),
             }
@@ -4446,7 +4789,11 @@ def _grade_jewel(item, out, raw_text):
              "core": a["core"], "support_credit": a["support_credit"]}
             for a in arch_results
         ],
+        "archetype_common": {},
+        "guide_valid_options": out.get("guide_valid_options"),
         "required_families": [],
+        "required_status": [],
+        "required_substitutions": [],
         "missing_required": [],
         "caps": [],
         "applied_caps": [],
@@ -4952,6 +5299,7 @@ def grade_item(raw_text, rules):
         "total_score": None,
         "archetype_tag": None,
         "evaluation_profile": None,
+        "guide_valid_options": guide_valid_options_info(rules),
         "score": None,
         "score_contributions": None,
         "key_options": [],
@@ -5113,11 +5461,22 @@ def grade_item(raw_text, rules):
         out["slot_affix_gate"]["combo_excluded_families"] = (
             score_state["best"].get("slot_gate_excluded_families") or []
         )
-        required = required_families_for(canonical, cls, variant)
-        missing_required = [f for f in required if f not in by_family]
-        score_state["required_families"] = required
-        score_state["missing_required"] = missing_required
-        score_state["caps"] = compute_caps(ilvl_below, ilvl, cut_t2, out["uncertain"], missing_required)
+        required_specs = required_specs_for(canonical, cls, variant)
+        required_eval = evaluate_required_specs(
+            required_specs,
+            by_family,
+            score_state["best"].get("contributions") or [],
+        )
+        score_state.update(required_eval)
+        score_state["guide_valid_options"] = out["guide_valid_options"]
+        score_state["caps"] = compute_caps(
+            ilvl_below,
+            ilvl,
+            cut_t2,
+            out["uncertain"],
+            required_eval["missing_required"],
+            required_eval["required_status"],
+        )
         sb0 = score_state["best"]
         score_state["base_grade"], score_state["allowlist_promoted"] = grade_with_allowlist(
             sb0["total"], sb0.get("single_core_allowlist"), cuts_for_slot(cfg, canonical), sb0.get("paired_gate_block")
@@ -5428,6 +5787,23 @@ def grade_item(raw_text, rules):
                 int(cuts.get("B", 30)),
             )
         ]
+        for substitution in score_state.get("required_substitutions") or []:
+            reasons.append(
+                "필수옵 선택 조합 대체: %s 없음 — %s 인정점 합계 %s로 대체해 필수옵 상한 미적용"
+                % (
+                    family_display_name(substitution.get("family")),
+                    ", ".join(
+                        "%s T%d +%s"
+                        % (
+                            family_display_name(x.get("family")),
+                            int(x.get("tier") or 0),
+                            _fmt_pts(x.get("credited")),
+                        )
+                        for x in substitution.get("substitutes") or []
+                    ),
+                    _fmt_pts(substitution.get("substitute_points")),
+                )
+            )
         if score_state.get("allowlist_promoted"):
             al = sb.get("single_core_allowlist") or {}
             reasons.append(
@@ -5647,6 +6023,14 @@ def grade_item(raw_text, rules):
             grade, applied_caps = apply_grade_caps(grade, score_state["caps"])
             for cap in applied_caps:
                 reasons.append("상한 적용: " + cap["label"])
+            for substitution in score_state.get("required_substitutions") or []:
+                reasons.append(
+                    "필수옵 선택 조합 대체: %s 없음 — 선택 옵션 인정점 합계 %s로 대체"
+                    % (
+                        family_display_name(substitution.get("family")),
+                        _fmt_pts(substitution.get("substitute_points")),
+                    )
+                )
             score_state["applied_caps"] = [c.get("code") for c in applied_caps]
 
         if ilvl_below and not blocked:
@@ -5779,6 +6163,8 @@ def grade_item(raw_text, rules):
     _core_txt = out.get("key_summary") or "핵심 없음"
     _why = []
     if indeterminate: _why.append("판정 불가: " + ", ".join(indeterminate))
+    if score_state and score_state.get("required_substitutions"):
+        _why.append("필수옵 선택 조합 대체")
     if score_state and score_state.get("standalone_floor"): _why.append("단독 핵심 하한")
     _profile = out.get("evaluation_profile") or {}
     if _profile.get("group") and _profile.get("group") != "기본":
@@ -6211,6 +6597,9 @@ class GraderOverlay:
             tk.Label(body, text=res["craft_base"].get("label", ""), bg=bg, fg="#80cbc4", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
         total_res = res.get("total_resistances") or {}
         small_bits = []
+        guide_info = res.get("guide_valid_options") or {}
+        if guide_info.get("label"):
+            small_bits.append(guide_info["label"])
         if total_res.get("total"):
             small_bits.append("총 저항합 %s%%" % _fmt_pts(total_res.get("total")))
         if res.get("implicit_lines"):
@@ -6457,6 +6846,12 @@ def format_result(res):
     lines.append(grade_line)
     if res.get("verdict_reason"):
         lines.append("판정 사유: " + res["verdict_reason"])
+    guide_info = res.get("guide_valid_options") or {}
+    if guide_info.get("label"):
+        lines.append(
+            "%s · 출처 %s"
+            % (guide_info["label"], guide_info.get("source") or "미지정")
+        )
     if res.get("indeterminate"):
         lines.append("판정 불가: " + ", ".join(res.get("indeterminate_reasons") or []))
     if res.get("craft_base"):

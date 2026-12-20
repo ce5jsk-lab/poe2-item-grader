@@ -1,7 +1,18 @@
 # PoE2 가이드 기반 슬롯별 유효 옵션 표
 
-작성: 2026-12-20. 기준: 인기 가이드(Shield Wall Warbringer, Lightning Arrow/Ice Shot Deadeye, Essence Drain Lich, Minion Infernalist 등) 공통 요구 + poe2db 한국어 표기.
+버전: 2026-12-20. 작성: 2026-12-20. 기준: 인기 가이드(Shield Wall Warbringer, Lightning Arrow/Ice Shot Deadeye, Essence Drain Lich, Minion Infernalist 등) 공통 요구 + poe2db 한국어 표기.
 원칙: 비인기 빌드 무시, 유효 옵션만 점수, 나머지는 버림. 필수=여러 가이드 공통/반드시, 선택=있으면 좋음.
+이 버전·기준일은 `rules/rules-scoring.json`의 `meta.guide_valid_options`에도 저장되며, 판정 결과·콘솔·오버레이에 표시된다. 기준일로부터 45일이 지나면 `갱신 필요`를 붙인다.
+
+## 데이터 구조
+- 공통 유효옵(생명력·저항 등)은 `grading.scoring.archetype_common`에 한 번만 둔다.
+- 공격/주문/소환 아키타입 표에는 군별 추가분(오버레이)만 두고, 판정할 때 공통표와 합친다.
+- 아이템을 한 군으로 분류하지 않고 각 평가 프로필로 채점해 최고점만 채택한다.
+
+## 필수 옵션 대체
+- hard 필수옵: 기능 자체가 대체되지 않는 옵션. 장화 이동 속도가 대표적이며, 없으면 강한 선택 조합이 있어도 최대 B다.
+- soft 필수옵: 수요를 만드는 다른 조합으로 대체 가능한 옵션. 투구·갑옷 생명력은 생명력%·방어·ES·저항·정신력·젬 레벨·치명타·정확도 중 서로 다른 선택 옵션이 2개 이상, 각 T2 이하, 인정점 합계 30점 이상이면 대체된 것으로 보고 상한을 적용하지 않는다.
+- soft 필수옵도 대체 조합이 약하면 최대 A로만 막는다. 버림(C) 판정으로 내리지는 않는다.
 
 ## 공통 방어 (전 군)
 | 슬롯 | 필수 | 선택 |

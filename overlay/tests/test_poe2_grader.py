@@ -1726,10 +1726,14 @@ class ConfirmedCriteriaRegressionTests(GraderTestBase):
             "Traps": (13, 5, 5),
             "Talismans": (13, 8, 6),
         }
+        common = self.full_rules.data["grading"]["scoring"]["archetype_common"]
         for cls_name, (n_core, n_sup, n_dead) in expected.items():
             cls = self.full_rules.classes[cls_name]
-            fams = set(cls["variants"][cls_name]["families"].keys())
-            arch = cls["archetypes"]["attack"]
+            variant = cls["variants"][cls_name]
+            fams = set(variant["families"].keys())
+            archs, explicit = G.resolve_archetypes(cls, variant, common=common)
+            self.assertTrue(explicit)
+            arch = next(a for a in archs if a["name"] == "공격")
             core = fams & set(arch["core_families"])
             sup = fams & set(arch["support_families"])
             dead = fams & set(arch["dead_families"])
@@ -4642,6 +4646,131 @@ class FlaskCharmGradingTests(GraderTestBase):
         self.assertEqual(res["canonical_class"], "Mana Flasks")
         self.assertEqual(res["variant"], "mana")
         self.assertEqual(res["grade"], "S")
+
+
+class RequiredSubstitutionGuideVersionCommonOverlayTests(GraderTestBase):
+    """soft 필수옵 선택 조합 대체 + 유효옵 버전 표시 + 공통/군별 오버레이."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.full_rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def helmet(self, mods):
+        text = self.build_item(
+            "Helmets", "Rare", "Imperial Greathelm", 82, mods,
+            requires="Level 80, 115 Str",
+        )
+        return G.grade_item(text, self.full_rules)
+
+    def test_soft_life_required_substituted_by_optional_combo(self):
+        mods = [
+            self.tier_text("Helmets", "Helmets_str", "DefencesPercent", 1),
+            self.tier_text("Helmets", "Helmets_str", "FireResistance", 1),
+            self.tier_text("Helmets", "Helmets_str", "ColdResistance", 1),
+            self.tier_text("Helmets", "Helmets_str", "IncreaseSocketedGemLevel", 1),
+        ]
+        res = self.helmet(mods)
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["score"]["missing_required"], [])
+        self.assertEqual(len(res["score"]["required_substitutions"]), 1)
+        substitution = res["score"]["required_substitutions"][0]
+        self.assertEqual(substitution["family"], "IncreasedLife")
+        self.assertGreaterEqual(len(substitution["substitutes"]), 2)
+        self.assertGreaterEqual(substitution["substitute_points"], 30)
+        self.assertNotIn("missing_required", res["score"]["applied_caps"])
+        self.assertIn("필수옵 선택 조합 대체", res["verdict_reason"])
+        self.assertTrue(any("필수옵 선택 조합 대체" in r for r in res["reasons"]))
+
+    def test_soft_required_weak_combo_still_caps_and_hard_boots_unchanged(self):
+        # 대체 근거가 1개뿐이면 soft 필수옵 상한이 남는다.
+        specs = G.required_specs_for("Helmets", {}, {})
+        evaluated = G.evaluate_required_specs(
+            specs,
+            {},
+            [{
+                "family": "FireResistance", "tier": 1, "role": "core",
+                "credited": 30.0,
+            }],
+        )
+        self.assertEqual(evaluated["missing_required"], ["IncreasedLife"])
+        caps = G.compute_caps(
+            False, 82, 75, False,
+            evaluated["missing_required"], evaluated["required_status"],
+        )
+        self.assertEqual(caps[0]["grade"], "A")
+        self.assertIn("선택 조합 대체 미충족", caps[0]["label"])
+
+        # 장화 이동 속도는 hard 필수옵이라 강한 선택 조합으로도 대체되지 않는다.
+        boot_specs = G.required_specs_for("Boots", {}, {})
+        boot_eval = G.evaluate_required_specs(
+            boot_specs,
+            {},
+            [
+                {"family": "IncreasedLife", "tier": 1, "role": "core", "credited": 30.0},
+                {"family": "FireResistance", "tier": 1, "role": "core", "credited": 30.0},
+            ],
+        )
+        self.assertEqual(boot_eval["missing_required"], ["MovementVelocity"])
+        self.assertTrue(boot_eval["required_status"][0]["hard"])
+
+    def test_guide_valid_options_version_displayed_and_stale_flagged(self):
+        res = self.helmet([
+            self.tier_text("Helmets", "Helmets_str", "IncreasedLife", 1),
+        ])
+        info = res["guide_valid_options"]
+        self.assertEqual(info["version"], "2026-12-20")
+        self.assertEqual(info["date"], "2026-12-20")
+        self.assertEqual(info["source"], "docs/guide-valid-options.md")
+        self.assertEqual(res["score"]["guide_valid_options"], info)
+        self.assertIn("유효옵 데이터 2026-12-20", G.format_result(res))
+
+        stale = G.guide_valid_options_info(
+            self.full_rules, today=G.datetime.date(2027, 3, 1)
+        )
+        self.assertTrue(stale["stale"])
+        self.assertIn("갱신 필요", stale["label"])
+
+    def test_common_overlay_resolved_once_and_production_rules_migrated(self):
+        common = self.full_rules.data["grading"]["scoring"]["archetype_common"]
+        self.assertEqual(len(common["core_families"]), 25)
+        self.assertEqual(len(common["support_families"]), 24)
+        self.assertEqual(len(common["dead_families"]), 12)
+        bow_cls = self.full_rules.classes["Bows"]
+        # 생산 rules의 군별 표에는 공통 생명력·저항을 반복하지 않는다.
+        for spec in bow_cls["archetypes"].values():
+            self.assertNotIn("IncreasedLife", spec["core_families"])
+            self.assertNotIn("FireResistance", spec["core_families"])
+            self.assertNotIn("Strength", spec["support_families"])
+        archs, explicit = G.resolve_archetypes(
+            bow_cls, bow_cls["variants"]["Bows"], common=common
+        )
+        self.assertTrue(explicit)
+        self.assertEqual(len(archs), 3)
+        for arch in archs:
+            self.assertIn("IncreasedLife", arch["core_families"])
+            self.assertIn("FireResistance", arch["core_families"])
+            self.assertIn("Strength", arch["support_families"])
+        attack = next(a for a in archs if a["name"] == "공격")
+        spell = next(a for a in archs if a["name"] == "주문")
+        self.assertIn("PhysicalDamage", attack["core_families"])
+        self.assertNotIn("PhysicalDamage", spell["core_families"])
+        self.assertIn("SpellDamage", spell["core_families"])
+
+        res = G.grade_item(
+            self.build_item(
+                "Bows", "Rare", "Fanatic Bow", 82,
+                [
+                    self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+                    self.tier_text("Bows", "Bows", "PhysicalDamage", 1),
+                ],
+            ),
+            self.full_rules,
+        )
+        self.assertEqual(
+            res["score"]["archetype_common"]["core_families"],
+            common["core_families"],
+        )
 
 
 if __name__ == "__main__":
