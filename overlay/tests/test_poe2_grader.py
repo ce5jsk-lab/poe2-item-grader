@@ -3611,5 +3611,77 @@ class FalseNegativeAuditTests(SlotAffixGateBase):
         self.assertIn("고정 속성 하한", G.format_result(res))
 
 
+class FalsePositiveAuditTests(SlotAffixGateBase):
+    """감사 2차: 희소 2~3줄 A/S 인플레이션 중 기초 없는 경우만 상한으로 막는다.
+    희소 자체(제작 베이스)는 의도된 정책이라 건드리지 않는다."""
+
+    def test_crit_only_bow_t1x2_capped_to_b(self):
+        res = self.grade("Bows", "Fanatic Bow", [
+            "치명타 확률 66% 증가", "치명타 피해 보너스 +25%",
+        ])
+        self.assertEqual(res["total_score"], 60)
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("crit_only_no_foundation", res["score"]["applied_caps"])
+
+    def test_crit_only_amulet_t1x2_capped_to_b(self):
+        res = self.grade("Amulets", "Stellar Amulet", [
+            "치명타 확률 40% 증가", "치명타 피해 보너스 39% 증가",
+        ])
+        self.assertEqual(res["total_score"], 60)
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("crit_only_no_foundation", res["score"]["applied_caps"])
+
+    def test_crit_with_damage_foundation_not_capped(self):
+        res = self.grade("Bows", "Fanatic Bow", [
+            "물리 피해 179% 증가", "치명타 확률 66% 증가",
+            "치명타 피해 보너스 +25%",
+        ])
+        self.assertEqual(res["grade"], "S")
+        self.assertNotIn("crit_only_no_foundation", res["score"]["applied_caps"])
+
+    def test_low_weapon_dps_caps_grade(self):
+        text = self.make_item("Bows", "Fanatic Bow", [
+            "화염 피해 101~154 추가", "냉기 피해 81~123 추가",
+            "번개 피해 12~234 추가",
+        ])
+        text = text.replace(
+            "Item Level: 82",
+            "물리 피해: 5-10\n초당 공격 횟수: 1.00\n--------\nItem Level: 82",
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["total_score"], 90)
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("weapon_dps_low", res["score"]["applied_caps"])
+
+    def test_high_weapon_dps_elemental_flat_stays_s(self):
+        text = self.make_item("Bows", "Fanatic Bow", [
+            "화염 피해 101~154 추가", "냉기 피해 81~123 추가",
+            "번개 피해 12~234 추가",
+        ])
+        text = text.replace(
+            "Item Level: 82",
+            "물리 피해: 45-75\n화염 피해: 101-154 (augmented)\n"
+            "냉기 피해: 81-123 (augmented)\n번개 피해: 12-234 (augmented)\n"
+            "초당 공격 횟수: 1.20\n--------\nItem Level: 82",
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "S")
+        self.assertNotIn("weapon_dps_low", res["score"]["applied_caps"])
+        self.assertNotIn("weapon_dps_mid", res["score"]["applied_caps"])
+
+    def test_quality_and_sockets_parsed_and_exposed(self):
+        text = self.make_item("Bows", "Fanatic Bow", ["물리 피해 179% 증가"])
+        text = text.replace(
+            "Item Level: 82",
+            "퀄리티: +20% (augmented)\n홈: S S\n--------\nItem Level: 82",
+        )
+        item = G.parse_item_text(text)
+        self.assertEqual(item["quality"], 20.0)
+        self.assertEqual(item["sockets"], 2)
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["item"]["quality"], 20.0)
+        self.assertEqual(res["item"]["sockets"], 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

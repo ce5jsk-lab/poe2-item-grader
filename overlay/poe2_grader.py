@@ -291,6 +291,11 @@ def parse_item_text(text):
         "copy_mode": "ctrl_c",
         "requires_line": "",
         "sections": [],
+        # 퀄리티·홈은 등급 점수에 넣지 않지만(퀄리티는 올리기 쉽고 홈 부재로
+        # 깎으면 거짓 음성이 된다) 파싱해 결과에 노출한다 — 감사에서
+        # "미반영"으로 지적된 항목이라 최소한 보이게는 한다.
+        "quality": None,
+        "sockets": None,
     }
     cur_section = []
     for ln in lines:
@@ -324,6 +329,14 @@ def parse_item_text(text):
         m = _REQ_RE.match(s)
         if m and not item["requires_line"]:
             item["requires_line"] = m.group(1).strip()
+            continue
+        m = re.match(r"^(?:퀄리티|Quality)\s*:\s*\+?(\d+(?:\.\d+)?)\s*%", s, re.I)
+        if m and item["quality"] is None:
+            item["quality"] = float(m.group(1))
+            continue
+        m = re.match(r"^(?:홈|Sockets)\s*:\s*(.+)$", s, re.I)
+        if m and item["sockets"] is None:
+            item["sockets"] = len(re.findall(r"[A-Za-z]", m.group(1)))
             continue
         low = s.lower()
         if low in ("corrupted", "타락함", "타락"):
@@ -3122,6 +3135,8 @@ def grade_item(raw_text, rules):
             "sanctified": item.get("sanctified"),
             "name": item.get("name"),
             "base": item.get("base"),
+            "quality": item.get("quality"),
+            "sockets": item.get("sockets"),
         },
         "canonical_class": None,
         "variant": None,
@@ -3341,6 +3356,47 @@ def grade_item(raw_text, rules):
                 cfg,
             )
         )
+        # 거짓 양성 감사(등급 인플레이션): 치명타 배율 옵션만으로 A/S에 오르는 것을 막는다.
+        # 치명타 확률·피해 T1×2 = 60점 A인데, 피해 기초(물리%·플랫·주문%·젬 레벨·
+        # 생명력·저항 등)가 하나도 없으면 배율이 곱해질 본체가 없다. B(시세 검색
+        # 후보)까지는 남겨 제작 베이스 가치를 버리지 않는다.
+        crit_families = {
+            "CriticalStrikeChanceIncrease",
+            "CriticalStrikeMultiplier",
+            "SpellCriticalStrikeChanceIncrease",
+        }
+        credited_recs = [
+            c for c in (sb.get("contributions") or [])
+            if c.get("role") in ("core", "support") and float(c.get("credited") or 0) > 0
+        ]
+        if (
+            len(credited_recs) >= 2
+            and all(c.get("family") in crit_families for c in credited_recs)
+        ):
+            score_state["caps"].append({
+                "code": "crit_only_no_foundation",
+                "max_grade": "B",
+                "label": "치명타 옵션만으로 구성(피해 기초 없음) → 최대 B 상한",
+            })
+        # 거짓 양성 감사: 물리 무기 총 DPS가 헤더에 있는데도 낮으면 옵션 티어만으로
+        # A/S에 오르지 못하게 한다(치명타만 붙은 활은 베이스 DPS 그대로다).
+        # 헤더가 없는 샘플/주문 무기는 판정하지 않는다. 퀄리티 0 기준이라
+        # 경계값은 보수적으로 낮게 잡았다(총 DPS 120 미만 B, 200 미만 A).
+        weapon_dps = out.get("weapon_dps") or {}
+        if cls.get("category") == "weapon_phys" and weapon_dps.get("total") is not None:
+            total_dps = float(weapon_dps["total"])
+            if total_dps < 120:
+                score_state["caps"].append({
+                    "code": "weapon_dps_low",
+                    "max_grade": "B",
+                    "label": "무기 총 DPS %s < 120 → 최대 B 상한" % _fmt_pts(total_dps),
+                })
+            elif total_dps < 200:
+                score_state["caps"].append({
+                    "code": "weapon_dps_mid",
+                    "max_grade": "A",
+                    "label": "무기 총 DPS %s < 200 → 최대 A 상한" % _fmt_pts(total_dps),
+                })
         # 서포트 단독 등급 경계 돌파 금지: 코어(+저항 스택 보너스) 점수가 해당 컷 미만이면 서포트 점수로 등급 경계를 넘지 못한다.
         core_pts = float(sb.get("core", 0.0))
         stack_info = sb.get("resistance_stack_bonus") or {}
