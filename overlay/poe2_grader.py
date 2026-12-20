@@ -483,6 +483,66 @@ def _is_beneficial_reduction(line, low):
     )
 
 
+def _is_high_value_broad_line(line):
+    """넓은 코어 개념이 룰셋 상위 티어 수치일 때만 True(감사 25차).
+
+    저항·생명력 최대치·물리/원소 피해%·플랫 피해는 코어
+    패밀리지만, 키워드만으로 가치 미해석에 넣으면 소량 롤
+    (`생명력 최대치 +9`, `공격 시 화염 피해 3~5 추가`, `회피 12%
+    증가`)까지 B로 뒤집혀 후보가 폭증해 감사 22·23차에서 제외했다.
+    그 결과 반대쪽 거짓 음성이 남았다: 그 패밀리가 없는 슬롯에
+    특수 출처로 붙은 `화염 저항 +45%`·`생명력 최대치 +199`·
+    `물리 피해 179% 증가` 같은 상위 티어(T1~T3 하한) 수치가
+    미해석 0점 C(버림)였고, 고정 속성으로 붙어도 강한 고정 속성
+    목록에 없어 명시 옵션이 약하면 C였다. 수치가 상위 티어
+    하한을 넘을 때만 하한 대상으로 인정해 소량 롤은 기존대로
+    제외한다. 기준값은 rules-scoring.json 패밀리 티어 하한이다
+    (단일 원소 저항 T2 36, 카오스 저항 T2 20, 모든 원소 저항
+    T2 15, 생명력 반지 T1/장갑 T2 120, 물리 피해% T3 135,
+    원소 피해% 반지 T2 29, 추가 피해 획득 완드 T3 22, 플랫
+    피해 평균 30은 장갑·반지 T1급). 방어 flat·방어%는 정상
+    슬롯에서도 전역 가중치를 낮춰 단독 C가 기존 정책이라
+    (감사 6차 테스트) 여기서도 제외한다.
+    표본 180건 재채점 등급 분포(C98/B73/A9)는 불변이다.
+    """
+    s = str(line or "")
+    low = s.lower()
+    if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
+        return False
+    checks = (
+        (r"(?:화염|냉기|번개) 저항 \+(\d+(?:\.\d+)?)%", 36),
+        (r"카오스 저항 \+(\d+(?:\.\d+)?)%", 20),
+        (r"모든 원소 저항 \+(\d+(?:\.\d+)?)%", 15),
+        (r"(?:생명력 최대치|최대 생명력) \+(\d+(?:\.\d+)?)(?!%)", 120),
+        (r"물리 피해 (\d+(?:\.\d+)?)% 증가", 135),
+        (r"(?:화염|냉기|번개) 피해 (\d+(?:\.\d+)?)% 증가", 29),
+        (r"피해의 (\d+(?:\.\d+)?)%를 추가 (?:물리|화염|냉기|번개|카오스) 피해로 획득", 22),
+        (r"\+(\d+(?:\.\d+)?)% to (?:fire|cold|lightning) resistance", 36),
+        (r"\+(\d+(?:\.\d+)?)% to chaos resistance", 20),
+        (r"\+(\d+(?:\.\d+)?)% to all elemental resistances", 15),
+        (r"\+(\d+(?:\.\d+)?) to maximum life", 120),
+        (r"(\d+(?:\.\d+)?)% increased physical damage", 135),
+        (r"(\d+(?:\.\d+)?)% increased (?:fire|cold|lightning) damage", 29),
+        (r"gain (\d+(?:\.\d+)?)% of damage as extra", 22),
+    )
+    for pattern, threshold in checks:
+        m = re.search(pattern, low)
+        if m and float(m.group(1)) >= threshold:
+            return True
+    # 플랫 피해는 범위 평균으로 본다(소량 롤 3~5는 평균 4라 제외).
+    m = re.search(
+        r"(?:물리|화염|냉기|번개|카오스) 피해 (\d+(?:\.\d+)?)~(\d+(?:\.\d+)?) 추가",
+        s,
+    ) or re.search(
+        r"adds (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) "
+        r"(?:physical|fire|cold|lightning|chaos) damage",
+        low,
+    )
+    if m and (float(m.group(1)) + float(m.group(2))) / 2.0 >= 30:
+        return True
+    return False
+
+
 def _valuable_unknown_lines(lines):
     """미해석 줄 중 가치 키워드가 있는 줄만 반환한다(페널티 줄 제외)."""
     out = []
@@ -499,7 +559,9 @@ def _valuable_unknown_lines(lines):
         if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
             if not _is_beneficial_reduction(str(ln), low):
                 continue
-        if any(k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS):
+        if any(k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS) or (
+            _is_high_value_broad_line(ln)
+        ):
             out.append(ln)
     return out
 
@@ -613,6 +675,12 @@ def _strong_implicit_lines(lines):
     감소·적 디버프(22차)만 강한 목록에 있고, 상태 이상 지속시간 감소·
     치명타 피해 보너스 감소·이동 속도 페널티 감소는 빠져 있어 고정
     속성으로 붙으면 명시 옵션이 약할 때 C였다.
+
+    감사 25차(거짓 음성): 저항·생명력 등 넓은 코어 개념은 흔한
+    베이스 고정 속성이라 15점 조건을 유지하지만, 상위 티어 수치
+    (`화염 저항 +45%` 고정 속성 등)는 베이스 기본값이 아니라
+    타락 등으로 붙은 분리 불가 가치라 총점과 무관하게 하한
+    대상이다(_is_high_value_broad_line 기준값 참조).
     """
     out = []
     for ln in lines or []:
@@ -654,6 +722,7 @@ def _strong_implicit_lines(lines):
             or re.search(r"level of all .*skills?\s*\+", low)
             or re.search(r"\+\d+\s+to level of all", low)
             or re.search(r"maximum .*resistance\s*\+", low)
+            or _is_high_value_broad_line(s)
             or s in _max_charm_slot_lines([s])
         ):
             out.append(s)

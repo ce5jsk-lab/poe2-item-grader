@@ -6334,5 +6334,80 @@ class Audit24WordingAndBeneficialReductionTests(GraderTestBase):
         self.assertIsNone(res["enchant_floor"])
 
 
+class Audit25HighValueBroadConceptTests(GraderTestBase):
+    """감사 25차: 넓은 코어 개념의 상위 티어 수치가 하한에서 빠져 C였다.
+
+    저항·생명력 최대치·물리/원소 피해%·플랫 피해는 소량 롤
+    후보 폭증을 막으려 가치 키워드에서 제외했는데(감사 22·23차),
+    그 패밀리가 없는 슬롯에 특수 출처로 붙은 상위 티어 수치
+    (`화염 저항 +45%` 활, `물리 피해 179% 증가` 장갑)까지 미해석
+    0점 C(버림)였고, 고정 속성으로 붙어도 강한 고정 속성 목록에
+    없어 명시 옵션이 약하면 C였다. 룰셋 상위 티어 하한을 넘는
+    수치만 B 하한으로 인정한다. 표본 180건 재채점 등급 분포
+    (C98/B73/A9)는 불변이다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, lines):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s\n"
+            % (item_class, base, "\n".join(lines)),
+            self.rules,
+        )
+
+    def test_high_value_broad_unmatched_not_c(self):
+        for item_class, base, mod in (
+            ("활", "광신도 활", "화염 저항 +45%"),
+            ("활", "광신도 활", "카오스 저항 +27%"),
+            ("장갑", "고급 장갑", "모든 원소 저항 +18%"),
+            ("활", "광신도 활", "생명력 최대치 +199"),
+            ("장갑", "고급 장갑", "물리 피해 179% 증가"),
+            ("장갑", "고급 장갑", "화염 피해 40% 증가"),
+            ("장갑", "고급 장갑", "피해의 60%를 추가 화염 피해로 획득"),
+            ("목걸이", "호박 목걸이", "공격 시 화염 피해 29~45 추가"),
+            ("활", "광신도 활", "+45% to Fire Resistance"),
+            ("장갑", "고급 장갑", "179% increased Physical Damage"),
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade(item_class, base, [mod])
+                self.assertEqual(res["grade"], "B")
+                self.assertIn(mod, res["unmatched_mods"])
+
+    def test_high_value_broad_implicit_not_c(self):
+        for mod in (
+            "화염 저항 +45%",
+            "모든 원소 저항 +18%",
+            "생명력 최대치 +199",
+            "물리 피해 179% 증가",
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade(
+                    "목걸이", "호박 목걸이",
+                    ["%s (고정)" % mod, "--------", "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["implicit_floor"])
+
+    def test_small_broad_roll_still_c(self):
+        # 기준값 미만 소량 롤은 기존대로 C다(후보 폭증 방지).
+        for item_class, base, mod in (
+            ("활", "광신도 활", "화염 저항 +10%"),
+            ("활", "광신도 활", "생명력 최대치 +9"),
+            ("목걸이", "호박 목걸이", "공격 시 화염 피해 3~5 추가"),
+            ("장갑", "고급 장갑", "회피 12% 증가"),
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade(item_class, base, [mod])
+                self.assertEqual(res["grade"], "C")
+        res = self._grade(
+            "목걸이", "호박 목걸이",
+            ["화염 저항 +10% (고정)", "--------", "힘 +5"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["implicit_floor"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
