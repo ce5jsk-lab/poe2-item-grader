@@ -313,6 +313,7 @@ def parse_item_text(text):
         "corrupted": False,
         "fractured": False,
         "sanctified": False,
+        "mirrored": False,
         "fractured_lines": [],
         "rune_lines": [],
         "enchant_lines": [],
@@ -371,14 +372,17 @@ def parse_item_text(text):
             item["sockets"] = len(re.findall(r"[A-Za-z]", m.group(1)))
             continue
         low = s.lower()
-        if low in ("corrupted", "타락함", "타락"):
+        if low in ("corrupted", "타락함", "타락", "타락됨"):
             item["corrupted"] = True
             continue
         if low in ("fractured", "fractured item", "분열됨", "분열된 아이템", "분열"):
             item["fractured"] = True
             continue
-        if low in ("sanctified", "축성", "축성됨"):
+        if low in ("sanctified", "축성", "축성됨", "성화", "성화됨"):
             item["sanctified"] = True
+            continue
+        if low in ("mirrored", "복제됨", "복제"):
+            item["mirrored"] = True
             continue
         if "fractured" in low or "분열" in s:
             # 모드 줄에 붙은 (fractured)/분열됨 주석이나 `{ 분열된 접두어 속성 부여 … }` 헤더.
@@ -423,7 +427,7 @@ def parse_item_text(text):
         if cur_group is None:
             continue
         low = s.lower()
-        if low in ("corrupted", "타락함", "타락", "fractured", "분열됨", "분열"):
+        if low in ("corrupted", "타락함", "타락", "타락됨", "fractured", "분열됨", "분열", "mirrored", "복제됨", "복제"):
             continue
         if ":" in s or "：" in s:
             continue
@@ -470,7 +474,7 @@ def parse_item_text(text):
             if not s:
                 continue
             low = s.lower()
-            if low in ("corrupted", "타락함", "타락", "fractured", "분열됨", "분열", "sanctified", "축성", "축성됨"):
+            if low in ("corrupted", "타락함", "타락", "타락됨", "fractured", "분열됨", "분열", "sanctified", "축성", "축성됨", "성화", "성화됨", "mirrored", "복제됨", "복제"):
                 continue
             hdr = parse_mod_header(s)
             if hdr is not None:
@@ -3831,11 +3835,11 @@ def detect_craft_base(rarity, item, matches, unmatched, contributions=None, core
     핵심 유효 옵션(채택 아키타입 코어, T3 이하)이 1~3개뿐인데 빈 옵션 칸이
     많으면(희귀 6칸 중 3칸 이상, 매직 2칸 중 1칸 이상) 제작 베이스로 본다.
     단, 코어 1개뿐이면 T1이어야 하고, 무효(dead)·미해석 옵션이 칸을 차지하면
-    베이스로 보지 않는다. 타락·축성은 제작 자체가 막히므로 제외한다.
+    베이스로 보지 않는다. 타락·축성·복제는 제작 자체가 막히므로 제외한다.
     """
     if rarity not in ("rare", "magic"):
         return None
-    if item.get("corrupted") or item.get("sanctified"):
+    if item.get("corrupted") or item.get("sanctified") or item.get("mirrored"):
         return None
     if unmatched:
         return None
@@ -3920,6 +3924,7 @@ def grade_item(raw_text, rules):
             "corrupted": item.get("corrupted"),
             "fractured": item.get("fractured"),
             "sanctified": item.get("sanctified"),
+            "mirrored": item.get("mirrored"),
             "name": item.get("name"),
             "base": item.get("base"),
             "quality": item.get("quality"),
@@ -3950,6 +3955,20 @@ def grade_item(raw_text, rules):
         out["actions"].append("임시 보관 — 기준표 추가 후 재판정 (시세는 별도 확인)")
         return out
 
+    # 고유/화폐/젬은 클래스 지원 여부와 무관하게 판정 대상 아님으로 먼저 가른다.
+    # (고유 주얼·플라스크가 '지원하지 않는 종류 ?'로 뭉개지면 고유 창고행 안내를 놓친다. 감사 9차)
+    if item["rarity"] == "unique":
+        out["grade"] = "고유"
+        out["grade_label"] = "고유 아이템"
+        out["reasons"].append("고유 아이템은 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인")
+        out["actions"].append("고유 창고 보관 / 시세 확인")
+        return out
+    if item["rarity"] not in ("normal", "magic", "rare"):
+        out["grade"] = "-"
+        out["grade_label"] = "판정 대상 아님"
+        out["reasons"].append("판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or item["rarity"]))
+        return out
+
     canonical = rules.canonical_class(item["item_class"])
     if not canonical:
         out["reasons"].append("지원하지 않는 아이템 종류: %s" % item["item_class"])
@@ -3963,19 +3982,6 @@ def grade_item(raw_text, rules):
     out["variant"] = variant_slug
     out["ilvl_cut"] = variant.get("ilvl_cut")
     rarity = item["rarity"]
-
-    # 고유/화폐/젬 등은 등급 판정 대상에서 제외
-    if rarity == "unique":
-        out["grade"] = "고유"
-        out["grade_label"] = "고유 아이템"
-        out["reasons"].append("고유 아이템은 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인")
-        out["actions"].append("고유 창고 보관 / 시세 확인")
-        return out
-    if rarity not in ("normal", "magic", "rare"):
-        out["grade"] = "-"
-        out["grade_label"] = "판정 대상 아님"
-        out["reasons"].append("판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity))
-        return out
 
     # 슬롯 게이트 — 파서·채점 앞단에서 슬롯상 붙을 수 없는 옵션·상한 초과 스킬 레벨만 걸러낸다.
     gate = slot_affix_gate(canonical, item["mod_lines"], item.get("mod_line_meta"))
@@ -4095,7 +4101,9 @@ def grade_item(raw_text, rules):
             })
 
     # --- 타락/분열 상태 (X 등급 덮어쓰기 폐기 → 작은 배지로만 분리, 분열은 제작 가능) ---
-    blocked = bool(item.get("corrupted"))
+    # 축성·복제도 타락처럼 제작이 잠긴다. 배지만 붙이고 제작 추천을 남기면
+    # 엑잘/에센스를 권하는 거짓 안내가 된다(감사 9차).
+    blocked = bool(item.get("corrupted") or item.get("sanctified") or item.get("mirrored"))
     block_reason = None
     craft_badges = []
     if item.get("corrupted"):
@@ -4104,16 +4112,22 @@ def grade_item(raw_text, rules):
     if item.get("fractured"):
         frac_lines = item.get("fractured_lines") or []
         # 타락+분열 동시에는 제작 불가 결론이 우선한다. 분열 배지에 '제작 가능'을 붙이지 않는다.
-        craft_suffix = "" if item.get("corrupted") else " · 제작 가능"
+        craft_suffix = "" if blocked else " · 제작 가능"
         if frac_lines:
             first_frac = strip_annotation(frac_lines[0]).strip()
             if len(first_frac) > 28:
                 first_frac = first_frac[:27] + "…"
             craft_badges.append("분열(%s 고정%s)" % (first_frac, craft_suffix))
         else:
-            craft_badges.append("분열(고정%s)" % craft_suffix if item.get("corrupted") else "분열(제작 가능)")
+            craft_badges.append("분열(고정%s)" % craft_suffix if blocked else "분열(제작 가능)")
     if item.get("sanctified"):
         craft_badges.append("축성")
+        if not block_reason:
+            block_reason = "축성(제작 불가): 대부분의 제작·수정 불가 — 판매/경매장 가치만 확인"
+    if item.get("mirrored"):
+        craft_badges.append("복제(제작 불가)")
+        if not block_reason:
+            block_reason = "복제(제작 불가): 제작 화폐 적용 불가 — 판매/경매장 가치만 확인"
 
     # --- 희귀도별 판정 ----------------------------------------------------
     grade = "C"
@@ -4133,10 +4147,10 @@ def grade_item(raw_text, rules):
                 % (ilvl, cut_t2)
             )
             actions.append("패스 — 버림/상점행")
-        elif is_top and item.get("corrupted"):
+        elif is_top and blocked:
             grade = "B"
-            reasons.append("상위 엔드게임 베이스(일반 등급·타락): 제작 불가 — 판매 가치만 확인")
-            actions.append("타락(제작 불가) — 판매/경매장 가치만 확인")
+            reasons.append("상위 엔드게임 베이스(일반 등급·제작 잠김): 제작 불가 — 판매 가치만 확인")
+            actions.append("제작 불가 — 판매/경매장 가치만 확인")
         elif is_top:
             grade = "B"
             reasons.append("상위 엔드게임 베이스(일반 등급): 에센스/매직 제작용 베이스로 보관 가치")
@@ -4703,7 +4717,8 @@ def grade_item(raw_text, rules):
         out["blocked"] = True
         out["block_reason"] = block_reason
         out["reasons"] = [block_reason] + reasons
-        out["actions"] = ["타락(제작 불가) — 판매/경매장 가치만 확인 (제왕·에센스·엑잘 추천 안 함)"]
+        lock_name = "타락" if item.get("corrupted") else ("축성" if item.get("sanctified") else "복제")
+        out["actions"] = ["%s(제작 불가) — 판매/경매장 가치만 확인 (제왕·에센스·엑잘 추천 안 함)" % lock_name]
         return out
 
     out["reasons"] = reasons

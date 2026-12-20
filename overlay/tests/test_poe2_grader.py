@@ -4276,5 +4276,62 @@ class ClaudeFeedbackTests(SlotAffixGateBase):
         self.assertIn("판정 불가", res["verdict_reason"])
 
 
+class Audit9EdgeTests(GraderTestBase):
+    """감사 9차: 빈 입력·영문·타락/복제/축성·주얼/고유 엣지."""
+
+    RING = (
+        "아이템 종류: 반지\n희귀도: 희귀\n파멸의 고리\n자수정 반지\n"
+        "--------\n아이템 레벨: 82\n--------\n"
+        "생명력 최대치 +119\n화염 저항 +40%\n"
+    )
+
+    def test_empty_and_garbage(self):
+        for txt in ("", "   \n\n", "hello world", "--------\n--------"):
+            res = G.grade_item(txt, self.rules)
+            self.assertEqual(res["grade"], "?")
+
+    def test_mirrored_blocks_crafting_kr_en(self):
+        for tag in ("복제됨", "Mirrored"):
+            res = G.grade_item(self.RING + "--------\n" + tag, self.rules)
+            self.assertTrue(res["item"]["mirrored"])
+            self.assertTrue(res["blocked"])
+            self.assertIn("복제(제작 불가)", res["craft_badges"])
+            self.assertIsNone(res["craft_base"])
+            self.assertNotIn("엑잘/완벽한 에센스 제작 판단", " ".join(res["actions"]))
+
+    def test_sanctified_blocks_crafting(self):
+        res = G.grade_item(self.RING + "--------\n축성", self.rules)
+        self.assertTrue(res["blocked"])
+        self.assertIn("축성", res["craft_badges"])
+        self.assertIsNone(res["craft_base"])
+        self.assertNotIn("엑잘/완벽한 에센스 제작 판단", " ".join(res["actions"]))
+
+    def test_unique_unsupported_class_still_unique(self):
+        txt = (
+            "아이템 종류: 주얼\n희귀도: 고유\n빛나는 보석\n루비\n"
+            "--------\n아이템 레벨: 82\n--------\n화염 피해 15% 증가\n"
+        )
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["grade"], "고유")
+
+    def test_rare_jewel_unsupported_not_discarded(self):
+        txt = (
+            "아이템 종류: 주얼\n희귀도: 희귀\n고통의 눈\n루비\n"
+            "--------\n아이템 레벨: 82\n--------\n화염 피해 15% 증가\n"
+        )
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["grade"], "?")  # C(버림)로 뭉개지 않음
+
+    def test_english_rare_ring(self):
+        txt = (
+            "Item Class: Rings\nRarity: Rare\nDoom Loop\nAmethyst Ring\n"
+            "--------\nItem Level: 82\n--------\n"
+            "+119 to maximum Life\n+40% to Fire Resistance\n+40% to Cold Resistance\n"
+        )
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["grade"], "A")
+        self.assertEqual(res["unmatched_mods"], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
