@@ -5728,5 +5728,79 @@ class Audit18DedicatedSeparableFloorTests(GraderTestBase):
         self.assertIsNone(enchant["enchant_floor"])
 
 
+class Audit19AllocateEnchantCharmSlotTests(GraderTestBase):
+    """감사 19차: 숫자 없는 할당(주입) 인챈트와 호신부 슬롯 3개 고정 속성.
+
+    할당 인챈트는 노터블 이름만 적혀 숫자·가치 키워드 조건에 안 걸렸고,
+    호신부 슬롯 3개는 명시 옵션 총점 15점 조건과 일반 등급 경로 부재로
+    명시 옵션이 약하면 C(버림)가 됐다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    AMULET = (
+        "아이템 종류: 목걸이\n희귀도: 희귀\n시험 목걸이\n태양의 목걸이\n"
+        "--------\n아이템 레벨: 82\n--------\n%s\n--------\n민첩 +5"
+    )
+    BELT = (
+        "아이템 종류: 허리띠\n희귀도: %s\n시험 허리띠\n생가죽 허리띠\n"
+        "--------\n아이템 레벨: 82\n--------\n%s (고정)%s"
+    )
+
+    def test_allocate_enchant_without_digit_not_c(self):
+        for line in (
+            "거대한 반향 할당 (인챈트)",
+            "주요 패시브 스킬 할당: 거대한 반향 (인챈트)",
+            "Allocates Whispers of Doom (enchant)",
+            "Instilled: Allocates Heavy Ammunition (enchant)",
+        ):
+            res = G.grade_item(self.AMULET % line, self.rules)
+            self.assertEqual(res["grade"], "B", line)
+            self.assertEqual(res["enchant_floor"], [line], line)
+            self.assertIn("인챈트 하한", res["verdict_reason"], line)
+
+    def test_allocate_enchant_dedicated_jewel_not_c(self):
+        res = G.grade_item(
+            "아이템 종류: 주얼\n희귀도: 희귀\n시험 주얼\n루비 주얼\n--------\n"
+            "아이템 레벨: 82\n--------\n거대한 반향 할당 (인챈트)\n--------\n"
+            "화염 피해 8% 증가\n",
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["enchant_floor"])
+
+    def test_max_charm_slots_rare_weak_explicits_not_c(self):
+        res = G.grade_item(
+            self.BELT % ("희귀", "호신부 슬롯 3개 보유", "\n--------\n민첩 +5"),
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["implicit_floor"], ["호신부 슬롯 3개 보유 (고정)"])
+        self.assertIsNotNone(res["score"]["implicit_floor"])
+        self.assertIn("고정 속성 하한", res["verdict_reason"])
+
+    def test_max_charm_slots_normal_and_english_not_c(self):
+        normal = G.grade_item(
+            self.BELT % ("일반", "호신부 슬롯 3개 보유", ""), self.rules)
+        self.assertEqual(normal["grade"], "B")
+        self.assertIsNotNone(normal["implicit_floor"])
+        english = G.grade_item(
+            self.BELT % ("희귀", "Has 3 Charm Slots", "\n--------\n민첩 +5"),
+            self.rules,
+        )
+        self.assertEqual(english["grade"], "B")
+        self.assertIsNotNone(english["implicit_floor"])
+
+    def test_two_charm_slots_no_floor(self):
+        # 슬롯 1~2개는 흔해서 후보 폭증 방지 위해 기존대로 C다.
+        for rarity, tail in (("희귀", "\n--------\n민첩 +5"), ("일반", "")):
+            res = G.grade_item(
+                self.BELT % (rarity, "호신부 슬롯 2개 보유", tail), self.rules)
+            self.assertEqual(res["grade"], "C", rarity)
+            self.assertIsNone(res["implicit_floor"], rarity)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

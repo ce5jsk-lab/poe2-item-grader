@@ -415,6 +415,12 @@ def _valuable_enchant_lines(lines):
     속성과 달리 추가된 가치이므로, 명시 옵션 총점과 무관하게 B 하한 대상이다.
     단, 표시 전용 인챈트(최대 퀄리티·투사체 사거리 감소)와 페널티 줄,
     총합 20% 미만인 저항 전용 인챈트는 후보 폭증을 막기 위해 제외한다.
+
+    감사 19차(거짓 음성): 주요 패시브 할당(주입) 인챈트는 노터블 이름만
+    적혀 숫자가 없어, 숫자·가치 키워드 조건에 걸리지 않고 C(버림)가 됐다
+    (예: `거대한 반향 할당 (인챈트)`·`Allocates Whispers of Doom` 목걸이
+    0점 C). 주입 비용(증류된 감정)이 아이템에 묶인 분리 불가 가치라
+    할당 표기가 있으면 숫자 없이도 하한 대상이다.
     """
     lines = [str(ln) for ln in (lines or []) if str(ln).strip()]
     if not lines:
@@ -433,11 +439,34 @@ def _valuable_enchant_lines(lines):
         is_resistance = "저항" in ln or "resistance" in low
         if is_resistance and enchant_res_total < 20:
             continue
-        if re.search(r"\d", ln) or any(
-            k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS
+        if (
+            re.search(r"\d", ln)
+            or any(k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS)
+            or any(
+                k in ln or k in low
+                for k in ("할당", "allocates", "instilled", "주입됨", "주요 패시브")
+            )
         ):
             out.append(ln)
     return out
+
+
+def _max_charm_slot_lines(lines):
+    """호신부 슬롯 3개(최대 롤) 고정 속성 줄만 반환한다.
+
+    감사 19차(거짓 음성): 호신부 슬롯 3개는 이미 가치 고정 속성 목록에
+    있었지만, 고정 속성 하한에 명시 옵션 총점 15점 이상 조건이 붙어 있어
+    명시 옵션이 약한 허리띠는 C(버림)가 됐고, 일반 등급 허리띠는 고정
+    속성 하한 경로 자체가 없었다. 슬롯 3개는 베이스 최대 롤이라 명시
+    옵션을 지워도(제작 베이스) 가치가 남으므로 총점과 무관하게 하한
+    대상이다. 슬롯 1~2개는 흔해서 기존대로 제외한다.
+    """
+    return [
+        str(ln)
+        for ln in (lines or [])
+        if re.search(r"호신부 슬롯\s*3\s*개", str(ln))
+        or re.search(r"has\s+3\s+charm\s+slots?", str(ln), re.I)
+    ]
 
 
 def _valuable_rune_lines(lines):
@@ -6192,6 +6221,7 @@ def grade_item(raw_text, rules):
         "rune_floor": None,
         "socket_floor": None,
         "quality_floor": None,
+        "implicit_floor": None,
         "item": {
             "item_class": item.get("item_class"),
             "rarity": item.get("rarity"),
@@ -6742,9 +6772,15 @@ def grade_item(raw_text, rules):
             valuable_implicit = [
                 ln for ln in (item.get("implicit_lines") or [])
                 if any(k in ln for k in ("추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력 +", "모든 원소 저항", "카오스 저항", "막기 확률", "투사체 개수", "확률로 연쇄", "중독 효과 개수", "힘줄 절단", "중독의 강도"))
+                or ln in _max_charm_slot_lines(item.get("implicit_lines") or [])
                 or ("저항" in ln and implicit_res_total >= 20)
             ]
-            if valuable_implicit and sb["total"] >= 15:
+            # 감사 19차: 호신부 슬롯 3개(최대 롤)는 명시 옵션 총점과
+            # 무관하게 제작 베이스 가치가 남으므로 15점 조건을 면제한다.
+            if valuable_implicit and (
+                sb["total"] >= 15
+                or _max_charm_slot_lines(item.get("implicit_lines") or [])
+            ):
                 grade = "B"
                 score_state["implicit_floor"] = valuable_implicit
         if grade == "C" and rarity in ("rare", "magic") and not sb.get("paired_gate_block"):
@@ -7220,6 +7256,22 @@ def grade_item(raw_text, rules):
         actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
     if isinstance(out.get("score"), dict):
         out["score"]["quality_floor"] = out["quality_floor"]
+    # 감사 19차(거짓 음성): 호신부 슬롯 3개(최대 롤) 고정 속성은 일반
+    # 등급 허리띠에는 고정 속성 하한 경로가 없어 C(버림)가 됐다. 매직·
+    # 희귀는 위 점수 경로 하한이 처리하므로, 여기서는 일반 등급만 같은
+    # 하한을 적용한다(제작 잠김 상태에서도 판매 가치는 남는다).
+    if grade == "C" and rarity == "normal":
+        max_charm = _max_charm_slot_lines(item.get("implicit_lines") or [])
+        if max_charm:
+            grade = "B"
+            out["implicit_floor"] = max_charm
+            reasons.append(
+                "고정 속성 하한 적용: %s — 베이스 고정 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+                % " | ".join(max_charm)
+            )
+            actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    if score_state and score_state.get("implicit_floor"):
+        out["implicit_floor"] = score_state["implicit_floor"]
     # 판정 사유 한 줄
     _core_txt = out.get("key_summary") or "핵심 없음"
     _why = []
@@ -7231,6 +7283,7 @@ def grade_item(raw_text, rules):
     if out.get("rune_floor"): _why.append("룬 하한")
     if out.get("socket_floor"): _why.append("홈 하한")
     if out.get("quality_floor"): _why.append("퀄리티 하한")
+    if out.get("implicit_floor"): _why.append("고정 속성 하한")
     _profile = out.get("evaluation_profile") or {}
     if _profile.get("group") and _profile.get("group") != "기본":
         _why.append("평가 프로필 %s 최고점" % _profile["group"])
