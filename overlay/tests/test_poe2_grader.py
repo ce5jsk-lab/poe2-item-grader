@@ -6649,6 +6649,54 @@ class BoundaryAudit16Tests(unittest.TestCase):
         self.assertIsNone(G._waystone_gate(14)[0])
 
 
+class BoundaryRoundingReauditTests(unittest.TestCase):
+    """등급 경계 반올림 재점검 — 합산 오차·배분·게이트 통일."""
+
+    def test_float_sum_error_at_half_boundary_rounds_up(self):
+        # 소수 기여점수 합이 수학적으로 54.5여도 부동소수점 합은
+        # 54.49999999999999가 될 수 있다. A컷(55)에서 떨어지면 안 된다.
+        total = sum([8.12, 22.24, 17.58, 6.56])
+        self.assertLess(total, 54.5)
+        self.assertEqual(G._round_half_up(total), 55)
+        self.assertEqual(G.grade_from_total(total), "A")
+        # 실제로 경계 아래인 값(1e-6 아래)은 그대로 떨어진다.
+        self.assertEqual(G._round_half_up(54.499999), 54)
+        self.assertEqual(G.grade_from_total(54.49), "B")
+
+    def test_allocate_rounded_half_target_not_bankers(self):
+        # round() 은행가 반올림이면 54.5→54, 34.5→34로 배분돼
+        # 표시 총점(55·35)과 기여 합이 어긋났다.
+        self.assertEqual(sum(G._allocate_rounded([1, 1], 54.5)), 55)
+        self.assertEqual(sum(G._allocate_rounded([1, 1], 34.5)), 35)
+        self.assertAlmostEqual(
+            sum(G._allocate_rounded([1, 1], 2.25, step=0.1)), 2.3)
+
+    def test_fmt_pts_and_dps_places_half_up(self):
+        self.assertEqual(G._fmt_pts(2.25), "2.3")
+        self.assertEqual(G._fmt_pts(-2.25), "-2.3")
+        # 무기 DPS 상한 경계(120·200): 199.95가 199.9로 떨어지면 안 된다.
+        self.assertEqual(G._round_half_up_places(199.95, 1), 200.0)
+        self.assertEqual(G._round_half_up_places(119.95, 1), 120.0)
+        self.assertEqual(G._round_half_up_places(199.94, 1), 199.9)
+
+    def test_paired_gate_uses_rounded_total(self):
+        # 총점 29.5는 표시 30점·B컷 통과인데 짝 게이트만 미반올림
+        # min_score(30)로 막아 C가 되면 안 된다.
+        cfg = G.merge_scoring_config(None)
+        cfg["paired_core_gates"] = {
+            "GateFam": {"apply_from_tier": 2,
+                        "requires_any": ["PairFam"], "min_score": 30}}
+        cfg.setdefault("family_weights", {})["PairFam"] = 0.75
+        score = G.compute_score(
+            [{"family": "GateFam", "tier": 2, "hybrid": False},
+             {"family": "PairFam", "tier": 4, "hybrid": False}],
+            {"GateFam", "PairFam"}, [], cfg=cfg)
+        self.assertEqual(score["total_exact"], 29.5)
+        self.assertEqual(score["total"], 30)
+        self.assertTrue(score["paired_core_gates"][0]["passed"])
+        self.assertIsNone(score["paired_gate_block"])
+
+
 class Audit26WaystoneTabletSectionTests(GraderTestBase):
     """감사 26차: 경로석·서판이 인챈트·고정 속성 섹션 뒤 명시 옵션을 버렸다.
 

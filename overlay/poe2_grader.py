@@ -1214,10 +1214,11 @@ def compute_weapon_dps(text):
             chaos += avg_sum
     if aps <= 0 or (phys + elem + chaos) <= 0:
         return None
-    pdps = round(phys * aps, 1)
-    edps = round(elem * aps, 1)
-    cdps = round(chaos * aps, 1)
-    total = round((phys + elem + chaos) * aps, 1)
+    # 등급 경계 반올림 재점검: DPS 상한 경계(120·200)와 표시가 같은 0.5 올림을 쓴다.
+    pdps = _round_half_up_places(phys * aps, 1)
+    edps = _round_half_up_places(elem * aps, 1)
+    cdps = _round_half_up_places(chaos * aps, 1)
+    total = _round_half_up_places((phys + elem + chaos) * aps, 1)
     return {"total": total, "pdps": pdps, "edps": edps, "cdps": cdps, "aps": aps}
 
 
@@ -3449,9 +3450,24 @@ def support_credit(core_score, support_sum, ratio=0.6):
 def _round_half_up(v):
     """0.5는 항상 올리는 반올림. 파이썬 round()의 은행가 반올림은 컷이
     짝수(70·30)면 69.5·29.5가 통과하고 홀수(55·35)면 54.5·34.5가
-    떨어져 경계 동작이 컷마다 달라지므로 쓰지 않는다."""
+    떨어져 경계 동작이 컷마다 달라지므로 쓰지 않는다.
+
+    등급 경계 반올림 재점검: 기여점수(소수 2~4자리) 합산이 수학적으로는 54.5인데
+    부동소수점 오차로 54.49999999999999가 되면 경계에서 떨어진다.
+    1e-9 허용오차를 둬 합산 오차만 흡수하고, 54.499999(1e-6 아래)처럼
+    실제로 경계 아래인 값은 그대로 떨어뜨린다."""
     v = float(v or 0.0)
-    return int(math.floor(v + 0.5)) if v >= 0 else int(math.ceil(v - 0.5))
+    if v >= 0:
+        return int(math.floor(v + 0.5 + 1e-9))
+    return int(math.ceil(v - 0.5 - 1e-9))
+
+
+def _round_half_up_places(v, places=1):
+    """소수 places 자리 0.5 올림(표시·DPS 경계용). round()/%.1f의
+    은행가 반올림·이진 표현 때문에 199.95가 199.9로 떨어져 무기 DPS
+    상한(200) 경계 동작이 값마다 달라지는 것을 막는다."""
+    scale = 10 ** int(places)
+    return _round_half_up(float(v or 0.0) * scale) / scale
 
 
 def grade_from_total(total, cuts=None):
@@ -3486,7 +3502,9 @@ def _allocate_rounded(weights, target, step=1.0):
     total_w = sum(weights)
     if not weights or total_w <= 0:
         return [0.0 for _ in weights]
-    units_total = int(round(float(target) / float(step)))
+    # 등급 경계 반올림 재점검: round() 은행가 반올림이면 target 54.5·34.5(짝수 쪽)가
+    # 54·34로 배분돼 표시 총점(55·35)과 합계가 어긋난다. 0.5 올림 통일.
+    units_total = _round_half_up(float(target) / float(step))
     raw_units = [w / total_w * units_total for w in weights]
     floors = [int(math.floor(x + 1e-9)) for x in raw_units]
     remainder = units_total - sum(floors)
@@ -4043,7 +4061,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     # ③ 서포트 인정점 = min(서포트 합, 코어 × 0.6) — 표시 합이 총점과 일치하도록 정수 배분
     sup_sum = sum(r["points"] for r in sup_recs)
     credit_exact = support_credit(core_score, sup_sum, cfg.get("support_core_ratio", 0.6))
-    credit = float(int(math.floor(credit_exact + 0.5))) if credit_exact > 0 else 0.0
+    credit = float(_round_half_up(credit_exact)) if credit_exact > 0 else 0.0
     if sup_sum > 0 and credit > 0:
         sup_alloc = _allocate_rounded([r["points"] for r in sup_recs], credit, 1.0)
         for rec, cpts in zip(sup_recs, sup_alloc):
@@ -4091,8 +4109,11 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
             # 감사 27차: 기준이 55(A컷)로 잡혀 있어 나머지 코어 30~54점인
             # 아이템(활 물리% T2+화염 플랫 T1 합산 52점)이 C로 버려졌다.
             other_core = sum(r["credited"] for r in core_recs if r is not rec)
-            independent = other_core >= 30
-            passed = (bool(pairs) and total_exact >= min_score) or independent
+            # 등급 경계 반올림 재점검: 등급 컷은 반올림 총점으로 판정하므로(29.5→30=B)
+            # 짝 게이트 min_score·독립 통과(30)도 같은 반올림 기준으로 본다.
+            # 미반올림으로 보면 총점 표시 30점 B인데 게이트만 C로 막는다.
+            independent = _round_half_up(other_core) >= 30
+            passed = (bool(pairs) and _round_half_up(total_exact) >= min_score) or independent
             state = {
                 "family": fam,
                 "tier": rec["tier"],
@@ -4567,7 +4588,9 @@ def _rank_grade_after_caps(result, cfg, canonical, rarity, matches, unmatched, r
     stack = result.get("resistance_stack_bonus") or {}
     if float(stack.get("bonus") or 0.0) > 0:
         min_non_res = float(stack.get("s_min_non_resistance_core") or 0.0)
-        if min_non_res > 0 and float(stack.get("non_resistance_core") or 0.0) < min_non_res:
+        # 등급 경계 반올림 재점검: 저항 외 코어 24.5는 표시·컷 기준 25이므로 같은
+        # 반올림 기준으로 게이트를 본다(미반올림이면 S만 막힌다).
+        if min_non_res > 0 and _round_half_up(stack.get("non_resistance_core")) < min_non_res:
             caps.append("A")
     for cap in caps:
         if GRADE_RANK.get(grade, -1) > GRADE_RANK.get(cap, 0):
@@ -5536,7 +5559,9 @@ def _fmt_pts(v):
     v = float(v or 0.0)
     if abs(v - round(v)) < 0.05:
         return "%d" % _round_half_up(v)
-    return ("%.1f" % v).rstrip("0").rstrip(".")
+    # 등급 경계 반올림 재점검: %.1f 은행가 반올림이면 2.25가 "2.2"로 표시돼
+    # 기여점수 표시 합이 총점 반올림 기준과 어긋난다.
+    return ("%.1f" % _round_half_up_places(v, 1)).rstrip("0").rstrip(".")
 
 
 def _score_actions(grade, rarity):
@@ -6126,7 +6151,7 @@ def _grade_jewel(item, out, raw_text):
             else:
                 reasons.append("%s — 다른 아키타입이라 합산 제외" % c["line"])
         else:
-            roll_txt = ("굴림 %d%%" % round(float(c["roll_percentile"]) * 100)
+            roll_txt = ("굴림 %d%%" % _round_half_up(float(c["roll_percentile"]) * 100)
                         if c.get("roll_percentile") is not None else "굴림 미상")
             reasons.append(
                 "%s [의사 T%d·%s·%s] +%s" % (
@@ -7904,7 +7929,7 @@ def grade_item(raw_text, rules):
         if stack_bonus > 0:
             non_res_core = float(stack_info.get("non_resistance_core") or 0.0)
             min_non_res = float(stack_info.get("s_min_non_resistance_core") or 0.0)
-            if min_non_res > 0 and non_res_core < min_non_res:
+            if min_non_res > 0 and _round_half_up(non_res_core) < min_non_res:
                 score_state["caps"].append({
                     "code": "resistance_stack_s_gate",
                     "grade": "A",
@@ -8261,7 +8286,7 @@ def grade_item(raw_text, rules):
                 elif c.get("capped_by") == "defence_cap":
                     capnote += " (방어군 상한 적용: 감쇠 후 %s)" % _fmt_pts(c.get("uncapped_points", 0))
                 if c.get("roll_percentile") is not None:
-                    capnote += " (굴림 %d%%)" % round(float(c["roll_percentile"]) * 100)
+                    capnote += " (굴림 %d%%)" % _round_half_up(float(c["roll_percentile"]) * 100)
                 if c["role"] == "support" and abs(c["credited"] - c["points"]) > 1e-9:
                     reasons.append(
                         "%s T%d [서포트] +%s → 인정 +%s%s"
