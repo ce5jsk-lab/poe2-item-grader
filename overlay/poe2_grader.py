@@ -2163,6 +2163,9 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     """매칭된 모드들 → 코어/서포트 인정점/총점/옵션별 기여점수.
 
     - 패밀리 단위로 1회만 계산한다(하이브리드 2줄은 매칭 레코드 1개 = 1개 모드, 이중 계산 없음).
+      단, 스킬 레벨(IncreaseSocketedGemLevel)은 범위(모든 주문/화염 주문/투사체 등)가 다른 줄이
+      같은 스킬에 겹쳐 붙을 수 있어 줄 단위로 남긴다. 서로 다른 빌드 축의 줄은 조합 분리
+      (_slot_gate_combo_variants)가 제외하므로 여기서 합산되는 것은 같은 축 줄뿐이다.
     - 원소 저항(resistance_cap_families)의 코어/서포트 합산 기여점은 resistance_cap(기본 30)이 상한이다.
       초과하면 원소 저항 레코드들의 점수를 비례 축소하고 각 레코드에 uncapped_points / capped_by 를 남긴다.
       카오스 저항은 상한 밖에서 티어 점수 그대로 기여한다(수치 낮고 희귀 — 원소에 묻히지 않게 분리).
@@ -2209,16 +2212,30 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     def_set = set(cfg.get("defence_families") or [])
 
     by_family = {}
+    skill_level_matches = []
+    seen_skill_lines = set()
     for m in matches or []:
         fam = m.get("family")
         if fam is None:
+            continue
+        if fam == "IncreaseSocketedGemLevel":
+            # 감사 5차: 모든 주문 +3과 화염 주문 +4처럼 범위가 다른 스킬 레벨 줄은
+            # 같은 패밀리라는 이유로 최고 티어 1줄만 남기면 나머지 줄이 통째로 사라진다.
+            # 줄 단위로 남기고, 축이 다른 줄(화염/냉기, 주문/소환수)은 조합 분리에서 제외한다.
+            key = tuple(m.get("lines") or [])
+            if key not in seen_skill_lines:
+                seen_skill_lines.add(key)
+                skill_level_matches.append(m)
             continue
         prev = by_family.get(fam)
         if prev is None or int(m.get("tier", 99)) < int(prev.get("tier", 99)):
             by_family[fam] = m
 
     records = []
-    for fam, m in by_family.items():
+    record_sources = []
+    for fam, m in list(by_family.items()) + [
+        ("IncreaseSocketedGemLevel", m) for m in skill_level_matches
+    ]:
         tier = int(m.get("tier", 99))
         records.append(
             {
@@ -2235,12 +2252,13 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
                 "slot_provisional": bool(m.get("slot_provisional")),
             }
         )
+        record_sources.append(m)
 
     low_from = int(cfg.get("core_low_from_tier", 5))
     core_high_recs = []
     core_low = []
     sup_recs = []
-    for rec in records:
+    for rec, source in zip(records, record_sources):
         fam = rec["family"]
         tier = rec["tier"]
         rec["weight"] = _weight(fam)
@@ -2249,7 +2267,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         # 확정 경계 기준이 굴림값 때문에 흔들리면 안 된다. 대신 기여 레코드에
         # roll_percentile/roll_factor 를 노출해 하한·상한 굴림을 구분해 보여준다.
         # 점수 반영 폭은 표본 대조 후 정책 합의가 필요하다.
-        pct = _roll_percentile(by_family[fam])
+        pct = _roll_percentile(source)
         rec["roll_percentile"] = pct
         rec["roll_factor"] = round(0.95 + 0.10 * pct, 4) if pct is not None else 1.0
         if rec.get("slot_provisional"):
@@ -2699,6 +2717,104 @@ _SHIELD_ARMOUR_FAMILIES = {
     "BaseLocalDefences", "DefencesPercent", "IncreasedPhysicalDamageReductionRating",
     "IncreasedPhysicalDamageReductionRatingPercent",
 }
+# 반지 속성 피해%: 화염/냉기/번개/카오스는 서로 다른 빌드 축이라 한 조합에 합산하지 않는다.
+# (공격 추가 피해 플랫은 원소끼리 겹쳐 먹지만, 피해% 증가는 해당 속성 피해에만 붙는다.)
+_RING_DAMAGE_PERCENT = {
+    "FireDamagePercentage": "화염",
+    "ColdDamagePercentage": "냉기",
+    "LightningDamagePercentage": "번개",
+    "IncreasedChaosDamage": "카오스",
+}
+_SKILL_AXIS_LABELS = {
+    "all": "모든 스킬",
+    "all_spell": "주문",
+    "minion": "소환",
+    "projectile": "투사체",
+    "melee": "근접",
+    "trap": "덫",
+}
+_SKILL_AXIS_HINTS = {
+    "all_spell": "주문",
+    "minion": "소환",
+    "projectile": "공격",
+    "melee": "공격",
+    "trap": "공격",
+}
+_SKILL_ATTRIBUTE_KO = {
+    "화염": "화염", "냉기": "냉기", "번개": "번개", "카오스": "카오스", "물리": "물리",
+    "fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스",
+    "physical": "물리",
+}
+
+
+def _skill_level_axis(line):
+    """스킬 레벨 줄 → 빌드 축 키. 예: 모든 화염 주문 → attr:화염, 모든 투사체 → projectile."""
+    parsed = parse_skill_level_option(line)
+    if not parsed:
+        return None
+    scope = parsed["scope"]
+    if scope != "attribute_spell":
+        if scope == "other":
+            text = normalize_text_ws(parsed.get("scope_text") or "")
+            low = text.lower()
+            if not text:
+                return "all"
+            if "근접" in text or "melee" in low:
+                return "melee"
+            if "덫" in text or "trap" in low:
+                return "trap"
+            return "other:%s" % text
+        return scope
+    text = normalize_text_ws(parsed.get("scope_text") or "")
+    low = text.lower()
+    for key, ko in _SKILL_ATTRIBUTE_KO.items():
+        if key in text or key in low:
+            return "attr:%s" % ko
+    return "attr:%s" % text
+
+
+def _skill_axes_compatible(axis, other):
+    """두 스킬 레벨 축이 같은 스킬에 겹쳐 붙을 수 있는가.
+
+    모든 주문+화염 주문, 주문+투사체(투사체 주문), 덫+투사체는 겹친다.
+    화염/냉기, 주문/소환수, 근접/투사체는 서로 다른 축이라 합산하지 않는다.
+    """
+    if axis == other or axis == "all" or other == "all":
+        return True
+    pair = {axis, other}
+    if "all_spell" in pair and (
+        any(a.startswith("attr:") for a in pair) or "projectile" in pair
+    ):
+        return True
+    if "projectile" in pair and (
+        any(a.startswith("attr:") for a in pair) or "trap" in pair
+    ):
+        return True
+    return False
+
+
+def _skill_axis_tag(axes):
+    """채택된 스킬 레벨 축 집합 → 빌드 태그와 아키타입 힌트."""
+    axes = set(axes or [])
+    attrs = sorted(a.split(":", 1)[1] for a in axes if a.startswith("attr:"))
+    if attrs:
+        tag = "주문×%s" % attrs[0]
+        if "projectile" in axes:
+            tag += "×투사체"
+        return tag, "주문"
+    if "all_spell" in axes and "projectile" in axes:
+        return "주문×투사체", "주문"
+    if "trap" in axes and "projectile" in axes:
+        return "공격×덫×투사체", "공격"
+    for axis in ("all_spell", "minion", "projectile", "melee", "trap"):
+        if axis in axes:
+            label = _SKILL_AXIS_LABELS[axis]
+            hint = _SKILL_AXIS_HINTS.get(axis)
+            tag = label if hint == label else "%s×%s" % (hint, label)
+            return tag, hint
+    if "all" in axes:
+        return "모든 스킬", None
+    return None, None
 
 
 def _slot_gate_combo_variants(canonical, matches):
@@ -2707,21 +2823,24 @@ def _slot_gate_combo_variants(canonical, matches):
     제외된 옵션은 쓰레기 칸으로 세지 않고 기여 0으로만 기록한다(무효 옵션만 제외).
     """
     fams = {m.get("family") for m in matches or []}
-    variants = []
+    # 조합 차원(무기 축·스킬 축·방어 단계 등)은 서로 독립이라 교차곱으로 결합한다.
+    # 차원을 대안으로 나열만 하면 한 차원의 변형에서 다른 차원의 합산이 되살아난다.
+    dimensions = []
 
-    def add(name, dead=(), excluded_lines=(), badges=()):
-        variants.append({
+    def variant(name, dead=(), excluded_lines=(), badges=(), hint=None):
+        return {
             "name": name,
             "dead_families": set(dead),
             "excluded_lines": set(excluded_lines),
             "badges": list(badges),
-        })
+            "archetype_hint": hint,
+        }
 
     if canonical in _MELEE_CLASSES or canonical in _WEAPON_ELEMENTAL_PREFIX:
         present = [f for f in _ELEMENTAL_ADDED if f in fams]
         if len(present) >= 2:
             prefix = _WEAPON_ELEMENTAL_PREFIX.get(canonical, "근접")
-            add("%s×물리" % prefix, dead=set(_ELEMENTAL_ADDED) | {"IncreasedWeaponElementalDamagePercent"})
+            dim = [variant("%s×물리" % prefix, dead=set(_ELEMENTAL_ADDED) | {"IncreasedWeaponElementalDamagePercent"})]
             for fam, ko in _ELEMENTAL_ADDED.items():
                 if fam in present:
                     if canonical == "Crossbows" and fam == "FireDamage":
@@ -2730,8 +2849,55 @@ def _slot_gate_combo_variants(canonical, matches):
                         name = "영구 결빙 볼트(물리·냉기)"
                     else:
                         name = "%s×물리·%s" % (prefix, ko)
-                    add(name, dead=set(_ELEMENTAL_ADDED) - {fam})
-            add("%s×원소" % prefix, dead=set(_PHYSICAL_FAMILIES))
+                    dim.append(variant(name, dead=set(_ELEMENTAL_ADDED) - {fam}))
+            dim.append(variant("%s×원소" % prefix, dead=set(_PHYSICAL_FAMILIES)))
+            dimensions.append(dim)
+
+    if canonical == "Rings":
+        present = [f for f in _RING_DAMAGE_PERCENT if f in fams]
+        if present:
+            # 한 속성만 있어도 빌드 태그를 그 속성으로 붙이고, 여러 속성이면
+            # 최고 한 속성 조합만 채택한다(화염+냉기+번개% T1x3 = 90점 합산 방지).
+            dimensions.append([
+                variant(
+                    "주문×%s" % _RING_DAMAGE_PERCENT[fam],
+                    dead=set(_RING_DAMAGE_PERCENT) - {fam},
+                    hint="주문",
+                )
+                for fam in present
+            ])
+
+    # 마법봉·지팡이·목걸이에서 확인한 축 분리는 다른 슬롯의 스킬 레벨에도 같은 원리다.
+    # 집중구는 기존 조합 이름(마법/소환수 조합)을 유지하므로 아래에서 따로 다룬다.
+    if canonical != "Foci":
+        skill_lines = []
+        for m in matches or []:
+            if m.get("family") != "IncreaseSocketedGemLevel":
+                continue
+            for line in m.get("lines") or []:
+                axis = _skill_level_axis(line)
+                if axis:
+                    skill_lines.append((line, axis))
+        if skill_lines:
+            dim = []
+            seen_excluded = set()
+            for _line, axis in skill_lines:
+                excluded = [
+                    ln for ln, other in skill_lines
+                    if not _skill_axes_compatible(axis, other)
+                ]
+                key = frozenset(excluded)
+                if key in seen_excluded:
+                    continue
+                seen_excluded.add(key)
+                kept_axes = {
+                    other for _ln, other in skill_lines
+                    if _skill_axes_compatible(axis, other)
+                }
+                tag, hint = _skill_axis_tag(kept_axes)
+                dim.append(variant(tag, excluded_lines=excluded, hint=hint))
+            if dim:
+                dimensions.append(dim)
 
     if canonical == "Foci":
         spell_lines, minion_lines = [], []
@@ -2748,10 +2914,13 @@ def _slot_gate_combo_variants(canonical, matches):
                     spell_lines.append(line)
         # 한쪽만 있어도 조합 태그는 그쪽으로 붙인다(소환수 집중구가
         # 공격 아키타입 태그로 나가는 오표기 방지). 양쪽이면 서로 제외해 분리.
+        dim = []
         if spell_lines:
-            add("마법(주문) 조합", excluded_lines=minion_lines)
+            dim.append(variant("마법(주문) 조합", excluded_lines=minion_lines, hint="주문"))
         if minion_lines:
-            add("소환수 조합", excluded_lines=spell_lines)
+            dim.append(variant("소환수 조합", excluded_lines=spell_lines, hint="소환"))
+        if dim:
+            dimensions.append(dim)
 
     # 방어 단계 분리: 생명력+ES(얼음 폭발)와 ES 전용(정수 흡수·전기불꽃 전환,
     # 생명력 무효)을 따로 계산한다. 카오스 저항 유무와 무관하게 갈라야 하며,
@@ -2772,15 +2941,33 @@ def _slot_gate_combo_variants(canonical, matches):
         and any(_is_es_match(m) for m in matches or [])
         and canonical not in _SHIELD_CLASSES
     ):
-        add("생명력+에너지 보호막 조합")
         es_only = "카오스·에너지 보호막 조합" if "ChaosResistance" in fams else "에너지 보호막 조합"
-        add(es_only, dead=set(_LIFE_FAMILIES))
+        dimensions.append([
+            variant("생명력+에너지 보호막 조합"),
+            variant(es_only, dead=set(_LIFE_FAMILIES)),
+        ])
 
     if canonical in _SHIELD_CLASSES:
         badges = ["shield_armour_base"] if fams & _SHIELD_ARMOUR_FAMILIES else []
-        add("방패의 벽 조합", dead=set(_SHIELD_BODY_FAMILIES), badges=badges)
+        dimensions.append([
+            variant("방패의 벽 조합", dead=set(_SHIELD_BODY_FAMILIES), badges=badges)
+        ])
 
-    return variants or [{"name": None, "dead_families": set(), "excluded_lines": set(), "badges": []}]
+    variants = [variant(None)]
+    for dim in dimensions:
+        combined = []
+        for base in variants:
+            for item in dim:
+                names = [n for n in (base["name"], item["name"]) if n]
+                combined.append({
+                    "name": " · ".join(names) if names else None,
+                    "dead_families": set(base["dead_families"]) | set(item["dead_families"]),
+                    "excluded_lines": set(base["excluded_lines"]) | set(item["excluded_lines"]),
+                    "badges": list(base["badges"]) + list(item["badges"]),
+                    "archetype_hint": item.get("archetype_hint") or base.get("archetype_hint"),
+                })
+        variants = combined
+    return variants
 
 
 def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_totals=None, canonical=None):
@@ -2809,10 +2996,14 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
                 canonical=canonical,
             )
             seen = set()
+            seen_lines = set()
             for m in excluded:
                 fam = m.get("family")
-                if fam in seen:
+                # 같은 패밀리라도 스킬 레벨처럼 줄이 다르면 제외 기록을 줄 단위로 남긴다.
+                line_key = (fam, tuple(m.get("lines") or []))
+                if line_key in seen_lines:
                     continue
+                seen_lines.add(line_key)
                 seen.add(fam)
                 r["contributions"].append({
                     "family": fam,
@@ -2830,7 +3021,9 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
                     "score_excluded_reason": "slot_gate_combo_excluded",
                 })
             r["archetype"] = a["name"]
-            r["tag"] = combo["name"] or a["tag"]
+            # 빌드 태그는 비우지 않는다: 조합 태그 → 아키타입 태그 → 아키타입 이름 순.
+            r["tag"] = combo["name"] or a["tag"] or a["name"]
+            r["archetype_hint"] = combo.get("archetype_hint")
             r["combo"] = combo["name"]
             r["badges"] = list(combo["badges"])
             r["slot_gate_excluded_families"] = sorted(seen)
@@ -2841,14 +3034,35 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
                 r["total"], r.get("single_core_allowlist"), cfg.get("cuts"), r.get("paired_gate_block")
             )
             results.append(r)
-    # 최고 1개 채택: 등급이 높은 쪽 우선(단일 코어 예외 승격 포함), 같으면 총점 우선
+    # 최고 1개 채택: 등급이 높은 쪽 우선(단일 코어 예외 승격 포함), 같으면 총점 우선.
+    # 동점이면 조합이 가리키는 아키타입(주문 스킬 레벨 → 주문 등)을 우선해
+    # 마법봉·목걸이가 첫 아키타입인 공격으로 나가는 오표기를 막는다.
+    def _rank(r):
+        return (
+            GRADE_RANK.get(r["base_grade"], -1),
+            r["total_exact"],
+            1 if r.get("archetype_hint") and r.get("archetype_hint") == r.get("archetype") else 0,
+        )
+
     best = results[0]
     for r in results[1:]:
-        if (GRADE_RANK.get(r["base_grade"], -1), r["total_exact"]) > (
-            GRADE_RANK.get(best["base_grade"], -1),
-            best["total_exact"],
-        ):
+        if _rank(r) > _rank(best):
             best = r
+    # 생명력·저항 같은 공통 옵션만으로 전 아키타입이 동점이면 특정 빌드로 단정하지 않는다.
+    tied_archs = {
+        r["archetype"]
+        for r in results
+        if r.get("combo") == best.get("combo")
+        and GRADE_RANK.get(r["base_grade"], -1) == GRADE_RANK.get(best["base_grade"], -1)
+        and r["total_exact"] == best["total_exact"]
+    }
+    if (
+        explicit
+        and len(tied_archs) > 1
+        and not best.get("combo")
+        and not best.get("archetype_hint")
+    ):
+        best["tag"] = "공통"
     summary = [
         {
             "name": r["archetype"],

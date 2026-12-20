@@ -748,7 +748,8 @@ class ScoreEngineTests(GraderTestBase):
         self.assertEqual(res_c["score"]["core"], 10.0)
         self.assertEqual(res_c["score"]["support_raw"], 30.0)
         self.assertAlmostEqual(res_c["score"]["support_credit"], 6.0)
-        self.assertIsNone(res_c["archetype_tag"])
+        # 감사 5차: 기본 아키타입도 빌드 태그를 비우지 않는다.
+        self.assertEqual(res_c["archetype_tag"], "기본")
         self.assertIn("16점", G.format_result(res_c))
         self.assertIn("[코어] +10", G.format_result(res_c))
         self.assertIn("인정 +3", G.format_result(res_c))
@@ -3810,6 +3811,99 @@ class GuideComboAuditTests(SlotAffixGateBase):
         combos = {a["combo"] for a in res["score"]["archetypes"] if a.get("combo")}
         self.assertIn("생명력+에너지 보호막 조합", combos)
         self.assertIn("에너지 보호막 조합", combos)
+
+
+class RingSkillTagAuditTests(SlotAffixGateBase):
+    """감사 5차: 반지 속성 피해% 합산, 스킬 레벨 복수 줄, 빌드 태그 부재."""
+
+    def test_ring_tri_element_percent_not_summed(self):
+        res = self.grade("Rings", "Vitalic Ring", [
+            "화염 피해 40% 증가", "냉기 피해 40% 증가", "번개 피해 40% 증가",
+        ])
+        # 서로 다른 속성 축이라 최고 한 속성 T1 30점만 채택한다(합산 90점 방지).
+        self.assertEqual(res["total_score"], 30)
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["archetype_tag"].startswith("주문×"))
+        credited = sorted(c["credited"] for c in res["score_contributions"])
+        self.assertEqual(credited, [0, 0, 30])
+
+    def test_ring_single_element_percent_gets_build_tag(self):
+        res = self.grade("Rings", "Vitalic Ring", [
+            "화염 피해 40% 증가", "생명력 최대치 +119",
+        ])
+        self.assertEqual(res["total_score"], 52)
+        self.assertEqual(res["archetype_tag"], "주문×화염")
+
+    def test_wand_all_and_attribute_spell_levels_stack(self):
+        res = self.grade("Wands", "Runic Fork", [
+            "모든 주문 스킬 레벨 +3", "모든 화염 주문 스킬 레벨 +4",
+        ])
+        # 같은 화염 주문 스킬에 겹치는 두 줄이라 둘 다 기여한다(T2 22 + T1 30).
+        self.assertEqual(res["total_score"], 52)
+        self.assertEqual(res["archetype_tag"], "주문×화염")
+        gem = [c for c in res["score_contributions"]
+               if c["family"] == "IncreaseSocketedGemLevel"]
+        self.assertEqual(sorted(c["credited"] for c in gem), [22, 30])
+        self.assertIn("화염 주문 젬 +4", res["key_summary"])
+        self.assertIn("모든 주문 젬 +3", res["key_summary"])
+
+    def test_wand_two_attribute_spell_levels_not_summed(self):
+        res = self.grade("Wands", "Runic Fork", [
+            "모든 화염 주문 스킬 레벨 +4", "모든 냉기 주문 스킬 레벨 +4",
+        ])
+        self.assertEqual(res["total_score"], 30)
+        gem = [c for c in res["score_contributions"]
+               if c["family"] == "IncreaseSocketedGemLevel"]
+        self.assertEqual(sorted(c["credited"] for c in gem), [0, 30])
+
+    def test_staff_all_and_attribute_spell_levels_stack(self):
+        res = self.grade("Staves", "Permafrost Staff", [
+            "모든 주문 스킬 레벨 +4", "모든 화염 주문 스킬 레벨 +5",
+        ])
+        self.assertEqual(res["total_score"], 60)
+        self.assertEqual(res["grade"], "A")
+        self.assertEqual(res["archetype_tag"], "주문×화염")
+
+    def test_amulet_spell_and_projectile_levels_stack(self):
+        res = self.grade("Amulets", "Stellar Amulet", [
+            "모든 주문 스킬 레벨 +3", "모든 투사체 스킬 레벨 +3",
+        ])
+        # 투사체 주문 스킬에는 두 줄이 겹친다.
+        self.assertEqual(res["total_score"], 60)
+        self.assertEqual(res["archetype_tag"], "주문×투사체")
+
+    def test_amulet_spell_and_minion_levels_not_summed(self):
+        res = self.grade("Amulets", "Stellar Amulet", [
+            "모든 주문 스킬 레벨 +3", "모든 소환수 스킬 레벨 +3",
+        ])
+        self.assertEqual(res["total_score"], 30)
+        self.assertEqual(res["archetype_tag"], "주문")
+        gem = [c for c in res["score_contributions"]
+               if c["family"] == "IncreaseSocketedGemLevel"]
+        self.assertEqual(sorted(c["credited"] for c in gem), [0, 30])
+
+    def test_amulet_projectile_level_tag_is_attack(self):
+        res = self.grade("Amulets", "Stellar Amulet", [
+            "모든 투사체 스킬 레벨 +3",
+        ])
+        self.assertEqual(res["archetype_tag"], "공격×투사체")
+
+    def test_common_only_item_tag_is_common_not_attack(self):
+        res = self.grade("Rings", "Vitalic Ring", ["생명력 최대치 +119"])
+        self.assertEqual(res["archetype_tag"], "공통")
+
+    def test_combo_dimensions_cross_product(self):
+        # 스킬 축 차원과 생명력+ES 차원이 함께 있어도 한쪽 변형에서
+        # 다른 쪽 합산(주문+소환수)이 되살아나지 않는다.
+        res = self.grade("Amulets", "Solar Amulet", [
+            "모든 주문 스킬 레벨 +3", "모든 소환수 스킬 레벨 +3",
+            "생명력 최대치 +150", "에너지 보호막 최대치 +89",
+        ])
+        self.assertIn("주문", res["slot_affix_gate"]["combo"])
+        self.assertIn("생명력+에너지 보호막 조합", res["slot_affix_gate"]["combo"])
+        gem = [c for c in res["score_contributions"]
+               if c["family"] == "IncreaseSocketedGemLevel"]
+        self.assertEqual(sorted(c["credited"] for c in gem), [0, 30])
 
 
 if __name__ == "__main__":
