@@ -2956,6 +2956,7 @@ class TradeSampleRegressionTests(GraderTestBase):
 
     def test_trade_sample_scores_after_family_weights(self):
         # 가치 가중치 반영 후 점수 고정(2026-12-20): 등급은 유지되고 점수만 소폭 조정된다.
+        # 감사 31차: 목걸이 생명력 39+91 합산 재티어링으로 S77→S89.
         # 활 B35→B33(흡수 서포트 가중치), 갑옷 B66→B59(기절 한계치 서포트 강등·가중치 + 방어% 가중치).
         # 화살통은 슬롯 게이트 승인 조건("추가 화살 계열은 확정 고득점에서 제외") 반영으로
         # `활 공격 시 화살 1개 추가 발사`(AdditionalArrowFlat)가 코어 30점·단독 승격에서 빠져
@@ -2967,7 +2968,7 @@ class TradeSampleRegressionTests(GraderTestBase):
               "처치한 적 하나당 생명력 20 획득"], "B", 33),
             ("Amulets", "시신의 묵주", "혈석 목걸이", 82, "Level 56",
              ["생명력 최대치 +39", "정신력 최대치 +41", "생명력 최대치 +91", "지능 +14",
-              "모든 원소 저항 +7%", "카오스 저항 +28%", "소환수가 주는 피해 34% 증가"], "S", 77),
+              "모든 원소 저항 +7%", "카오스 저항 +28%", "소환수가 주는 피해 34% 증가"], "S", 89),
             ("Quivers", "명예의 바늘", "맹독성 화살통", 74, "Level 52",
              ["활 공격 시 화살 1개 추가 발사", "공격 속도 9% 증가",
               "명중 시 화염 피해 8~12 추가", "명중 시 냉기 피해 9~13 추가",
@@ -6952,9 +6953,9 @@ class DocumentationConsistencyAudit19Tests(unittest.TestCase):
     def test_readme_overlay_and_test_count_current(self):
         readme = Path(ROOT, "README.md").read_text(encoding="utf-8")
         self.assertIn("`Ctrl+D` 고급 복사 트리거", readme)
-        self.assertIn("전체 테스트 394개", readme)
+        self.assertIn("전체 테스트 397개", readme)
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 394개", doc)
+        self.assertIn("현재 전체 397개", doc)
 
 
 class IntegrationEdgeAuditTests(GraderTestBase):
@@ -7155,6 +7156,58 @@ class Audit30VariantFallbackTieTests(GraderTestBase):
         self.assertEqual(res["grade"], "B")
         self.assertEqual(res["variant"], "Helmets_str")
         self.assertEqual(res["unmatched_mods"], [])
+
+
+class Audit31DuplicateFamilyMergeTests(GraderTestBase):
+    """감사 31차: 같은 패밀리 두 줄(일반+하이브리드) 합산이 버려졌다.
+
+    물리 피해% 일반 줄과 물리 피해%+정확도 하이브리드 줄처럼 같은
+    패밀리가 두 줄로 붙으면 실제 총합은 합산값인데, 채점은 패밀리별
+    최고 티어 1줄만 남겨 물리 피해 100%+80%(합 180%=T1)가 T5
+    5점 C(버림)였다. 표본 180건에도 공격 속도 9+11% 화살통 등
+    중복 패밀리가 13건 있었다. 단일 수치 줄끼리 합산해 재티어링
+    한다. 표본 재채점 분포는 C98/B73/A9 → C98/B72/A10
+    (공격 속도 합 20% 화살통 1건 B→A).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, mods):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s\n"
+            % (item_class, base, "\n".join(mods)),
+            self.rules,
+        )
+
+    def test_physical_percent_two_lines_sum_to_t1(self):
+        res = self._grade(
+            "활", "광신도 활",
+            ["물리 피해 100% 증가", "물리 피해 80% 증가", "정확도 +200"])
+        self.assertEqual(res["grade"], "B")
+        merged = [m for m in res["matches"]
+                  if m.get("merged_duplicate_family")]
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["tier"], 1)
+        self.assertEqual(merged[0]["merged_duplicate_family"]["total"], 180.0)
+
+    def test_life_and_resistance_two_lines_sum(self):
+        res = self._grade(
+            "투구", "위엄의 왕관",
+            ["생명력 최대치 +100", "생명력 최대치 +80"])
+        self.assertEqual(res["grade"], "B")
+        res = self._grade(
+            "반지", "루비 반지",
+            ["화염 저항 +30%", "화염 저항 +25%"])
+        self.assertEqual(res["grade"], "B")
+
+    def test_single_line_unchanged(self):
+        res = self._grade("활", "광신도 활", ["물리 피해 179% 증가", "힘 +5"])
+        self.assertEqual(res["grade"], "B")
+        self.assertFalse([m for m in res["matches"]
+                          if m.get("merged_duplicate_family")])
 
 
 if __name__ == "__main__":

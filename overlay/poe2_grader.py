@@ -6867,6 +6867,86 @@ def _grade_waystone_tablet(item, out, raw_text):
     return out
 
 
+def _merge_duplicate_family_matches(matches, variant):
+    """감사 31차: 같은 패밀리 두 줄(일반+하이브리드 등)은 수치가 합산된다.
+
+    물리 피해% 일반 줄과 물리 피해%+정확도 하이브리드 줄처럼 같은
+    패밀리가 두 줄로 붙으면 실제 총합은 합산값인데, 채점은 패밀리별
+    최고 티어 1줄만 남겨 물리 피해 100%+80%(합 180%=T1)가 T5
+    5점으로 C(버림)였다. 단일 수치 줄끼리 합산해 패밀리 티어 표로
+    재티어링한 병합 레코드 1개로 바꾼다. 스킬 레벨(범위별 줄)과
+    범위 수치(플랫 피해 20~35)·다줄 하이브리드 매치는 제외한다.
+    """
+    families = (variant or {}).get("families") or {}
+    groups = {}
+    order = []
+    for m in matches or []:
+        fam = m.get("family")
+        if fam not in groups:
+            groups[fam] = []
+            order.append(fam)
+        groups[fam].append(m)
+    out = []
+    for fam in order:
+        ms = groups[fam]
+        if len(ms) == 1 or fam == "IncreaseSocketedGemLevel":
+            out.extend(ms)
+            continue
+        values = []
+        ok = True
+        for m in ms:
+            lines = m.get("lines") or []
+            if len(lines) != 1 or "~" in lines[0]:
+                ok = False
+                break
+            nums = re.findall(r"\d+(?:\.\d+)?", lines[0])
+            if len(nums) != 1:
+                ok = False
+                break
+            values.append(float(nums[0]))
+        tiers = ((families.get(fam) or {}).get("tiers")) or []
+        if not ok or not tiers:
+            out.extend(ms)
+            continue
+        total = sum(values)
+        merged_tier = None
+        for t in tiers:
+            rng = re.search(
+                r"\((\d+(?:\.\d+)?)[—-](\d+(?:\.\d+)?)\)", t.get("kr") or ""
+            )
+            if not rng:
+                continue
+            lo, hi = float(rng.group(1)), float(rng.group(2))
+            if lo <= total <= hi:
+                merged_tier = t
+                break
+            if total > hi and int(t.get("tier", 99)) == 1:
+                merged_tier = t
+                break
+        best = min(ms, key=lambda m: int(m.get("tier", 99)))
+        if merged_tier is None or int(merged_tier["tier"]) >= int(
+            best.get("tier", 99)
+        ):
+            out.extend(ms)
+            continue
+        merged = dict(best)
+        merged["tier"] = int(merged_tier["tier"])
+        merged["ilvl"] = merged_tier.get("ilvl", best.get("ilvl"))
+        merged["tier_text_kr"] = merged_tier.get("kr")
+        merged["tier_text_en"] = merged_tier.get("en")
+        merged["lines"] = [ln for m in ms for ln in (m.get("lines") or [])]
+        merged["hybrid"] = True
+        for flag in ("crafted", "desecrated", "fractured", "uncertain"):
+            merged[flag] = any(bool(m.get(flag)) for m in ms)
+        merged["merged_duplicate_family"] = {
+            "values": values,
+            "total": total,
+            "count": len(ms),
+        }
+        out.append(merged)
+    return out
+
+
 def grade_item(raw_text, rules):
     """PoE2 아이템 텍스트 → 판정 결과 dict."""
     truncated = bool(raw_text) and len(raw_text) > MAX_ITEM_TEXT_CHARS
@@ -7131,6 +7211,7 @@ def grade_item(raw_text, rules):
             out["variant"] = variant_slug
             out["variant_ko"] = variant.get("name_kr") or variant_slug
             out["ilvl_cut"] = variant.get("ilvl_cut")
+    matches = _merge_duplicate_family_matches(matches, variant)
     provisional = set(gate.get("provisional_families") or [])
     if provisional:
         for m in matches:
