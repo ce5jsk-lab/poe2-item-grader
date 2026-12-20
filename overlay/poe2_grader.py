@@ -95,6 +95,7 @@ _FIELD_RE = {
     "rarity": re.compile(r"^\s*(?:Rarity|아이템\s*희귀도|희귀도)\s*:\s*(.+?)\s*$", re.I),
     "item_level": re.compile(r"^\s*(?:Item Level|아이템\s*레벨)\s*:\s*(\d+)", re.I),
 }
+_TRAILING_PAREN_RE = re.compile(r"\s*\(\s*[^0-9()]*\)\s*$")
 _REQ_RE = re.compile(r"^\s*(?:Requires|요구\s*사항)\s*:\s*(.+)$", re.I)
 # 구분선은 게임 클립보드의 `--------`가 정본이지만, 웹/문서에서 복사하면
 # em/en 대시로 바뀐 구분선이 섞일 수 있어 같은 구분선으로 인정한다(통합 감사).
@@ -147,12 +148,25 @@ _TILDE_WS_RE = re.compile(r"\s*~\s*")
 _WS_RUN_RE = re.compile(r"\s+")
 
 
-def normalize_text_ws(s):
-    """공백·물결표 주변을 정규화한다(poe2db 문구와 클립보드 문구 비교용)."""
-    s = unicodedata.normalize("NFC", s or "")
+@functools.lru_cache(maxsize=4096)
+def _normalize_text_ws_cached(s):
+    s = unicodedata.normalize("NFC", s)
     s = s.translate(_DASH_TRANSLATE)
     s = _TILDE_WS_RE.sub("~", s)
     return _WS_RUN_RE.sub(" ", s).strip()
+
+
+def normalize_text_ws(s):
+    """공백·물결표 주변을 정규화한다(poe2db 문구와 클립보드 문구 비교용).
+
+    성능·메모리 재점검: 같은 모드 줄·티어 문구가 한 번의 판정 안에서
+    수십 번 정규화돼 경계 있는 캐시를 둔다. 긴 문자열은 캐시에 넣지 않아
+    큰 붙여넣기가 캐시를 밀어내거나 메모리를 붙잡지 않게 한다.
+    """
+    s = s or ""
+    if len(s) > 256:
+        return _normalize_text_ws_cached.__wrapped__(s)
+    return _normalize_text_ws_cached(s)
 
 
 def strip_annotation(line):
@@ -161,11 +175,13 @@ def strip_annotation(line):
     숫자가 든 괄호(`(170—179)`)는 수치 밴드 표기이므로 건드리지 않는다 — 클립보드에서는 숫자 단일값으로 나오고 주석은 숫자가 없다.
     """
     s = line.strip()
+    if "(" not in s:
+        return s
     prev = None
     while prev != s:
         prev = s
         s = _ANNOTATION_RE.sub("", s).strip()
-        s = re.sub(r"\s*\(\s*[^0-9()]*\)\s*$", "", s).strip()
+        s = _TRAILING_PAREN_RE.sub("", s).strip()
     return s
 
 
@@ -181,12 +197,17 @@ _ANNOTATION_KIND = {
 }
 
 
+_ANNOTATION_KIND_RE = re.compile(r"\(\s*([^0-9()]+?)\s*\)\s*$")
+
+
 def line_annotation_kind(line):
     """모드 줄 끝 `(rune)`/`(enchant)`/`(crafted)` 등 주석 종류를 반환한다(없으면 None)."""
     s = (line or "").strip()
     if s.startswith("결속됨:") or s.lower().startswith("bonded:"):
         return "rune"
-    m = re.search(r"\(\s*([^0-9()]+?)\s*\)\s*$", s)
+    if "(" not in s:
+        return None
+    m = _ANNOTATION_KIND_RE.search(s)
     if not m:
         return None
     return _ANNOTATION_KIND.get(m.group(1).strip().lower())
@@ -288,12 +309,31 @@ def extract_inline_ranges(line):
 
 def strip_inline_ranges(line):
     """매칭용으로 굴림 범위 표기를 벗긴다: `78(68-79)% 증가` → `78% 증가`."""
-    return _INLINE_RANGE_RE.sub(lambda m: m.group("num"), line or "")
+    line = line or ""
+    if "(" not in line:
+        return line
+    return _INLINE_RANGE_RE.sub(lambda m: m.group("num"), line)
 
 
 def clean_mod_line(line):
     """모드 줄에서 주석·Ctrl+Alt+C 범위 표기를 제거해 룰셋 매칭용 문자열로 만든다."""
     return strip_inline_ranges(strip_annotation(line)).strip()
+
+
+@functools.lru_cache(maxsize=4096)
+def _normalized_mod_line_cached(line):
+    return normalize_text_ws(clean_mod_line(line))
+
+
+def _normalized_mod_line(line):
+    """clean_mod_line + normalize_text_ws 결합 캐시(성능·메모리 재점검).
+
+    한 아이템의 같은 줄이 파싱·매칭·채점·표시 경로에서 반복 변환된다.
+    긴 줄은 캐시를 우회한다.
+    """
+    if not isinstance(line, str) or len(line) > 256:
+        return normalize_text_ws(clean_mod_line(line))
+    return _normalized_mod_line_cached(line)
 
 
 # 베이스 고정 속성/인챈트성 옵션 중 거래소·복사 표기에서 주석 없이 섞여 들어오는 줄.
@@ -352,9 +392,9 @@ _FLASK_CHARGE_PER_SEC_RE = re.compile(
 )
 
 
-def display_only_kind(line):
-    """고정 속성/인챈트로 표시만 할 줄이면 그 종류를, 아니면 None 을 반환한다."""
-    cleaned = normalize_text_ws(clean_mod_line(line))
+@functools.lru_cache(maxsize=4096)
+def _display_only_kind_cached(line):
+    cleaned = _normalized_mod_line(line)
     m = _FLASK_CHARGE_PER_SEC_RE.match(cleaned)
     if m and float(m.group(1)) < 0.30:
         return "implicit"
@@ -362,6 +402,13 @@ def display_only_kind(line):
         if rx.match(cleaned):
             return kind
     return None
+
+
+def display_only_kind(line):
+    """고정 속성/인챈트로 표시만 할 줄이면 그 종류를, 아니면 None 을 반환한다."""
+    if not isinstance(line, str) or len(line) > 256:
+        return _display_only_kind_cached.__wrapped__(line)
+    return _display_only_kind_cached(line)
 
 
 # 파서가 해석하지 못한 옵션 중 C(버림)로 묻으면 거짓 음성 비용이 큰 키워드.
@@ -510,7 +557,46 @@ def _is_beneficial_reduction(line, low):
     )
 
 
+_HIGH_VALUE_CHECKS = tuple(
+    (re.compile(pat), threshold)
+    for pat, threshold in (
+        (r"(?:화염|냉기|번개) 저항 \+(\d+(?:\.\d+)?)%", 36),
+        (r"카오스 저항 \+(\d+(?:\.\d+)?)%", 20),
+        (r"모든 원소 저항 \+(\d+(?:\.\d+)?)%", 15),
+        (r"(?:생명력 최대치|최대 생명력) \+(\d+(?:\.\d+)?)(?!%)", 120),
+        (r"물리 피해 (\d+(?:\.\d+)?)% 증가", 135),
+        (r"(?:화염|냉기|번개) 피해 (\d+(?:\.\d+)?)% 증가", 29),
+        (r"피해의 (\d+(?:\.\d+)?)%를 추가 (?:물리|화염|냉기|번개|카오스) 피해로 획득", 22),
+        (r"\+(\d+(?:\.\d+)?)% to (?:fire|cold|lightning) resistance", 36),
+        (r"\+(\d+(?:\.\d+)?)% to chaos resistance", 20),
+        (r"\+(\d+(?:\.\d+)?)% to all elemental resistances", 15),
+        (r"\+(\d+(?:\.\d+)?) to maximum life", 120),
+        (r"(\d+(?:\.\d+)?)% increased physical damage", 135),
+        (r"(\d+(?:\.\d+)?)% increased (?:fire|cold|lightning) damage", 29),
+        (r"gain (\d+(?:\.\d+)?)% of damage as extra", 22),
+    )
+)
+_HIGH_VALUE_FLAT_KO_RE = re.compile(
+    r"(?:물리|화염|냉기|번개|카오스) 피해 (\d+(?:\.\d+)?)~(\d+(?:\.\d+)?) 추가"
+)
+_HIGH_VALUE_FLAT_EN_RE = re.compile(
+    r"adds (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) "
+    r"(?:physical|fire|cold|lightning|chaos) damage"
+)
+
+
+@functools.lru_cache(maxsize=4096)
+def _is_high_value_broad_line_cached(line):
+    return _is_high_value_broad_line_uncached(line)
+
+
 def _is_high_value_broad_line(line):
+    if not isinstance(line, str) or len(line) > 256:
+        return _is_high_value_broad_line_uncached(line)
+    return _is_high_value_broad_line_cached(line)
+
+
+def _is_high_value_broad_line_uncached(line):
     """넓은 코어 개념이 룰셋 상위 티어 수치일 때만 True(감사 25차).
 
     저항·생명력 최대치·물리/원소 피해%·플랫 피해는 코어
@@ -536,59 +622,51 @@ def _is_high_value_broad_line(line):
     low = s.lower()
     if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
         return False
-    checks = (
-        (r"(?:화염|냉기|번개) 저항 \+(\d+(?:\.\d+)?)%", 36),
-        (r"카오스 저항 \+(\d+(?:\.\d+)?)%", 20),
-        (r"모든 원소 저항 \+(\d+(?:\.\d+)?)%", 15),
-        (r"(?:생명력 최대치|최대 생명력) \+(\d+(?:\.\d+)?)(?!%)", 120),
-        (r"물리 피해 (\d+(?:\.\d+)?)% 증가", 135),
-        (r"(?:화염|냉기|번개) 피해 (\d+(?:\.\d+)?)% 증가", 29),
-        (r"피해의 (\d+(?:\.\d+)?)%를 추가 (?:물리|화염|냉기|번개|카오스) 피해로 획득", 22),
-        (r"\+(\d+(?:\.\d+)?)% to (?:fire|cold|lightning) resistance", 36),
-        (r"\+(\d+(?:\.\d+)?)% to chaos resistance", 20),
-        (r"\+(\d+(?:\.\d+)?)% to all elemental resistances", 15),
-        (r"\+(\d+(?:\.\d+)?) to maximum life", 120),
-        (r"(\d+(?:\.\d+)?)% increased physical damage", 135),
-        (r"(\d+(?:\.\d+)?)% increased (?:fire|cold|lightning) damage", 29),
-        (r"gain (\d+(?:\.\d+)?)% of damage as extra", 22),
-    )
+    checks = _HIGH_VALUE_CHECKS
     for pattern, threshold in checks:
-        m = re.search(pattern, low)
+        m = pattern.search(low)
         if m and float(m.group(1)) >= threshold:
             return True
     # 플랫 피해는 범위 평균으로 본다(소량 롤 3~5는 평균 4라 제외).
-    m = re.search(
-        r"(?:물리|화염|냉기|번개|카오스) 피해 (\d+(?:\.\d+)?)~(\d+(?:\.\d+)?) 추가",
-        s,
-    ) or re.search(
-        r"adds (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) "
-        r"(?:physical|fire|cold|lightning|chaos) damage",
-        low,
-    )
+    m = _HIGH_VALUE_FLAT_KO_RE.search(s) or _HIGH_VALUE_FLAT_EN_RE.search(low)
     if m and (float(m.group(1)) + float(m.group(2))) / 2.0 >= 30:
         return True
     return False
 
 
+@functools.lru_cache(maxsize=4096)
+def _is_valuable_unknown_line(ln):
+    low = ln.lower()
+    # 받는 피해·비용 증가는 키워드가 있어도 페널티다. 단, 주어가
+    # 적인 경우(`주변 적들이 받는 피해 10% 증가`, 감사 22차)는
+    # 디버프라 이롭다.
+    if (
+        ("받는 피해" in ln and "증가" in ln and "적" not in ln)
+        or ("increased damage taken" in low and "enem" not in low)
+    ):
+        return False
+    if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
+        if not _is_beneficial_reduction(ln, low):
+            return False
+    return any(k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS) or (
+        _is_high_value_broad_line(ln)
+    )
+
+
 def _valuable_unknown_lines(lines):
-    """미해석 줄 중 가치 키워드가 있는 줄만 반환한다(페널티 줄 제외)."""
+    """미해석 줄 중 가치 키워드가 있는 줄만 반환한다(페널티 줄 제외).
+
+    같은 줄이 판정 안에서 여러 번 검사돼 줄 단위 결과를 캐시한다
+    (성능·메모리 재점검). 긴 줄은 캐시를 우회한다.
+    """
     out = []
     for ln in lines or []:
-        low = str(ln).lower()
-        # 받는 피해·비용 증가는 키워드가 있어도 페널티다. 단, 주어가
-        # 적인 경우(`주변 적들이 받는 피해 10% 증가`, 감사 22차)는
-        # 디버프라 이롭다.
-        if (
-            ("받는 피해" in ln and "증가" in ln and "적" not in ln)
-            or ("increased damage taken" in low and "enem" not in low)
-        ):
-            continue
-        if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
-            if not _is_beneficial_reduction(str(ln), low):
-                continue
-        if any(k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS) or (
-            _is_high_value_broad_line(ln)
-        ):
+        text = str(ln)
+        hit = (
+            _is_valuable_unknown_line.__wrapped__(text)
+            if len(text) > 256 else _is_valuable_unknown_line(text)
+        )
+        if hit:
             out.append(ln)
     return out
 
@@ -641,7 +719,7 @@ def _valuable_enchant_lines(lines):
         ):
             continue
         if (
-            re.search(r"\d", ln)
+            _DIGIT_RE.search(ln)
             or any(k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS)
             or any(
                 k in ln or k in low
@@ -650,6 +728,10 @@ def _valuable_enchant_lines(lines):
         ):
             out.append(ln)
     return out
+
+
+_CHARM_SLOT3_KO_RE = re.compile(r"호신부 슬롯\s*3\s*개")
+_CHARM_SLOT3_EN_RE = re.compile(r"has\s+3\s+charm\s+slots?", re.I)
 
 
 def _max_charm_slot_lines(lines):
@@ -665,8 +747,8 @@ def _max_charm_slot_lines(lines):
     return [
         str(ln)
         for ln in (lines or [])
-        if re.search(r"호신부 슬롯\s*3\s*개", str(ln))
-        or re.search(r"has\s+3\s+charm\s+slots?", str(ln), re.I)
+        if _CHARM_SLOT3_KO_RE.search(str(ln))
+        or _CHARM_SLOT3_EN_RE.search(str(ln))
     ]
 
 
@@ -845,11 +927,11 @@ def _fractured_floor_lines(item, contributions):
     item = item or {}
     fractured_texts = set()
     for ln in item.get("fractured_lines") or []:
-        fractured_texts.add(normalize_text_ws(clean_mod_line(str(ln))))
+        fractured_texts.add(_normalized_mod_line(str(ln)))
     mod_lines = item.get("mod_lines") or []
     for ln, meta in zip(mod_lines, item.get("mod_line_meta") or []):
         if isinstance(meta, dict) and meta.get("fractured"):
-            fractured_texts.add(normalize_text_ws(clean_mod_line(str(ln))))
+            fractured_texts.add(_normalized_mod_line(str(ln)))
     out = []
     for c in contributions or []:
         if not isinstance(c, dict):
@@ -870,7 +952,7 @@ def _fractured_floor_lines(item, contributions):
         if not lines:
             continue
         if c.get("fractured") or any(
-            normalize_text_ws(clean_mod_line(ln)) in fractured_texts
+            _normalized_mod_line(ln) in fractured_texts
             for ln in lines
         ):
             out.append(" / ".join(lines))
@@ -1092,7 +1174,7 @@ def compute_weapon_dps(text):
         label, val = ln.split(":", 1)
         label_l = label.strip().lower()
         if label_l in ("초당 공격 횟수", "attacks per second"):
-            m = re.search(r"\d+(?:\.\d+)?", val)
+            m = _NUMBER_RE.search(val)
             if m:
                 aps = float(m.group(0))
             continue
@@ -1113,6 +1195,15 @@ def compute_weapon_dps(text):
     cdps = round(chaos * aps, 1)
     total = round((phys + elem + chaos) * aps, 1)
     return {"total": total, "pdps": pdps, "edps": edps, "cdps": cdps, "aps": aps}
+
+
+_QUALITY_RE = re.compile(
+    r"^(?:퀄리티|Quality)(?:\s*\(([^)]*)\))?\s*:\s*\+?(\d+(?:\.\d+)?)\s*%", re.I
+)
+_SOCKETS_RE = re.compile(r"^(?:홈|Sockets)\s*:\s*(.+)$", re.I)
+_SOCKET_LETTER_RE = re.compile(r"[A-Za-z]")
+_DIGIT_RE = re.compile(r"\d")
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 
 
 def parse_item_text(text):
@@ -1188,17 +1279,14 @@ def parse_item_text(text):
         # 촉매 퀄리티는 `퀄리티 (생명력 속성): +20%`처럼 종류가 괄호로 붙는다.
         # 감사 28차: 종류를 버리면 촉매 퀄리티 20%와 일반 퀄리티 20%를
         # 구분할 수 없어 하한 판정이 안 되므로 quality_type에 남긴다.
-        m = re.match(
-            r"^(?:퀄리티|Quality)(?:\s*\(([^)]*)\))?\s*:\s*\+?(\d+(?:\.\d+)?)\s*%",
-            s, re.I,
-        )
+        m = _QUALITY_RE.match(s) if ":" in s else None
         if m and item["quality"] is None:
             item["quality_type"] = (m.group(1) or "").strip() or None
             item["quality"] = float(m.group(2))
             continue
-        m = re.match(r"^(?:홈|Sockets)\s*:\s*(.+)$", s, re.I)
+        m = _SOCKETS_RE.match(s) if ":" in s else None
         if m and item["sockets"] is None:
-            item["sockets"] = len(re.findall(r"[A-Za-z]", m.group(1)))
+            item["sockets"] = len(_SOCKET_LETTER_RE.findall(m.group(1)))
             continue
         low = s.lower()
         if low in ("corrupted", "타락함", "타락", "타락됨"):
@@ -1291,14 +1379,20 @@ def parse_item_text(text):
         ),
         None,
     )
+    _sec_flags = [
+        (
+            any(_FIELD_RE["rarity"].match(x) for x in sec),
+            any(_FIELD_RE["item_class"].match(x) for x in sec),
+        )
+        for sec in item["sections"]
+    ]
     for sec_idx, sec in enumerate(item["sections"]):
         # 이름/베이스 섹션(헤더)과 필드 섹션은 건너뛴다
-        sec_has_rarity = any(_FIELD_RE["rarity"].match(x) for x in sec)
-        sec_has_class = any(_FIELD_RE["item_class"].match(x) for x in sec)
+        sec_has_rarity, sec_has_class = _sec_flags[sec_idx]
         if sec_has_rarity or sec_has_class:
             continue
         sec_has_digit_mod = any(
-            re.search(r"\d", x) and ":" not in x and "：" not in x
+            _DIGIT_RE.search(x) and ":" not in x and "：" not in x
             for x in sec
         )
         current_affix = None
@@ -1369,7 +1463,7 @@ def parse_item_text(text):
                 continue
             # 숫자 없는 줄은 보통 설명문이지만, 가치 키워드가 있거나 고급 복사
             # 헤더 블록 안이면 옵션이다(예: 추가 저주 적용 가능).
-            if not re.search(r"\d", s) and not (
+            if not _DIGIT_RE.search(s) and not (
                 current_affix in ("prefix", "suffix", "fractured", "corrupted")
                 or (
                     _valuable_unknown_lines([s])
@@ -1398,6 +1492,30 @@ def parse_item_text(text):
     return item
 
 
+_RES_PATTERNS = {
+    "fire": [re.compile(r"(?<!최대 )화염 저항\s*([+-]?\d+(?:\.\d+)?)\s*%"), re.compile(r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Fire Resistance", re.I)],
+    "cold": [re.compile(r"(?<!최대 )냉기 저항\s*([+-]?\d+(?:\.\d+)?)\s*%"), re.compile(r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Cold Resistance", re.I)],
+    "lightning": [re.compile(r"(?<!최대 )번개 저항\s*([+-]?\d+(?:\.\d+)?)\s*%"), re.compile(r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Lightning Resistance", re.I)],
+    "chaos": [re.compile(r"(?<!최대 )카오스 저항\s*([+-]?\d+(?:\.\d+)?)\s*%"), re.compile(r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Chaos Resistance", re.I)],
+}
+_RES_ALL_ELEM_PATTERNS = [
+    re.compile(r"모든 원소 저항\s*([+-]?\d+(?:\.\d+)?)\s*%"),
+    re.compile(r"([+-]?\d+(?:\.\d+)?)\s*%\s*to all Elemental Resistances", re.I),
+]
+_RES_ALL_PATTERNS = [
+    re.compile(r"모든 저항\s*([+-]?\d+(?:\.\d+)?)\s*%"),
+    re.compile(r"([+-]?\d+(?:\.\d+)?)\s*%\s*to all Resistances", re.I),
+]
+# 쌍저항 고정 속성(쌍보석 반지 등): `화염 및 냉기 저항 +16%`는 단일 패턴이
+# 뒤 속성만 잡아 앞 속성이 누락됐다. 두 속성을 함께 더하고 단일 패턴은 건너뛴다.
+_RES_KO = {"화염": "fire", "냉기": "cold", "번개": "lightning", "카오스": "chaos"}
+_RES_EN = {"fire": "fire", "cold": "cold", "lightning": "lightning", "chaos": "chaos"}
+_RES_DUAL_PATTERNS = [
+    (re.compile(r"(화염|냉기|번개|카오스) 및 (화염|냉기|번개|카오스) 저항\s*([+-]?\d+(?:\.\d+)?)\s*%"), _RES_KO),
+    (re.compile(r"([+-]?\d+(?:\.\d+)?)\s*%\s*to (Fire|Cold|Lightning|Chaos) and (Fire|Cold|Lightning|Chaos) Resistances", re.I), _RES_EN),
+]
+
+
 def compute_total_resistances(item, include_runes=True):
     """일반 옵션+고정 속성+인챈트(+룬) 줄의 저항 수치를 합산한다.
 
@@ -1410,64 +1528,50 @@ def compute_total_resistances(item, include_runes=True):
     (`화염 및 냉기 저항 +16%`)은 두 속성에 각각 더한다.
     """
     totals = {"fire": 0.0, "cold": 0.0, "lightning": 0.0, "chaos": 0.0}
-    lines = (
-        list(item.get("mod_lines") or [])
-        + list(item.get("implicit_lines") or [])
-        + list(item.get("enchant_lines") or [])
-    )
+    # 성능·메모리 재점검: 패턴 dict·정규식을 호출마다 다시 만들지 않고 모듈 상수를 쓴다.
+    # 저항 문구가 없는 줄은 정규식 14개를 돌리기 전에 건너뛴다.
+    line_groups = [
+        item.get("mod_lines") or [],
+        item.get("implicit_lines") or [],
+        item.get("enchant_lines") or [],
+    ]
     if include_runes:
-        lines += list(item.get("rune_lines") or [])
-    patterns = {
-        "fire": [r"(?<!최대 )화염 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Fire Resistance"],
-        "cold": [r"(?<!최대 )냉기 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Cold Resistance"],
-        "lightning": [r"(?<!최대 )번개 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Lightning Resistance"],
-        "chaos": [r"(?<!최대 )카오스 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", r"([+-]?\d+(?:\.\d+)?)\s*%\s*to Chaos Resistance"],
-    }
-    all_elem_patterns = [
-        r"모든 원소 저항\s*([+-]?\d+(?:\.\d+)?)\s*%",
-        r"([+-]?\d+(?:\.\d+)?)\s*%\s*to all Elemental Resistances",
-    ]
-    all_patterns = [
-        r"모든 저항\s*([+-]?\d+(?:\.\d+)?)\s*%",
-        r"([+-]?\d+(?:\.\d+)?)\s*%\s*to all Resistances",
-    ]
-    # 쌍저항 고정 속성(쌍보석 반지 등): `화염 및 냉기 저항 +16%`는 단일 패턴이
-    # 뒤 속성만 잡아 앞 속성이 누락됐다. 두 속성을 함께 더하고 단일 패턴은 건너뛴다.
-    _res_ko = {"화염": "fire", "냉기": "cold", "번개": "lightning", "카오스": "chaos"}
-    _res_en = {"fire": "fire", "cold": "cold", "lightning": "lightning", "chaos": "chaos"}
-    dual_patterns = [
-        (r"(화염|냉기|번개|카오스) 및 (화염|냉기|번개|카오스) 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", _res_ko),
-        (r"([+-]?\d+(?:\.\d+)?)\s*%\s*to (Fire|Cold|Lightning|Chaos) and (Fire|Cold|Lightning|Chaos) Resistances", _res_en),
-    ]
-    for raw in lines:
-        line = clean_mod_line(raw)
-        # 결속됨: 접두는 저항 문구 탐색에 방해되지 않지만, 콜론 뒤 문구만 남긴다.
-        if line.startswith("결속됨:"):
-            line = line.split(":", 1)[1].strip()
-        dual_hit = False
-        for pat, name_map in dual_patterns:
-            for m in re.finditer(pat, line, re.I):
-                dual_hit = True
-                if name_map is _res_ko:
-                    first, second, value = m.group(1), m.group(2), m.group(3)
-                else:
-                    value, first, second = m.group(1), m.group(2).lower(), m.group(3).lower()
-                totals[name_map[first]] += float(value)
-                totals[name_map[second]] += float(value)
-        if dual_hit:
-            continue
-        for key, pats in patterns.items():
-            for pat in pats:
-                for m in re.finditer(pat, line, re.I):
-                    totals[key] += float(m.group(1))
-        for pat in all_elem_patterns:
-            for m in re.finditer(pat, line, re.I):
-                for key in ("fire", "cold", "lightning"):
-                    totals[key] += float(m.group(1))
-        for pat in all_patterns:
-            for m in re.finditer(pat, line, re.I):
-                for key in totals:
-                    totals[key] += float(m.group(1))
+        line_groups.append(item.get("rune_lines") or [])
+    for group in line_groups:
+        for raw in group:
+            if "저항" not in raw and "esistance" not in raw:
+                continue
+            line = clean_mod_line(raw)
+            # 결속됨: 접두는 저항 문구 탐색에 방해되지 않지만, 콜론 뒤 문구만 남긴다.
+            if line.startswith("결속됨:"):
+                line = line.split(":", 1)[1].strip()
+            dual_hit = False
+            for pat, name_map in _RES_DUAL_PATTERNS:
+                for m in pat.finditer(line):
+                    dual_hit = True
+                    if name_map is _RES_KO:
+                        first, second, value = m.group(1), m.group(2), m.group(3)
+                    else:
+                        value, first, second = m.group(1), m.group(2).lower(), m.group(3).lower()
+                    totals[name_map[first]] += float(value)
+                    totals[name_map[second]] += float(value)
+            if dual_hit:
+                continue
+            for key, pats in _RES_PATTERNS.items():
+                for pat in pats:
+                    for m in pat.finditer(line):
+                        totals[key] += float(m.group(1))
+            for pat in _RES_ALL_ELEM_PATTERNS:
+                for m in pat.finditer(line):
+                    v = float(m.group(1))
+                    totals["fire"] += v
+                    totals["cold"] += v
+                    totals["lightning"] += v
+            for pat in _RES_ALL_PATTERNS:
+                for m in pat.finditer(line):
+                    v = float(m.group(1))
+                    for key in totals:
+                        totals[key] += v
     def clean_num(v):
         return int(v) if abs(v - round(v)) < 1e-9 else round(v, 2)
     out = {k: clean_num(v) for k, v in totals.items()}
@@ -1480,20 +1584,40 @@ def compute_total_resistances(item, include_runes=True):
 MAX_ITEM_TEXT_CHARS = 20000
 
 
+_LOOKS_CLASS_RE = re.compile(r"^\s*(?:Item Class|아이템\s*종류)\s*:", re.M | re.I)
+_LOOKS_RARITY_RE = re.compile(r"^\s*(?:Rarity|아이템\s*희귀도|희귀도)\s*:", re.M | re.I)
+
+
 def looks_like_item_text(text):
     """클립보드 텍스트가 PoE2 아이템 텍스트인지 대략 판별."""
     if not isinstance(text, str) or len(text) < 40 or len(text) > MAX_ITEM_TEXT_CHARS:
         return False
-    t = _normalize_clipboard_text(text).replace("\r\n", "\n")
-    has_class = bool(re.search(r"^\s*(?:Item Class|아이템\s*종류)\s*:", t, re.M | re.I))
-    has_rarity = bool(re.search(r"^\s*(?:Rarity|아이템\s*희귀도|희귀도)\s*:", t, re.M | re.I))
+    t = _normalize_clipboard_text(text)
+    has_class = bool(_LOOKS_CLASS_RE.search(t))
+    has_rarity = bool(_LOOKS_RARITY_RE.search(t))
     return has_class and has_rarity
 
 
 # ---------------------------------------------------------------------------
 # 규칙 로딩 및 매처 컴파일
 # ---------------------------------------------------------------------------
+_ADDED_DAMAGE_ALIAS_RE = re.compile(r"^(물리|화염|냉기|번개|카오스) 피해 \(")
+
+
+@functools.lru_cache(maxsize=4096)
+def _kr_alias_variants_cached(text):
+    return tuple(_kr_alias_variants_uncached(text))
+
+
 def _kr_alias_variants(text):
+    # 티어 문구는 유한 집합이라 캐시한다. 반환은 복사본이라 호출자가 바꿔도
+    # 캐시가 오염되지 않는다(성능·메모리 재점검).
+    if not isinstance(text, str) or len(text) > 256:
+        return _kr_alias_variants_uncached(text)
+    return list(_kr_alias_variants_cached(text))
+
+
+def _kr_alias_variants_uncached(text):
     """룰셋(poe2db) 문구와 거래소/인게임 복사 표기가 다른 경우의 별칭 문구 목록.
 
     - 공격 추가피해: 룰셋 `공격 시 화염 피해 … 추가`(화살통·반지 등) 또는
@@ -1507,7 +1631,7 @@ def _kr_alias_variants(text):
     if t.startswith("공격 시 ") and "피해" in t and t.endswith("추가"):
         variants.append("명중 시 " + t[len("공격 시 "):])
         variants.append(t[len("공격 시 "):])
-    elif re.match(r"^(물리|화염|냉기|번개|카오스) 피해 \(", t) and t.endswith("추가"):
+    elif _ADDED_DAMAGE_ALIAS_RE.match(t) and t.endswith("추가"):
         variants.append("명중 시 " + t)
         variants.append("공격 시 " + t)
     if t.startswith("정신력 +("):
@@ -1811,8 +1935,28 @@ class Rules:
         cached = self._matcher_index_cache.get(key)
         if cached is not None:
             return cached
-        indexes = {"all": {}, "singles": {}, "hybrid": {}}
-        for mt in self.get_matchers(canonical, variant_slug):
+        matchers = self.get_matchers(canonical, variant_slug)
+        singles_list = [m for m in matchers if len(m["segments"]) == 1]
+        # 성능·메모리 재점검: 판정마다 전 매처를 다시 나눠 목록을 만들지 않도록
+        # 인덱스와 함께 참조만 캐시한다(매처 dict 자체는 공유).
+        added_by_family = _added_damage_matchers_by_family(singles_list)
+        added_by_signature = {}
+        for mts in added_by_family.values():
+            for mt in mts:
+                seg = mt["segments"][0]
+                for compiled in [seg.get("kr")] + list(seg.get("kr_alts") or []):
+                    if compiled is not None:
+                        added_by_signature.setdefault(
+                            _segment_signature(compiled["text"]), []
+                        ).append(mt)
+        indexes = {
+            "all": {}, "singles": {}, "hybrid": {},
+            "singles_list": singles_list,
+            "hybrid_list": [m for m in matchers if len(m["segments"]) >= 2],
+            "added_damage_by_family": added_by_family,
+            "added_damage_by_signature": added_by_signature,
+        }
+        for mt in matchers:
             seg = mt["segments"][0]
             compiled = [seg.get("kr"), seg.get("en")] + list(seg.get("kr_alts") or [])
             sigs = {
@@ -1832,15 +1976,23 @@ _NUMCAP = r"([0-9]+(?:\.[0-9]+)?)(?:~([0-9]+(?:\.[0-9]+)?))?"
 _SIGNATURE_STRIP_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?|[()~—–−]")
 
 
+@functools.lru_cache(maxsize=4096)
+def _segment_signature_cached(text):
+    return _WS_RUN_RE.sub(
+        " ", _SIGNATURE_STRIP_RE.sub("", normalize_text_ws(text).lower())
+    ).strip()
+
+
 def _segment_signature(text):
     """매칭 후보를 좁히는 문구 서명: 숫자와 범위 표기를 지우고 소문자화한다.
 
     룰셋 문구의 `(lo—hi)`와 클립보드의 굴림값은 양쪽 다 사라지고, 고정
     숫자(`1초마다`, `+4`)도 양쪽 다 사라지므로 매칭되는 줄은 서명이 같다.
+    같은 줄 서명을 하이브리드·단일·추가피해 경로에서 반복 계산해 캐시한다.
     """
-    return _WS_RUN_RE.sub(
-        " ", _SIGNATURE_STRIP_RE.sub("", normalize_text_ws(text).lower())
-    ).strip()
+    if not isinstance(text, str) or len(text) > 256:
+        return _segment_signature_cached.__wrapped__(text)
+    return _segment_signature_cached(text)
 
 
 _SEGMENT_RANGE_RE = re.compile(
@@ -1854,7 +2006,7 @@ _SEGMENT_ABOVE_RE = re.compile(
 )
 
 
-@functools.lru_cache(maxsize=8192)
+@functools.lru_cache(maxsize=4096)
 def _compile_segment(text):
     """poe2db 티어 문구 → (정규식, 숫자밴드 리스트).
 
@@ -2024,14 +2176,23 @@ def _added_damage_matchers_by_family(singles):
     return by_family
 
 
-def _added_damage_band_crossing(singles, line_norm, by_family=None):
+def _added_damage_band_crossing(singles, line_norm, by_family=None, candidates=None):
     """추가피해 `A~B` 에서 A·B 가 서로 다른 티어 밴드에 걸친 경우의 보수적 매칭.
 
     거래소 표기 수치가 룰셋 티어 밴드 경계를 넘나들면(예: 냉기 9~13 — 하한은 T4,
     상한은 T5 밴드) 어느 티어에도 정확히 안 들어가 미해석이 됐다. 하한·상한이 각각
     같은 패밀리의 어느 티어 밴드엔 들어갈 때만, 더 나쁜(큰) 티어 번호로 채택한다.
     """
-    if by_family is None:
+    if candidates is not None:
+        # 성능·메모리 재점검: 서명이 맞는 추가피해 매처만 스캔한다. 미해석 줄마다
+        # 전 추가피해 매처 정규식을 돌리던 경로를 끊는다.
+        if not candidates:
+            return None
+        grouped = {}
+        for mt in candidates:
+            grouped.setdefault(mt["family"], []).append(mt)
+        by_family = grouped
+    elif by_family is None:
         by_family = _added_damage_matchers_by_family(singles)
     for fam, mts in by_family.items():
         lo_tiers = []
@@ -2132,7 +2293,7 @@ def parse_skill_level_option(line):
         `모든 소환수 스킬 레벨 +1` → minion/+1,
         `모든 투사체 스킬 레벨 +1` → projectile/+1.
     """
-    norm = normalize_text_ws(clean_mod_line(line))
+    norm = _normalized_mod_line(line)
     if not norm:
         return None
     m = _KO_SKILL_LEVEL_LINE_RE.match(norm)
@@ -2244,7 +2405,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
     """
     matchers = rules.get_matchers(canonical, variant_slug)
     indexes = rules.get_matcher_indexes(canonical, variant_slug)
-    norm_lines = [normalize_text_ws(clean_mod_line(ln)) for ln in mod_lines]
+    norm_lines = [_normalized_mod_line(ln) for ln in mod_lines]
     used = [False] * len(norm_lines)
     results = []
     meta = list(mod_line_meta or [])
@@ -2268,7 +2429,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
 
     # 0) Ctrl+Alt+C 헤더 그룹 — 정확한 티어·접두/접미·태그·하이브리드 묶음을 그대로 사용
     for grp in (mod_groups or []):
-        group_norm = [normalize_text_ws(clean_mod_line(x)) for x in (grp.get("lines") or [])]
+        group_norm = [_normalized_mod_line(x) for x in (grp.get("lines") or [])]
         group_norm = [x for x in group_norm if x]
         if not group_norm:
             continue
@@ -2332,8 +2493,10 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         rec["crafted"] = bool(rec.get("crafted") or grp.get("crafted"))
         results.append(rec)
 
-    singles = [m for m in matchers if len(m["segments"]) == 1]
-    added_damage_by_family = _added_damage_matchers_by_family(singles)
+    singles = indexes.get("singles_list")
+    if singles is None:
+        singles = [m for m in matchers if len(m["segments"]) == 1]
+    added_damage_by_signature = indexes.get("added_damage_by_signature")
     _exact_single_cache = {}
 
     def _has_exact_single(line_norm):
@@ -2347,7 +2510,9 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         return cached
 
     # 1) 하이브리드(문구가 ' / ' 로 2줄 이상인 패밀리): 연속된 줄을 함께 매칭(헤더 없는 Ctrl+C 등)
-    hybrid = [m for m in matchers if len(m["segments"]) >= 2]
+    hybrid = indexes.get("hybrid_list")
+    if hybrid is None:
+        hybrid = [m for m in matchers if len(m["segments"]) >= 2]
     for i in range(len(norm_lines)):
         if used[i]:
             continue
@@ -2416,9 +2581,8 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
     for i, line_norm in enumerate(norm_lines):
         if used[i]:
             continue
-        single_cands = indexes["singles"].get(
-            _segment_signature(line_norm), []
-        )
+        line_sig = _segment_signature(line_norm)
+        single_cands = indexes["singles"].get(line_sig, [])
         cands = []
         for mt in single_cands:
             seg = mt["segments"][0]
@@ -2433,7 +2597,13 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
                 if _segment_matches(seg, line_norm, allow_above_max=True):
                     cands.append(mt)
         if not cands:
-            crossing = _added_damage_band_crossing(singles, line_norm, added_damage_by_family)
+            crossing = _added_damage_band_crossing(
+                singles, line_norm,
+                candidates=(
+                    added_damage_by_signature.get(line_sig, [])
+                    if added_damage_by_signature is not None else None
+                ),
+            )
             if crossing is not None:
                 cands = [crossing]
         if not cands:
@@ -3165,16 +3335,11 @@ def is_hold_class(item_class):
 def merge_scoring_config(rules=None):
     """DEFAULT_SCORING 에 rules 의 `grading.scoring`(또는 `scoring`) 설정을 덮어쓴다."""
     cfg = {k: (v.copy() if isinstance(v, (dict, list)) else v) for k, v in DEFAULT_SCORING.items()}
-    cfg["slot_family_weights"] = {
-        slot: dict(weights) for slot, weights in (cfg.get("slot_family_weights") or {}).items()
-    }
-    cfg["slot_cuts"] = {
-        slot: dict(cuts) for slot, cuts in (cfg.get("slot_cuts") or {}).items()
-    }
-    cfg["archetype_common"] = {
-        key: list((cfg.get("archetype_common") or {}).get(key) or [])
-        for key in ("core_families", "support_families", "dead_families")
-    }
+    # 2단계 표 3종은 raw 병합 때 한 번만 복사한다(성능·메모리 재점검).
+    # 여기서 먼저 복사하면 병합 분기가 다시 복사해 같은 표를 두 번 만든다.
+    cfg["slot_family_weights"] = {}
+    cfg["slot_cuts"] = {}
+    cfg["archetype_common"] = {}
     raw = None
     if rules is not None and isinstance(getattr(rules, "data", None), dict):
         grading = rules.data.get("grading")
@@ -3189,17 +3354,19 @@ def merge_scoring_config(rules=None):
                 cfg[k] = dict(v) if isinstance(v, dict) else list(v)
             elif k == "archetype_common" and isinstance(v, dict):
                 merged = {
-                    key: list((cfg.get(k) or {}).get(key) or [])
+                    key: list((DEFAULT_SCORING.get(k) or {}).get(key) or [])
                     for key in ("core_families", "support_families", "dead_families")
                 }
                 for key in merged:
+                    seen = set(merged[key])
                     for family in v.get(key) or []:
-                        if family not in merged[key]:
+                        if family not in seen:
+                            seen.add(family)
                             merged[key].append(family)
                 cfg[k] = merged
             elif k in ("slot_family_weights", "slot_cuts") and isinstance(v, dict):
                 # 슬롯→패밀리 2단계 표라 슬롯 단위로 통째 교체하지 않고 패밀리 단위로 덮는다.
-                merged = {slot: dict(w) for slot, w in (cfg.get(k) or {}).items()}
+                merged = {slot: dict(w) for slot, w in (DEFAULT_SCORING.get(k) or {}).items()}
                 for slot, weights in v.items():
                     if isinstance(weights, dict):
                         merged.setdefault(slot, {}).update(weights)
@@ -3219,6 +3386,19 @@ def merge_scoring_config(rules=None):
                 continue
             else:
                 cfg[k] = v
+    if not cfg["slot_family_weights"]:
+        cfg["slot_family_weights"] = {
+            slot: dict(w) for slot, w in (DEFAULT_SCORING.get("slot_family_weights") or {}).items()
+        }
+    if not cfg["slot_cuts"]:
+        cfg["slot_cuts"] = {
+            slot: dict(c) for slot, c in (DEFAULT_SCORING.get("slot_cuts") or {}).items()
+        }
+    if not cfg["archetype_common"]:
+        cfg["archetype_common"] = {
+            key: list((DEFAULT_SCORING.get("archetype_common") or {}).get(key) or [])
+            for key in ("core_families", "support_families", "dead_families")
+        }
     return cfg
 
 
@@ -3314,7 +3494,37 @@ def grade_with_allowlist(total, allowlist_elig, cuts=None, gate_block=None):
     return g, False
 
 
+@functools.lru_cache(maxsize=4096)
+def _roll_percentile_cached(tier_kr, tier_en, lines, roll_ranges):
+    match = {
+        "tier_text_kr": tier_kr,
+        "tier_text_en": tier_en,
+        "lines": list(lines),
+        "roll_ranges": [
+            [{"min": lo, "max": hi, "value": v} for (lo, hi, v) in group]
+            for group in roll_ranges
+        ] or None,
+    }
+    return _roll_percentile_uncached(match)
+
+
 def _roll_percentile(match):
+    # 성능·메모리 재점검: 같은 매칭이 아키타입 조합마다 다시 채점돼 굴림 위치를
+    # 반복 계산한다. 입력이 같으면 결과도 같아 경계 있는 캐시를 둔다.
+    try:
+        lines = tuple(match.get("lines") or [])
+        roll_ranges = tuple(
+            tuple((float(r["min"]), float(r["max"]), float(r["value"])) for r in (group or []))
+            for group in (match.get("roll_ranges") or [])
+        )
+        return _roll_percentile_cached(
+            match.get("tier_text_kr"), match.get("tier_text_en"), lines, roll_ranges
+        )
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return _roll_percentile_uncached(match)
+
+
+def _roll_percentile_uncached(match):
     """매칭 옵션의 티어 구간 내 굴림 위치(0=하한, 1=상한). 모르면 None.
 
     Ctrl+Alt+C 굴림 범위(roll_ranges)가 있으면 그걸 우선 쓰고, 없으면 티어 문구의
@@ -3329,7 +3539,7 @@ def _roll_percentile(match):
                 pcts.append(min(1.0, max(0.0, (v - lo) / (hi - lo))))
     if pcts:
         return round(sum(pcts) / len(pcts), 4)
-    lines = [normalize_text_ws(clean_mod_line(x)) for x in (match.get("lines") or [])]
+    lines = [_normalized_mod_line(x) for x in (match.get("lines") or [])]
     for text_key in ("tier_text_kr", "tier_text_en"):
         text = match.get(text_key)
         if not text:
@@ -3384,7 +3594,7 @@ def compute_defence_header(text):
         key = _DEFENCE_HEADER_LABELS.get(label.strip().lower())
         if not key or key in out:
             continue
-        m = re.search(r"\d+(?:\.\d+)?", val)
+        m = _NUMBER_RE.search(val)
         if m:
             out[key] = float(m.group(0))
     return out or None
@@ -3407,7 +3617,7 @@ def defence_base_ratio(header, top_bases):
             key = _DEFENCE_HEADER_LABELS.get(label.strip().lower())
             if not key or key == "block_chance":
                 continue
-            m = re.search(r"\d+(?:\.\d+)?", val)
+            m = _NUMBER_RE.search(val)
             if m:
                 refs[key] = max(refs.get(key, 0.0), float(m.group(0)))
     ratios = [
@@ -5525,7 +5735,7 @@ def _is_penalty_mod_line(line):
     특수 판정(주얼·플라스크·경로석·서판)은 수치 절대값으로 채점하는 구간이 있어,
     '-12% 증가'·'피해 12% 감소' 같은 줄이 양수 점수로 뒤집히지 않게 막는다(감사 10차).
     """
-    text = normalize_text_ws(clean_mod_line(line))
+    text = _normalized_mod_line(line)
     low = text.lower()
     if re.search(r"-\s*\d", text):
         return True
@@ -5547,7 +5757,7 @@ def _dedupe_special_entries(entries):
     seen = set()
     out = []
     for e in entries or []:
-        key = normalize_text_ws(clean_mod_line(e.get("line") or "")).lower()
+        key = _normalized_mod_line(e.get("line") or "").lower()
         if key in seen:
             continue
         seen.add(key)
@@ -5591,7 +5801,7 @@ def _jewel_pseudo_tier(percentile):
 
 def _jewel_classify_mod(line, ranges=None, header_tier=None):
     """주얼 옵션 1줄 → 아키타입·역할·의사 티어·굴림 위치. 모르면 None."""
-    text = normalize_text_ws(clean_mod_line(line))
+    text = _normalized_mod_line(line)
     low = text.lower()
     if _is_penalty_mod_line(text):
         # 페널티 줄은 양수 점수로 뒤집지 않고 0점 dead로 기록한다.
@@ -5690,11 +5900,11 @@ def _jewel_mod_entries(item):
     for ln in item.get("mod_lines") or []:
         entries.append({"line": ln, "ranges": extract_inline_ranges(ln),
                         "header_tier": None, "affix": None, "tags": [], "fractured": False})
-        seen.add(normalize_text_ws(clean_mod_line(ln)))
+        seen.add(_normalized_mod_line(ln))
     # 숫자 없는 반경 옵션은 일반 파서가 버리므로 원본 섹션에서 건져낸다.
     for sec in item.get("sections") or []:
         for ln in sec:
-            s = normalize_text_ws(clean_mod_line(ln))
+            s = _normalized_mod_line(ln)
             if not s or s in seen:
                 continue
             if re.search(r"반경이 (중형|대형)으로 업그레이드|radius.*upgraded", s, re.I):
@@ -6120,7 +6330,7 @@ def _flask_base_gate(item, kind):
 
 def _flask_charm_classify_mod(line, ranges=None, header_tier=None, header_affix=None):
     """옵션 1줄 → 접두/접미·티어·점수. 베이스 속성이면 'property', 모르면 None."""
-    text = normalize_text_ws(clean_mod_line(line))
+    text = _normalized_mod_line(line)
     low = text.lower()
     for rx in _FLASK_CHARM_PROPERTY_PATTERNS:
         if re.search(rx, low, re.I):
@@ -6293,7 +6503,7 @@ def _grade_flask_charm(item, out, raw_text):
         if c == "property":
             continue
         if c is None:
-            unmatched.append(normalize_text_ws(clean_mod_line(e["line"])))
+            unmatched.append(_normalized_mod_line(e["line"]))
             continue
         c.update({"tags": e.get("tags") or [], "header_tier": e.get("header_tier"),
                   "fractured": bool(e.get("fractured"))})
@@ -6631,7 +6841,7 @@ def _wt_entries(item):
             sec for sec in sections
             if not any(_FIELD_RE["rarity"].match(x) or _FIELD_RE["item_class"].match(x)
                        for x in sec)
-            and any(re.search(r"\d", x) and ":" not in x for x in sec)
+            and any(_DIGIT_RE.search(x) and ":" not in x for x in sec)
         ]
     entries = []
     for sec in cand_sections:
@@ -6673,7 +6883,7 @@ def _wt_pseudo_tier(ratio):
 
 def _wt_classify_waystone(line):
     """경로석 옵션 1줄 → 보상/위험 분류. 속성 줄이면 'property', 모르면 None."""
-    text = normalize_text_ws(clean_mod_line(line))
+    text = _normalized_mod_line(line)
     low = text.lower()
     for rx in _WT_PROPERTY_PATTERNS:
         if re.search(rx, low, re.I):
@@ -6702,7 +6912,7 @@ def _wt_classify_waystone(line):
 
 def _wt_classify_tablet(line, header_affix=None):
     """서판 옵션 1줄 → 접두/접미 분류. 속성 줄이면 'property', 모르면 None."""
-    text = normalize_text_ws(clean_mod_line(line))
+    text = _normalized_mod_line(line)
     low = text.lower()
     for rx in _WT_PROPERTY_PATTERNS:
         if re.search(rx, low, re.I):
@@ -6835,7 +7045,7 @@ def _grade_waystone_tablet(item, out, raw_text):
         if c == "property":
             continue
         if c is None:
-            unmatched.append(normalize_text_ws(clean_mod_line(e["line"])))
+            unmatched.append(_normalized_mod_line(e["line"]))
             continue
         c.update({"tags": e.get("tags") or [], "header_tier": e.get("header_tier"),
                   "fractured": bool(e.get("fractured")),
@@ -7119,6 +7329,12 @@ def grade_item(raw_text, rules):
     # 여기서도 정규화해 전각 콜론·BOM이 경로마다 다르게 동작하지 않게 한다.
     raw_text = _normalize_clipboard_text(raw_text)
     item = parse_item_text(raw_text)
+    # 룬 줄이 없으면 룬 포함/제외 저항합이 같아 한 번만 계산한다(성능·메모리 재점검).
+    _res_stack = compute_total_resistances(item, include_runes=False)
+    _res_total = (
+        dict(_res_stack) if not item.get("rune_lines")
+        else compute_total_resistances(item)
+    )
     out = {
         "grade": "?",
         "grade_label": "판정 불가",
@@ -7134,8 +7350,8 @@ def grade_item(raw_text, rules):
         "enchant_lines": list(item.get("enchant_lines") or []),
         "implicit_lines": list(item.get("implicit_lines") or []),
         "display_lines": list(item.get("display_lines") or []),
-        "total_resistances": compute_total_resistances(item),
-        "resistance_stack_totals": compute_total_resistances(item, include_runes=False),
+        "total_resistances": _res_total,
+        "resistance_stack_totals": _res_stack,
         "uncertain": False,
         "copy_mode": item.get("copy_mode"),
         "weapon_dps": compute_weapon_dps(raw_text),

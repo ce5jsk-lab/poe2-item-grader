@@ -7554,5 +7554,82 @@ class Audit35RemainingTopBaseImplicitTests(GraderTestBase):
         self.assertEqual(res["grade"], "C")
 
 
+class PerformanceMemoryAuditTests(GraderTestBase):
+    """성능·메모리 재점검: 경계 있는 캐시와 서명 게이트 회귀 방지."""
+
+    def test_text_caches_are_bounded(self):
+        for fn in (
+            G._normalize_text_ws_cached,
+            G._normalized_mod_line_cached,
+            G._display_only_kind_cached,
+            G._segment_signature_cached,
+            G._kr_alias_variants_cached,
+            G._is_valuable_unknown_line,
+            G._roll_percentile_cached,
+            G._compile_segment,
+        ):
+            self.assertLessEqual(fn.cache_info().maxsize, 4096, fn.__name__)
+
+    def test_alias_variants_return_copy_not_cache(self):
+        first = G._kr_alias_variants("정신력 +(47~50)")
+        first.append("오염")
+        self.assertNotIn("오염", G._kr_alias_variants("정신력 +(47~50)"))
+
+    def test_matcher_index_reuses_lists_and_added_damage_gate(self):
+        variant = next(iter(self.rules.classes["Bows"]["variants"]))
+        index = self.rules.get_matcher_indexes("Bows", variant)
+        self.assertIs(index, self.rules.get_matcher_indexes("Bows", variant))
+        self.assertTrue(index["singles_list"])
+        self.assertTrue(index["hybrid_list"])
+        self.assertTrue(index["added_damage_by_signature"])
+        # 서명이 안 맞는 미해석 줄은 추가피해 전수 스캔 없이 None이어야 한다.
+        self.assertIsNone(
+            G._added_damage_band_crossing(
+                index["singles_list"], "알 수 없는 옵션 12%",
+                candidates=index["added_damage_by_signature"].get(
+                    G._segment_signature("알 수 없는 옵션 12%"), []),
+            )
+        )
+
+    def test_resistance_totals_skip_and_dual_still_counted(self):
+        totals = G.compute_total_resistances({
+            "mod_lines": [
+                "물리 피해 172% 증가",
+                "화염 및 냉기 저항 +16%",
+                "+44% to Fire Resistance",
+                "모든 저항 +10%",
+            ],
+            "rune_lines": ["번개 저항 +20% (rune)"],
+        })
+        self.assertEqual(totals["fire"], 70)
+        self.assertEqual(totals["cold"], 26)
+        self.assertEqual(totals["lightning"], 30)
+        self.assertEqual(totals["chaos"], 10)
+
+    def test_merge_scoring_config_mutation_isolation(self):
+        cfg = G.merge_scoring_config(self.rules)
+        cfg["slot_family_weights"]["Bows"]["PhysicalDamage"] = 0.01
+        cfg["archetype_common"]["core_families"].append("오염")
+        fresh = G.merge_scoring_config(self.rules)
+        self.assertNotEqual(
+            fresh["slot_family_weights"]["Bows"].get("PhysicalDamage"), 0.01)
+        self.assertNotIn("오염", fresh["archetype_common"]["core_families"])
+        default_cfg = G.merge_scoring_config(None)
+        self.assertTrue(default_cfg["slot_family_weights"])
+        self.assertTrue(default_cfg["slot_cuts"])
+        self.assertIn("core_families", default_cfg["archetype_common"])
+
+    def test_roll_percentile_repeatable(self):
+        match = {
+            "tier_text_kr": "생명력 +(90—110)",
+            "tier_text_en": None,
+            "lines": ["생명력 +100"],
+            "roll_ranges": None,
+        }
+        self.assertEqual(G._roll_percentile(match), 0.5)
+        self.assertEqual(G._roll_percentile(match), 0.5)
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
