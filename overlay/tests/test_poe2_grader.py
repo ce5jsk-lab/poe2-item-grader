@@ -6074,5 +6074,79 @@ class FilterConsistencyTests(unittest.TestCase):
             self.assertEqual(text, build_filter.build_filter(mode, gear, acc))
 
 
+class Audit23FamilyConceptKeywordTests(GraderTestBase):
+    """감사 23차: 룰셋 패밀리에 실재하는 개념이 키워드 표에 없어 미해석 C였다.
+
+    노출 효과·동결 축적·여진·추가 균열·음영/징표 제한·추가 장전·
+    형태 변환·어둠 최대치·함성·유탄·파괴되는 방어구·튕겨내기·부패·
+    영광·재장전은 그 패밀리가 없는 슬롯에 특수 출처로 붙으면 0점
+    C(버림)였다. 표기는 rules-scoring.json 패밀리 kr 원문 기준이다.
+    정상 슬롯에서는 이미 매칭되므로 표본 180건 재채점 등급 분포
+    (C98/B73/A9)는 불변이다. `화염 피해`·`회피` 같은 넓은 키워드는
+    소량 롤 미해석이 C→B로 뒤집혀 후보가 폭증하므로 넣지 않았다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, lines):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s\n"
+            % (item_class, base, "\n".join(lines)),
+            self.rules,
+        )
+
+    def test_family_concept_unmatched_not_c(self):
+        for mod in (
+            "노출 효과 50% 증가",
+            "동결 축적 75% 증가",
+            "직접 사용하는 강타 스킬이 25%의 초과 확률로 여진 유발",
+            "균열을 생성하는 스킬이 50%의 확률로 균열 1개 추가 생성",
+            "음영 제한 +1",
+            "징표 제한 +1",
+            "볼트 2개 추가 장전",
+            "형태 변환 형상으로 받는 보너스 25% 증가",
+            "어둠 최대치 +8",
+            "함성이 공격 1회 추가로 강화",
+            "유탄 스킬의 재사용 횟수 +2회",
+            "파괴되는 방어구 90% 증가",
+            "유발하는 부패 50% 증가",
+            "적 처치 시 영광 2 생성",
+            "재장전 속도 30% 증가",
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade("장갑", "고급 장갑", [mod])
+                self.assertEqual(res["grade"], "B")
+                self.assertIn(mod, res["unmatched_mods"])
+
+    def test_limit_concept_implicit_not_c(self):
+        # 제한·횟수형은 저주 제한·스킬 슬롯과 같은 부류라 고정 속성
+        # 으로 붙어도 명시 옵션 총점과 무관하게 B 하한이다.
+        for mod in (
+            "음영 제한 +1",
+            "징표 제한 +1",
+            "볼트 2개 추가 장전",
+            "유탄 스킬의 재사용 횟수 +2회",
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade(
+                    "목걸이", "호박 목걸이",
+                    ["%s (고정)" % mod, "--------", "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["implicit_floor"])
+
+    def test_broad_small_roll_still_c(self):
+        # 넓은 키워드를 넣지 않은 소량 롤은 기존대로 C다(후보 폭증 방지).
+        for mod in (
+            "공격 시 화염 피해 3~5 추가",
+            "회피 7% 증가",
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade("장갑", "고급 장갑", [mod])
+                self.assertEqual(res["grade"], "C")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

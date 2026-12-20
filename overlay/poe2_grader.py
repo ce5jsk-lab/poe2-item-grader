@@ -395,6 +395,25 @@ _VALUABLE_UNKNOWN_KEYWORDS = (
     "받는 치명타 피해", "적의",
     "totem", "aura", "ballista", "companion", "trap", "mine",
     "rage", "duration", "stun", "block recovery", "recharge",
+    # 감사 23차: 룰셋 패밀리 표에 실재하는 개념인데 키워드 표에 없어,
+    # 그 패밀리가 없는 슬롯에 특수 출처로 붙으면 미해석 0점 C(버림)였다.
+    # 노출 효과·동결 축적·여진·추가 균열·음영/징표 제한·추가 장전·
+    # 형태 변환·어둠 최대치·함성·유탄·파괴되는 방어구·튕겨내기·부패·
+    # 영광·재장전이 같은 부류다(표기는 rules-scoring.json 패밀리 kr
+    # 원문 기준). 정상 슬롯에서는 이미 매칭되므로 표본 180건 재채점
+    # 등급 분포(C98/B73/A9)는 불변이다. 단, `화염 피해`·`회피`·
+    # `에너지 보호막`·`정확도` 같은 넓은 키워드는 소량 롤 미해석
+    # (표본 화살통 `공격 시 화염 피해 3~5 추가` 3건, 투구·장갑·장화
+    # `회피 7~12% 증가` 등)이 C→B로 뒤집혀 후보가 폭증하므로 넣지
+    # 않는다.
+    "노출 효과", "축적", "여진", "균열 1개 추가", "음영 제한",
+    "징표 제한", "추가 장전", "형태 변환", "어둠 최대치", "함성",
+    "유탄", "파괴되는 방어구", "튕겨내기", "유발하는 부패", "영광",
+    "재장전",
+    "exposure effect", "freeze buildup", "aftershock",
+    "additional fissure", "shade limit", "additional bolts",
+    "shapeshifting", "maximum darkness", "warcries", "grenade",
+    "deflection", "decay inflicted", "glory",
 )
 
 
@@ -549,6 +568,11 @@ def _strong_implicit_lines(lines):
     감소(`받는 원소 피해 10% 감소`)·적 저항 감소 고정 속성이, 적 디버프
     (`주변 적들이 받는 피해 10% 증가`)와 함께 강한 고정 속성에서 빠져
     명시 옵션이 약하면 C였다. 이로운 감소는 제외하지 않는다.
+
+    감사 23차(거짓 음성): 제한·횟수형 개념(음영/징표 제한, 볼트 추가
+    장전, 유탄 재사용 횟수)은 저주 제한·스킬 슬롯과 같은 부류인데
+    강한 고정 속성 목록에 없어, 고정 속성으로 붙으면 명시 옵션이
+    약할 때 C였다.
     """
     out = []
     for ln in lines or []:
@@ -567,6 +591,9 @@ def _strong_implicit_lines(lines):
                 r"최대\s*(?:화염|냉기|번개|카오스|원소)?\s*저항\s*\+", s)
             or re.search(r"저항\s*최대치\s*\+", s)
             or re.search(r"저주\s*제한\s*\+", s)
+            or re.search(r"(?:음영|징표)\s*제한\s*\+", s)
+            or re.search(r"볼트.*추가\s*장전", s)
+            or re.search(r"유탄.*재사용\s*횟수\s*\+", s)
             or re.search(r"투사체.*추가.*발사", s)
             or re.search(
                 r"받는\s*(?:원소|카오스|물리|치명타)?\s*피해.*감소", s)
