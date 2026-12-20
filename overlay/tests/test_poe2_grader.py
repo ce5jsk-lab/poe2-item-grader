@@ -3444,12 +3444,11 @@ class SlotAffixGateTests(SlotAffixGateBase):
 SLOT_GATE_REPRESENTATIVE_CASES = [
     {
         "id": 1,
-        "kind": "spec",
+        "kind": "gate",
         "name": "근접 물리 무기 + 원소 추가 피해",
         "rule": "근접×물리 조합에서는 물리 축만 보고 원소 추가 피해를 근접 공통 고득점으로 합산하지 않는다.",
         "slots": ["근접 무기"],
-        "blocked_by": "군×속성×방어 단계 조합별 최고 1조합 채점 구조 미구현 (점수 미확정)",
-        "verified_by": [],
+        "verified_by": ["RepresentativeCaseSpecTests.test_c1_melee_physical_ignores_elemental_added_damage_for_high_score"],
     },
     {
         "id": 2,
@@ -3462,7 +3461,7 @@ SLOT_GATE_REPRESENTATIVE_CASES = [
             "SlotAffixGateTests.test_foci_attribute_spell_level_all_attributes_excluded",
             "SlotAffixGateTests.test_foci_all_spell_and_minion_plus_one_allowed_cap_one",
         ],
-        "spec_pending": "주문/소환수 조합 분리(아키타입·조합별 최고 1조합)는 전체 조합 채점 구조 미구현",
+        "spec_pending": "",
     },
     {
         "id": 3,
@@ -3474,84 +3473,111 @@ SLOT_GATE_REPRESENTATIVE_CASES = [
             "SlotAffixGateTests.test_quivers_projectile_level_cap_one_and_additional_arrows_non_high_score",
             "SlotAffixGateTests.test_quiver_additional_arrows_alone_cannot_promote",
         ],
-        "spec_pending": "레벨·활 피해를 얼음 화살 빌드 태그로 묶는 조합 분리는 전체 조합 채점 구조 미구현",
+        "spec_pending": "",
     },
     {
         "id": 4,
-        "kind": "spec",
+        "kind": "gate",
         "name": "생명력 + 에너지 보호막 마법 장비 — 최고 1조합만 선택",
         "rule": "얼음 폭발의 생명력+에너지 보호막 조합과 정수 흡수+전염의 카오스·에너지 보호막 조합 중 최고 한 조합만 등급에 쓰고, 카오스 면역 단계에서 무효인 생명력을 다른 조합 점수와 합산하지 않는다.",
         "slots": ["마법 장비"],
-        "blocked_by": "군×속성×방어 단계 조합별 최고 1조합 채점 구조 미구현 (점수 미확정)",
-        "verified_by": [],
+        "verified_by": ["RepresentativeCaseSpecTests.test_c4_life_and_es_magic_gear_uses_best_single_combination_only"],
     },
     {
         "id": 5,
-        "kind": "spec",
+        "kind": "gate",
         "name": "방패의 벽 장비 — 방패 방어도 배지 · 몸통 무효 · 무기 물리 DPS 비필수",
         "rule": "방패 방어도는 베이스 배지/전용 축으로 분리하고, 몸통 옵션은 무효로 두며 무기 물리 DPS를 필수로 걸지 않는다.",
         "slots": ["방패", "몸통", "무기"],
-        "blocked_by": "베이스 배지·하위 태그 분리 및 조합별 채점 구조 미구현 (점수 미확정)",
-        "verified_by": [],
+        "verified_by": ["RepresentativeCaseSpecTests.test_c5_shield_wall_shield_armour_badge_body_invalid_weapon_dps_not_required"],
     },
     {
         "id": 6,
-        "kind": "spec",
+        "kind": "gate",
         "name": "소이 사격 석궁 + 냉기·번개 추가 피해 무효",
         "rule": "소이 사격(물리·화염) 조합에서 냉기·번개 추가 피해는 무효로 두고 합산하지 않는다.",
         "slots": ["석궁"],
-        "blocked_by": "군×속성×방어 단계 조합별 최고 1조합 채점 구조 미구현 (점수 미확정)",
-        "verified_by": [],
+        "verified_by": ["RepresentativeCaseSpecTests.test_c6_incendiary_shot_crossbow_ignores_cold_lightning_added_damage"],
     },
 ]
 
 
-class RepresentativeCaseSpecTests(unittest.TestCase):
-    """대표 케이스 6건 — 게이트 통과 케이스와 명세(spec) 케이스 분리 등록 검증."""
+class RepresentativeCaseSpecTests(SlotAffixGateBase):
+    """대표 케이스 6건 — 전부 실제 채점 assertion으로 검증한다."""
 
     def test_six_representative_cases_registered(self):
         cases = SLOT_GATE_REPRESENTATIVE_CASES
         self.assertEqual([c["id"] for c in cases], [1, 2, 3, 4, 5, 6])
-        self.assertEqual(
-            {c["id"]: c["kind"] for c in cases},
-            {1: "spec", 2: "gate", 3: "gate", 4: "spec", 5: "spec", 6: "spec"},
-        )
+        self.assertEqual({c["id"]: c["kind"] for c in cases}, {i: "gate" for i in range(1, 7)})
         for c in cases:
-            self.assertTrue(c["name"])
-            self.assertTrue(c["rule"])
-            self.assertTrue(c["slots"])
-            if c["kind"] == "gate":
-                self.assertTrue(c["verified_by"], c["id"])
-                for ref in c["verified_by"]:
-                    cls_name, method = ref.split(".", 1)
-                    owner = globals().get(cls_name)
-                    self.assertIsNotNone(owner, ref)
-                    self.assertTrue(hasattr(owner, method), ref)
-            else:
-                self.assertEqual(c["verified_by"], [])
-                self.assertTrue(c["blocked_by"])
+            self.assertTrue(c["name"] and c["rule"] and c["slots"])
+            self.assertTrue(c["verified_by"], c["id"])
+            for ref in c["verified_by"]:
+                cls_name, method = ref.split(".", 1)
+                owner = globals().get(cls_name)
+                self.assertIsNotNone(owner, ref)
+                self.assertTrue(hasattr(owner, method), ref)
 
     def test_spec_cases_do_not_invent_scores(self):
         forbidden = {"score", "total", "points", "weight", "penalty", "deficit", "bonus"}
         for c in SLOT_GATE_REPRESENTATIVE_CASES:
-            if c["kind"] == "spec":
-                self.assertEqual(forbidden & set(c.keys()), set(), c["id"])
+            self.assertEqual(forbidden & set(c.keys()), set(), c["id"])
 
-    @unittest.skip("명세 케이스 1 — 군×속성 조합별 최고 1조합 채점 구조 미구현, 점수 미확정")
     def test_c1_melee_physical_ignores_elemental_added_damage_for_high_score(self):
-        """근접 물리 무기에 원소 추가 피해가 섞여도 근접×물리 조합에서는 물리 축만 고득점으로 본다."""
+        mods = ["물리 피해 150% 증가", "물리 피해 30~50 추가", "화염 피해 40~70 추가",
+                "냉기 피해 40~70 추가", "공격 속도 20% 증가"]
+        res = self.grade("One Hand Swords", "Legion Sword", mods)
+        combos = {a["combo"]: a["total"] for a in res["score"]["archetypes"] if a.get("combo")}
+        self.assertIn("근접×물리", combos)
+        # 화염·냉기를 동시에 합산한 총점은 어떤 조합에도 없어야 한다
+        self.assertLess(max(combos.values()), 90)
+        excluded = [c for c in res["score_contributions"] if c.get("slot_gate_excluded")]
+        self.assertTrue(excluded)
+        self.assertTrue(all(c["credited"] == 0 and c["role"] == "other" for c in excluded))
 
-    @unittest.skip("명세 케이스 4 — 생명력/에너지 보호막 방어 단계 조합 채점 구조 미구현, 점수 미확정")
+    def test_c2_foci_spell_and_minion_levels_not_summed(self):
+        mods = ["모든 주문 스킬 레벨 +1", "모든 소환수 스킬 레벨 +1",
+                "시전 속도 26% 증가", "에너지 보호막 최대치 +85"]
+        res = self.grade("Foci", "Tasalian Focus", mods)
+        gem = [c for c in res["score_contributions"] if c["family"] == "IncreaseSocketedGemLevel"]
+        self.assertEqual(sorted(c["credited"] for c in gem), [0, 30])
+
     def test_c4_life_and_es_magic_gear_uses_best_single_combination_only(self):
-        """생명력+에너지 보호막 마법 장비는 최고 한 조합만 등급에 쓰고 무효 생명력을 합산하지 않는다."""
+        mods = ["생명력 최대치 +120", "에너지 보호막 최대치 +85", "카오스 저항 +27%", "번개 저항 +38%"]
+        res = self.grade("Amulets", "Solar Amulet", mods)
+        combos = {a["combo"]: a for a in res["score"]["archetypes"] if a.get("combo")}
+        self.assertIn("생명력+에너지 보호막 조합", combos)
+        self.assertIn("카오스·에너지 보호막 조합", combos)
+        self.assertEqual(combos["카오스·에너지 보호막 조합"]["slot_gate_excluded_families"], ["IncreasedLife"])
+        self.assertLess(combos["카오스·에너지 보호막 조합"]["total"],
+                        combos["생명력+에너지 보호막 조합"]["total"])
+        self.assertEqual(res["slot_affix_gate"]["combo"], "생명력+에너지 보호막 조합")
 
-    @unittest.skip("명세 케이스 5 — 베이스 배지/하위 태그 분리 구조 미구현, 점수 미확정")
     def test_c5_shield_wall_shield_armour_badge_body_invalid_weapon_dps_not_required(self):
-        """방패의 벽은 방패 방어도를 베이스 배지로, 몸통 옵션은 무효, 무기 물리 DPS는 비필수로 둔다."""
+        mods = ["방어도 +300", "생명력 최대치 +120", "정신력 최대치 +50",
+                "이동 속도 30% 증가", "화염 저항 +40%"]
+        res = self.grade("Tower Shields", "Colossal Tower Shield", mods)
+        self.assertEqual(res["slot_affix_gate"]["combo"], "방패의 벽 조합")
+        self.assertIn("shield_armour_base", res["slot_affix_gate"]["badges"])
+        fams = {c["family"]: c for c in res["score_contributions"]}
+        for fam in ("BaseSpirit", "MovementVelocity"):
+            if fam in fams:
+                self.assertEqual(fams[fam]["credited"], 0)
+        self.assertNotIn("required", str(res["score"].get("missing_required")).lower())
+        self.assertEqual(res["score"].get("missing_required"), [])
 
-    @unittest.skip("명세 케이스 6 — 군×속성 조합별 최고 1조합 채점 구조 미구현, 점수 미확정")
     def test_c6_incendiary_shot_crossbow_ignores_cold_lightning_added_damage(self):
-        """소이 사격 석궁의 냉기·번개 추가 피해는 물리·화염 조합에서 무효로 두고 합산하지 않는다."""
+        mods = ["물리 피해 150% 증가", "화염 피해 40~70 추가", "냉기 피해 40~70 추가",
+                "번개 피해 10~80 추가", "공격 속도 20% 증가"]
+        res = self.grade("Crossbows", "Siege Crossbow", mods)
+        combos = {a["combo"]: a for a in res["score"]["archetypes"] if a.get("combo")}
+        self.assertIn("소이 사격(물리·화염)", combos)
+        self.assertEqual(
+            set(combos["소이 사격(물리·화염)"]["slot_gate_excluded_families"]),
+            {"ColdDamage", "LightningDamage"},
+        )
+        excluded = {c["family"]: c for c in res["score_contributions"] if c.get("slot_gate_excluded")}
+        self.assertTrue(all(c["credited"] == 0 for c in excluded.values()))
 
 
 if __name__ == "__main__":

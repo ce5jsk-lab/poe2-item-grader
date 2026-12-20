@@ -1450,8 +1450,8 @@ def _combo_ok(combo, matched_by_family, max_tier):
 def _standalone_hit(standalone_list, matched_by_family):
     for s in standalone_list or []:
         m = matched_by_family.get(s["family"])
-        if m and m.get("slot_provisional"):
-            # 슬롯 게이트의 미확정 고득점 제외 패밀리는 단독 승격하지 않는다.
+        if m and (m.get("slot_provisional") or m.get("slot_gate_excluded")):
+            # 슬롯 게이트의 미확정 고득점 제외·조합 무효 패밀리는 단독 승격하지 않는다.
             continue
         if m and m["tier"] <= int(s.get("tier", 1)):
             return s, m
@@ -2431,26 +2431,147 @@ def resolve_archetypes(cls, variant):
     )
 
 
-def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_totals=None):
-    """아키타입별로 점수를 계산해 최고 점수 1개를 채택한다(합산 금지)."""
+_MELEE_CLASSES = {
+    "Spears", "Quarterstaves", "One Hand Swords", "Two Hand Swords",
+    "One Hand Axes", "Two Hand Axes", "One Hand Maces", "Two Hand Maces",
+    "Claws", "Daggers", "Flails",
+}
+_SHIELD_CLASSES = {"Tower Shields", "Targes", "Bucklers", "Crest Shields"}
+_ELEMENTAL_ADDED = {"FireDamage": "화염", "ColdDamage": "냉기", "LightningDamage": "번개"}
+_PHYSICAL_FAMILIES = {
+    "LocalPhysicalDamagePercent",
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+    "PhysicalDamage",
+}
+_LIFE_FAMILIES = {"IncreasedLife", "MaximumLifeIncreasePercent", "BaseLocalDefencesAndLife"}
+_ES_FAMILIES = {
+    "IncreasedEnergyShield", "EnergyShieldPercent", "BaseLocalDefencesAndMana",
+    "BaseLocalDefences", "DefencesPercent",
+}
+_SHIELD_BODY_FAMILIES = {"BaseSpirit", "LocalIncreasedSpiritPercent", "MovementVelocity"}
+_SHIELD_ARMOUR_FAMILIES = {
+    "BaseLocalDefences", "DefencesPercent", "IncreasedPhysicalDamageReductionRating",
+    "IncreasedPhysicalDamageReductionRatingPercent",
+}
+
+
+def _slot_gate_combo_variants(canonical, matches):
+    """대표 케이스 조합 변형 — 조합별로 따로 계산해 최고 한 조합만 채택한다.
+
+    제외된 옵션은 쓰레기 칸으로 세지 않고 기여 0으로만 기록한다(무효 옵션만 제외).
+    """
+    fams = {m.get("family") for m in matches or []}
+    variants = []
+
+    def add(name, dead=(), excluded_lines=(), badges=()):
+        variants.append({
+            "name": name,
+            "dead_families": set(dead),
+            "excluded_lines": set(excluded_lines),
+            "badges": list(badges),
+        })
+
+    if canonical in _MELEE_CLASSES or canonical == "Crossbows":
+        present = [f for f in _ELEMENTAL_ADDED if f in fams]
+        if len(present) >= 2:
+            prefix = "소이 사격" if canonical == "Crossbows" else "근접"
+            add("%s×물리" % prefix, dead=set(_ELEMENTAL_ADDED) | {"IncreasedWeaponElementalDamagePercent"})
+            for fam, ko in _ELEMENTAL_ADDED.items():
+                if fam in present:
+                    name = "소이 사격(물리·화염)" if canonical == "Crossbows" and fam == "FireDamage" else "%s×물리·%s" % (prefix, ko)
+                    add(name, dead=set(_ELEMENTAL_ADDED) - {fam})
+            add("%s×원소" % prefix, dead=set(_PHYSICAL_FAMILIES))
+
+    if canonical == "Foci":
+        spell_lines, minion_lines = [], []
+        for m in matches or []:
+            if m.get("family") != "IncreaseSocketedGemLevel":
+                continue
+            for line in m.get("lines") or []:
+                parsed = parse_skill_level_option(line)
+                if not parsed:
+                    continue
+                if parsed["scope"] == "minion":
+                    minion_lines.append(line)
+                elif parsed["scope"] in ("all_spell", "attribute_spell"):
+                    spell_lines.append(line)
+        if spell_lines and minion_lines:
+            add("마법(주문) 조합", excluded_lines=minion_lines)
+            add("소환수 조합", excluded_lines=spell_lines)
+
+    if (
+        fams & _LIFE_FAMILIES
+        and fams & _ES_FAMILIES
+        and "ChaosResistance" in fams
+        and canonical not in _SHIELD_CLASSES
+    ):
+        add("생명력+에너지 보호막 조합")
+        add("카오스·에너지 보호막 조합", dead=set(_LIFE_FAMILIES))
+
+    if canonical in _SHIELD_CLASSES:
+        badges = ["shield_armour_base"] if fams & _SHIELD_ARMOUR_FAMILIES else []
+        add("방패의 벽 조합", dead=set(_SHIELD_BODY_FAMILIES), badges=badges)
+
+    return variants or [{"name": None, "dead_families": set(), "excluded_lines": set(), "badges": []}]
+
+
+def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_totals=None, canonical=None):
+    """아키타입×조합별로 점수를 계산해 최고 점수 1개를 채택한다(합산 금지)."""
     cfg = cfg or merge_scoring_config(rules)
     archs, explicit = resolve_archetypes(cls, variant)
+    combos = _slot_gate_combo_variants(canonical, matches)
     results = []
     for a in archs:
-        r = compute_score(
-            matches,
-            a["core_families"],
-            a["support_families"],
-            a["dead_families"],
-            cfg,
-            resistance_totals=resistance_totals,
-        )
-        r["archetype"] = a["name"]
-        r["tag"] = a["tag"]
-        r["base_grade"], r["allowlist_promoted"] = grade_with_allowlist(
-            r["total"], r.get("single_core_allowlist"), cfg.get("cuts"), r.get("paired_gate_block")
-        )
-        results.append(r)
+        for combo in combos:
+            dead = set(a["dead_families"]) | set(combo["dead_families"])
+            kept, excluded = [], []
+            for m in matches or []:
+                lines = set(m.get("lines") or [])
+                if m.get("family") in combo["dead_families"] or lines & combo["excluded_lines"]:
+                    excluded.append(m)
+                else:
+                    kept.append(m)
+            r = compute_score(
+                kept,
+                a["core_families"],
+                a["support_families"],
+                dead,
+                cfg,
+                resistance_totals=resistance_totals,
+            )
+            seen = set()
+            for m in excluded:
+                fam = m.get("family")
+                if fam in seen:
+                    continue
+                seen.add(fam)
+                r["contributions"].append({
+                    "family": fam,
+                    "tier": int(m.get("tier", 99)),
+                    "hybrid": bool(m.get("hybrid")),
+                    "lines": list(m.get("lines") or []),
+                    "role": "other",
+                    "points": 0.0,
+                    "credited": 0.0,
+                    "crafted": bool(m.get("crafted")),
+                    "desecrated": bool(m.get("desecrated")),
+                    "fractured": bool(m.get("fractured")),
+                    "slot_provisional": bool(m.get("slot_provisional")),
+                    "slot_gate_excluded": True,
+                    "score_excluded_reason": "slot_gate_combo_excluded",
+                })
+            r["archetype"] = a["name"]
+            r["tag"] = combo["name"] or a["tag"]
+            r["combo"] = combo["name"]
+            r["badges"] = list(combo["badges"])
+            r["slot_gate_excluded_families"] = sorted(seen)
+            r["slot_gate_excluded_lines"] = sorted(
+                {ln for m in excluded for ln in (m.get("lines") or [])}
+            )
+            r["base_grade"], r["allowlist_promoted"] = grade_with_allowlist(
+                r["total"], r.get("single_core_allowlist"), cfg.get("cuts"), r.get("paired_gate_block")
+            )
+            results.append(r)
     # 최고 1개 채택: 등급이 높은 쪽 우선(단일 코어 예외 승격 포함), 같으면 총점 우선
     best = results[0]
     for r in results[1:]:
@@ -2463,6 +2584,9 @@ def score_item_matches(cls, variant, matches, rules=None, cfg=None, resistance_t
         {
             "name": r["archetype"],
             "tag": r["tag"],
+            "combo": r.get("combo"),
+            "badges": r.get("badges") or [],
+            "slot_gate_excluded_families": r.get("slot_gate_excluded_families") or [],
             "total": r["total"],
             "total_exact": r["total_exact"],
             "grade": r["base_grade"],
@@ -3147,6 +3271,16 @@ def grade_item(raw_text, rules):
             rules,
             cfg,
             resistance_totals=out.get("resistance_stack_totals"),
+            canonical=canonical,
+        )
+        excluded_lines = set(score_state["best"].get("slot_gate_excluded_lines") or [])
+        for m in matches:
+            if set(m.get("lines") or []) & excluded_lines:
+                m["slot_gate_excluded"] = True
+        out["slot_affix_gate"]["combo"] = score_state["best"].get("combo")
+        out["slot_affix_gate"]["badges"] = score_state["best"].get("badges") or []
+        out["slot_affix_gate"]["combo_excluded_families"] = (
+            score_state["best"].get("slot_gate_excluded_families") or []
         )
         required = required_families_for(canonical, cls, variant)
         missing_required = [f for f in required if f not in by_family]
