@@ -1184,6 +1184,139 @@ DEFAULT_REQUIRED_FAMILIES = {"Boots": ["MovementVelocity"]}
 
 GRADE_RANK = {"S": 3, "A": 2, "B": 1, "C": 0}
 ROLE_KO = {"core": "코어", "support": "서포트", "dead": "무효", "other": "기타"}
+
+# 옵션 패밀리 내부 키 → 화면 표시용 한국어 명칭. 내부 키/파싱/점수 로직은 그대로 두고
+# 사용자 화면(오버레이·이유·기여점수·매칭 옵션)에 나올 때만 이 표로 바꿔 표시한다.
+# 명칭은 rules 데이터의 한국어 티어 문구(poe2db 정본)를 기준으로 짧게 줄인 것이다.
+FAMILY_DISPLAY_NAMES_KO = {
+    "AdditionalAmmo": "추가 장전 볼트",
+    "AdditionalArrows": "추가 투사체 초과 확률",
+    "AdditionalChargeChance": "격분 충전 추가 획득 확률",
+    "AdditionalShadeLimit": "음영 제한",
+    "AftershockChance": "여진 초과 확률",
+    "AilmentEffect": "상태 이상 강도",
+    "AllAttributes": "모든 능력치",
+    "AllDamage": "동료 피해",
+    "AllResistances": "모든 원소 저항",
+    "ArmourAppliesToElementalDamage": "방어도 원소 피해 적용",
+    "ArmourBreak": "파괴되는 방어구",
+    "BaseLocalDefences": "기본 방어력",
+    "BaseLocalDefencesAndDefencePercent": "기본 방어력·방어%",
+    "BaseLocalDefencesAndLife": "방어%·최대 생명력",
+    "BaseLocalDefencesAndMana": "에너지 보호막%·최대 마나",
+    "BaseSpirit": "정신력",
+    "BeltCharmChargesGained": "호신부 충전량",
+    "BeltCharmChargesUsed": "호신부 충전 소모량 감소",
+    "BeltCharmDuration": "호신부 효과 지속시간",
+    "BeltFlaskChargesGained": "플라스크 충전량",
+    "BeltFlaskChargesUsed": "플라스크 충전 소모량 감소",
+    "BeltFlaskRecoveryRate": "플라스크 생명력 회복 속도",
+    "ChanceToPierce": "관통 초과 확률",
+    "ChaosResistance": "카오스 저항",
+    "ColdDamage": "냉기 추가 피해",
+    "ColdDamagePercentage": "냉기 피해%",
+    "ColdResistance": "냉기 저항",
+    "CriticalStrikeChanceIncrease": "치명타 확률",
+    "CriticalStrikeMultiplier": "치명타 피해 배율",
+    "CurseEffectiveness": "저주 강도",
+    "DamageTakenGainedAsLife": "받은 피해 생명력 회생",
+    "DamageWithWeaponTypeSkill": "무기 스킬 피해%",
+    "DefencesPercent": "방어%",
+    "DefencesPercentAndStunThreshold": "방어%·기절 한계치",
+    "Dexterity": "민첩",
+    "DruidShapeshiftEffect": "형상 변환 보너스",
+    "ElementalInfusion": "원소 주입 최대치",
+    "ElementalResistance": "원소 저항",
+    "EnergyShieldPercent": "에너지 보호막%",
+    "EnergyShieldRegeneration": "에너지 보호막 재충전 속도",
+    "EvasionAppliesToDeflection": "회피 기반 튕겨내기",
+    "EvasionRatingPercent": "회피%",
+    "ExposureEffect": "노출 효과",
+    "FireDamage": "화염 추가 피해",
+    "FireDamagePercentage": "화염 피해%",
+    "FireResistance": "화염 저항",
+    "FissureChance": "추가 균열 확률",
+    "FlaskChargeGeneration": "플라스크 초당 충전",
+    "FreezeDamageIncrease": "동결 축적",
+    "GloryGeneration": "처치 시 영광 생성",
+    "GrenadeCooldownUse": "유탄 재사용 횟수",
+    "IgniteChanceIncrease": "인화성 강도",
+    "IncreaseSocketedGemLevel": "스킬 레벨",
+    "IncreasedAccuracy": "정확도",
+    "IncreasedAttackSpeed": "공격 속도",
+    "IncreasedCastSpeed": "시전 속도",
+    "IncreasedChaosDamage": "카오스 피해%",
+    "IncreasedDecay": "부패 강도",
+    "IncreasedEnergyShield": "최대 에너지 보호막",
+    "IncreasedEvasionRating": "회피",
+    "IncreasedLife": "최대 생명력",
+    "IncreasedMana": "최대 마나",
+    "IncreasedPhysicalDamageReductionRating": "방어도",
+    "IncreasedPhysicalDamageReductionRatingPercent": "방어도%",
+    "IncreasedShieldBlockPercentage": "막기 확률",
+    "IncreasedWeaponElementalDamagePercent": "원소 공격 피해%",
+    "Intelligence": "지능",
+    "ItemFoundRarityIncrease": "아이템 희귀도",
+    "ItemFoundRarityIncreasePrefix": "아이템 희귀도",
+    "LifeGainPerTarget": "명중 시 생명력 획득",
+    "LifeGainedFromEnemyDeath": "처치 시 생명력 획득",
+    "LifeLeech": "생명력 흡수",
+    "LifeRegeneration": "생명력 재생",
+    "LightRadiusAndAccuracy": "정확도·시야 반경",
+    "LightRadiusAndManaRegeneration": "마나 재생·시야 반경",
+    "LightningDamage": "번개 추가 피해",
+    "LightningDamagePercentage": "번개 피해%",
+    "LightningResistance": "번개 저항",
+    "LocalAttributeRequirements": "능력치 요구사항 감소",
+    "LocalIncreasedPhysicalDamagePercentAndAccuracyRating": "물리 피해%·정확도",
+    "LocalIncreasedSpiritAndMana": "정신력%·최대 마나",
+    "LocalIncreasedSpiritPercent": "정신력%",
+    "LocalPhysicalDamagePercent": "물리 피해%",
+    "ManaGainedFromEnemyDeath": "처치 시 마나 획득",
+    "ManaLeech": "마나 흡수",
+    "ManaRegeneration": "마나 재생 속도",
+    "MaximumChaosResistance": "카오스 저항 최대치",
+    "MaximumColdResist": "냉기 저항 최대치",
+    "MaximumDarkness": "어둠 최대치",
+    "MaximumFireResist": "화염 저항 최대치",
+    "MaximumLifeIncreasePercent": "최대 생명력%",
+    "MaximumLightningResistance": "번개 저항 최대치",
+    "MaximumManaIncreasePercent": "최대 마나%",
+    "MaximumRage": "격노 최대치",
+    "MaximumResistances": "모든 원소 저항 최대치",
+    "MinionLife": "소환수 최대 생명력%",
+    "MovementVelocity": "이동 속도",
+    "MovementVelocityPenalty": "이동 속도 페널티 감소",
+    "PercentDamageGoesToMana": "받은 피해 마나 회생",
+    "PhysicalDamage": "물리 추가 피해",
+    "PresenceRadius": "접근 효과 범위",
+    "ProjectileSpeed": "투사체 속도",
+    "ReducedAilmentDuration": "감전 지속시간 감소",
+    "ReducedExtraDamageFromCrits": "받는 치명타 피해 보너스 감소",
+    "ReducedPhysicalDamageTaken": "받는 물리 피해 추가 감소",
+    "ShockChanceIncrease": "감전 확률",
+    "SpellCriticalStrikeChanceIncrease": "주문 치명타 확률",
+    "SpellDamage": "주문 피해%",
+    "SpellDamageAndMana": "주문 피해 증폭·최대 마나",
+    "SpellsFire2AdditionalProjectileChance": "주문 추가 투사체 확률",
+    "Strength": "힘",
+    "StunDamageIncrease": "기절 축적",
+    "StunThreshold": "기절 한계치",
+    "Thorns": "물리 가시 피해",
+    "TrapCooldownRecoveryWeapon": "덫 재사용 대기시간 회복 속도",
+    "TrapGlobalLimit": "덫 제한",
+    "WarcriesExertAnAdditionalAttack": "함성 추가 강화",
+    "WeaponCasterDamagePrefix": "주문 피해 증폭",
+    "WitheredEffect": "위축 강도",
+}
+
+
+def family_display_name(family):
+    """내부 패밀리 키를 화면 표시용 한국어 명칭으로 바꾼다. 매핑에 없으면 원본 유지."""
+    if not family:
+        return family
+    return FAMILY_DISPLAY_NAMES_KO.get(str(family), family)
+
 # 아이템 희귀도는 서포트 점수를 주지 않는다. 룰셋 아키타입에 서포트로 남아 있어도 무효로 고정한다.
 ALWAYS_DEAD_FAMILIES = {"ItemFoundRarityIncrease", "ItemFoundRarityIncreasePrefix"}
 
@@ -1966,7 +2099,7 @@ def _concise_key_label(family, lines):
     lines = [str(x).strip() for x in (lines or []) if str(x).strip()]
     text = " / ".join(lines)
     if not text:
-        return str(family or "")
+        return str(family_display_name(family) or "")
     low = text.lower()
     if family == "IncreaseSocketedGemLevel" or "스킬 레벨" in text or ("level of all" in low and "skill" in low):
         return _gem_level_key_label(lines)
@@ -2126,7 +2259,7 @@ def format_key_options(opts):
     labels = []
     for o in opts or []:
         if isinstance(o, dict):
-            lab = str(o.get("label") or o.get("family") or "").strip()
+            lab = str(o.get("label") or family_display_name(o.get("family")) or "").strip()
         else:
             lab = str(o).strip()
         if lab:
@@ -2188,7 +2321,7 @@ def compute_caps(ilvl_below, ilvl, cut_t2, uncertain, missing_required):
                 "code": "missing_required",
                 "grade": "B",
                 "families": list(missing_required),
-                "label": "필수옵 누락: %s — 최대 B" % ", ".join(missing_required),
+                "label": "필수옵 누락: %s — 최대 B" % ", ".join(family_display_name(f) for f in missing_required),
             }
         )
     if ilvl_below:
@@ -2515,7 +2648,7 @@ def grade_item(raw_text, rules):
             reasons.append(
                 "단일 코어 B 예외 적용: %s T%d (허용 T%d 이하) — 총점 %d점 < B컷 %d이지만 B(시세 검색 후보)로 승격"
                 % (
-                    al.get("family"),
+                    family_display_name(al.get("family")),
                     int(al.get("tier", 0)),
                     int(al.get("max_tier", 0)),
                     sb["total"],
@@ -2524,16 +2657,16 @@ def grade_item(raw_text, rules):
             )
         if sb.get("paired_gate_block"):
             gb = sb["paired_gate_block"]
-            pairs_txt = ", ".join(gb.get("pairs") or []) or "없음"
+            pairs_txt = ", ".join(family_display_name(p) for p in (gb.get("pairs") or [])) or "없음"
             reasons.append(
                 "짝 조건 미충족: %s T%d — 짝(%s) + 합산 %d점(기준 %d점 이상) → C (paired_core_gates: %s)"
                 % (
-                    gb.get("family"),
+                    family_display_name(gb.get("family")),
                     int(gb.get("tier", 0)),
                     pairs_txt,
                     int(gb.get("total", 0)),
                     int(gb.get("min_score", 30)),
-                    ", ".join(gb.get("requires_any") or []),
+                    ", ".join(family_display_name(p) for p in (gb.get("requires_any") or [])),
                 )
             )
         rc = sb.get("resistance_cap") or {}
@@ -2546,7 +2679,7 @@ def grade_item(raw_text, rules):
                     _fmt_pts(rc.get("cap")),
                     ", ".join(
                         "%s T%d %s→%s"
-                        % (x["family"], x["tier"], _fmt_pts(x["raw"]), _fmt_pts(x["points_after"]))
+                        % (family_display_name(x["family"]), x["tier"], _fmt_pts(x["raw"]), _fmt_pts(x["points_after"]))
                         for x in rc.get("capped", [])
                     ),
                 )
@@ -2557,14 +2690,14 @@ def grade_item(raw_text, rules):
             reasons.append(
                 "방어군 감쇠 적용: 최고 %s T%d +%s 유지 · 나머지 ×%s — %s"
                 % (
-                    top_dd.get("family"),
+                    family_display_name(top_dd.get("family")),
                     int(top_dd.get("tier", 0)),
                     _fmt_pts(top_dd.get("points", 0)),
                     _fmt_pts(dd.get("factor", 0.5)),
                     ", ".join(
                         "%s T%d %s→%s (×%s)"
                         % (
-                            x["family"],
+                            family_display_name(x["family"]),
                             x["tier"],
                             _fmt_pts(x["raw"]),
                             _fmt_pts(x["points_after"]),
@@ -2585,7 +2718,7 @@ def grade_item(raw_text, rules):
                     _fmt_pts(dc.get("cap")),
                     ", ".join(
                         "%s T%d %s→%s"
-                        % (x["family"], x["tier"], _fmt_pts(x["raw"]), _fmt_pts(x["points_after"]))
+                        % (family_display_name(x["family"]), x["tier"], _fmt_pts(x["raw"]), _fmt_pts(x["points_after"]))
                         for x in dc.get("capped", [])
                     ),
                 )
@@ -2632,13 +2765,13 @@ def grade_item(raw_text, rules):
                 if c["role"] == "support" and abs(c["credited"] - c["points"]) > 1e-9:
                     reasons.append(
                         "%s T%d [서포트] +%s → 인정 +%s%s"
-                        % (c["family"], c["tier"], _fmt_pts(c["points"]), _fmt_pts(c["credited"]), capnote)
+                        % (family_display_name(c["family"]), c["tier"], _fmt_pts(c["points"]), _fmt_pts(c["credited"]), capnote)
                     )
                 else:
                     reasons.append(
                         "%s T%d [%s] +%s%s"
                         % (
-                            c["family"],
+                            family_display_name(c["family"]),
                             c["tier"],
                             ROLE_KO.get(c["role"], c["role"]),
                             _fmt_pts(c["credited"]),
@@ -2654,7 +2787,7 @@ def grade_item(raw_text, rules):
             reasons.append("상위 엔드게임 베이스가 아니어서 S→A로 조정")
         for m in matches:
             if m.get("uncertain"):
-                alts = ", ".join("%s T%d" % (a["family"], a["tier"]) for a in (m.get("alternatives") or []))
+                alts = ", ".join("%s T%d" % (family_display_name(a["family"]), a["tier"]) for a in (m.get("alternatives") or []))
                 reasons.append(
                     "티어 겹침 불확정 — 보수적 T%d 채택%s"
                     % (m["tier"], (" (다른 후보: %s)" % alts) if alts else "")
@@ -2690,7 +2823,7 @@ def grade_item(raw_text, rules):
         # 겹침 보수 판정 표시: 낙관 티어 대신 낮은 쪽(큰 번호)을 채택했음을 이유에 남긴다.
         for m in matches:
             if m.get("uncertain"):
-                alts = ", ".join("%s T%d" % (a["family"], a["tier"]) for a in (m.get("alternatives") or []))
+                alts = ", ".join("%s T%d" % (family_display_name(a["family"]), a["tier"]) for a in (m.get("alternatives") or []))
                 reasons.append(
                     "티어 겹침 불확정 — 보수적 T%d 채택%s"
                     % (m["tier"], (" (다른 후보: %s)" % alts) if alts else "")
@@ -2785,7 +2918,7 @@ def _grade_magic(cls, matches, by_family, core, support, dead, ilvl_below, cut):
         # 매직 1줄: 핵심 T1이면 확장(Augment) 후 재평가가 먼저다(단독 S여도 1줄은 확장 분기).
         m = core_mods[0] if core_mods else None
         if m and m["tier"] == 1:
-            reasons.append("매직 1줄 코어 T1: %s (iLvl %s · %s)" % (m["family"], m["ilvl"], m["tier_text_kr"]))
+            reasons.append("매직 1줄 코어 T1: %s (iLvl %s · %s)" % (family_display_name(m["family"]), m["ilvl"], m["tier_text_kr"]))
             essence = _find_essence_offer(cls, by_family)
             if essence:
                 actions.append("확장(Augment) → 결과 보고 제왕/에센스")
@@ -2794,7 +2927,7 @@ def _grade_magic(cls, matches, by_family, core, support, dead, ilvl_below, cut):
                 actions.append("확장(Augment) → 결과 보고 제왕/엑잘")
             return "A", reasons, actions, essence
         if m and m["tier"] == 2:
-            reasons.append("매직 1줄 코어 T2: %s (iLvl %s · %s)" % (m["family"], m["ilvl"], m["tier_text_kr"]))
+            reasons.append("매직 1줄 코어 T2: %s (iLvl %s · %s)" % (family_display_name(m["family"]), m["ilvl"], m["tier_text_kr"]))
             return "B", reasons, ["확장(Augment) 후 재평가"], None
         if core_mods:
             reasons.append("매직 1줄 코어 저티어(T%d): %s" % (core_mods[0]["tier"], core_mods[0]["tier_text_kr"]))
@@ -2807,23 +2940,23 @@ def _grade_magic(cls, matches, by_family, core, support, dead, ilvl_below, cut):
     for combo in combos:
         got = _combo_ok(combo, by_family, 2)
         if got and any(g["tier"] == 1 for g in got):
-            reasons.append("매직 2줄 코어 조합 성립: %s (%s)" % (combo["name"], ", ".join("%s T%d" % (g["family"], g["tier"]) for g in got)))
+            reasons.append("매직 2줄 코어 조합 성립: %s (%s)" % (combo["name"], ", ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
             return "S", reasons, ["제왕(매직→희귀) 또는 에센스"], None
     # T2+T2 조합은 A(셰리 합의: T2+T2는 A)
     for combo in combos:
         got = _combo_ok(combo, by_family, 2)
         if got:
-            reasons.append("매직 2줄 코어 조합 T2+T2: %s (%s)" % (combo["name"], ", ".join("%s T%d" % (g["family"], g["tier"]) for g in got)))
+            reasons.append("매직 2줄 코어 조합 T2+T2: %s (%s)" % (combo["name"], ", ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
             return "A", reasons, ["에센스(매직→희귀) 또는 제왕"], None
 
     standalone_hit, standalone_mod = _standalone_hit(cls.get("standalone_s"), by_family)
     if standalone_hit:
-        reasons.append("단독 S급 옵션 적중: %s T%d" % (standalone_hit["family"], standalone_mod["tier"]))
+        reasons.append("단독 S급 옵션 적중: %s T%d" % (family_display_name(standalone_hit["family"]), standalone_mod["tier"]))
         return "S", reasons, ["시세 검색 후보 — 시세 확인 후 판매 / 제왕(매직→희귀) 판단"], None
 
     if core_mods and core_mods[0]["tier"] == 1:
         m = core_mods[0]
-        reasons.append("매직 2줄: 코어 T1 + 추가 옵션 — %s (iLvl %s · %s)" % (m["family"], m["ilvl"], m["tier_text_kr"]))
+        reasons.append("매직 2줄: 코어 T1 + 추가 옵션 — %s (iLvl %s · %s)" % (family_display_name(m["family"]), m["ilvl"], m["tier_text_kr"]))
         live_others = [x for x in matches if x["family"] != m["family"] and (x["family"] in core or x["family"] in support)]
         dead_only = [x for x in matches if x["family"] != m["family"] and x["family"] in dead]
         if live_others and not dead_only:
@@ -2858,14 +2991,14 @@ def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, i
         for combo in combos:
             got = _combo_ok(combo, by_family, 2)
             if got and any(g["tier"] == 1 for g in got):
-                reasons.append("코어 조합 성립: %s (%s)" % (combo["name"], " + ".join("%s T%d" % (g["family"], g["tier"]) for g in got)))
+                reasons.append("코어 조합 성립: %s (%s)" % (combo["name"], " + ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
                 actions.append("시세 검색 후보 — 시세 확인 후 판매 / 엑잘(빈 접두·접미) 제작 판단")
                 return "S", reasons, actions
         # A: 코어 조합 T2+T2
         for combo in combos:
             got = _combo_ok(combo, by_family, 2)
             if got:
-                reasons.append("코어 조합 T2+T2: %s (%s)" % (combo["name"], " + ".join("%s T%d" % (g["family"], g["tier"]) for g in got)))
+                reasons.append("코어 조합 T2+T2: %s (%s)" % (combo["name"], " + ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
                 reasons.append("T1이 하나도 없어 S 대신 A")
                 actions.append("시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인")
                 return "A", reasons, actions
@@ -2873,7 +3006,7 @@ def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, i
         # 단독 S급(조합이 아니어도) — 게이트 통과 시
         standalone_hit, standalone_mod = _standalone_hit(cls.get("standalone_s"), by_family)
         if standalone_hit:
-            reasons.append("단독 S급 옵션 적중: %s T%d (iLvl %s · %s)" % (standalone_hit["family"], standalone_mod["tier"], standalone_mod["ilvl"], standalone_mod["tier_text_kr"]))
+            reasons.append("단독 S급 옵션 적중: %s T%d (iLvl %s · %s)" % (family_display_name(standalone_hit["family"]), standalone_mod["tier"], standalone_mod["ilvl"], standalone_mod["tier_text_kr"]))
             actions.append("시세 검색 후보 — 시세 확인 후 판매 / 엑잘(빈 접두·접미) 제작 판단")
             return "S", reasons, actions
 
@@ -2884,9 +3017,9 @@ def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, i
         others = [x for x in matches if x["family"] != m["family"]]
         live_others = [x for x in others if (x["family"] in core or x["family"] in support)]
         dead_others = [x for x in others if x["family"] in dead]
-        reasons.append("코어 T1: %s (iLvl %s · %s)" % (m["family"], m["ilvl"], m["tier_text_kr"]))
+        reasons.append("코어 T1: %s (iLvl %s · %s)" % (family_display_name(m["family"]), m["ilvl"], m["tier_text_kr"]))
         if live_others and not dead_others:
-            reasons.append("보조 옵션 살아있음: " + ", ".join("%s T%d" % (x["family"], x["tier"]) for x in live_others[:3]))
+            reasons.append("보조 옵션 살아있음: " + ", ".join("%s T%d" % (family_display_name(x["family"]), x["tier"]) for x in live_others[:3]))
             actions.append("시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인")
             return "A", reasons, actions
         if dead_others and not live_others:
@@ -2900,9 +3033,9 @@ def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, i
 
     if core_mods:
         best = core_mods[0]
-        reasons.append("코어는 있으나 상위 티어 아님: %s T%d (iLvl %s)" % (best["family"], best["tier"], best["ilvl"]))
+        reasons.append("코어는 있으나 상위 티어 아님: %s T%d (iLvl %s)" % (family_display_name(best["family"]), best["tier"], best["ilvl"]))
         if len(core_mods) >= 2:
-            reasons.append("코어 옵션 %d개: %s" % (len(core_mods), ", ".join("%s T%d" % (m["family"], m["tier"]) for m in core_mods[:4])))
+            reasons.append("코어 옵션 %d개: %s" % (len(core_mods), ", ".join("%s T%d" % (family_display_name(m["family"]), m["tier"]) for m in core_mods[:4])))
         actions.append("애매·보류 — 시세 확인 후 패스(버림/상점행) 판단")
         return "B", reasons, actions
 
@@ -3146,7 +3279,7 @@ class GraderOverlay:
                 _fmt_pts(sc.get("support_credit")),
             )
             top_contribs = [
-                "%s T%d +%s" % (c["family"], c["tier"], _fmt_pts(c["credited"]))
+                "%s T%d +%s" % (family_display_name(c["family"]), c["tier"], _fmt_pts(c["credited"]))
                 for c in (sc.get("contributions") or [])
                 if c.get("credited", 0) > 0
             ][:4]
@@ -3263,14 +3396,14 @@ def _format_score_lines(res):
         lines.append(
             "방어군 감쇠: 최고 %s T%d +%s 유지 · 나머지 ×%s — %s"
             % (
-                top_dd.get("family"),
+                family_display_name(top_dd.get("family")),
                 int(top_dd.get("tier", 0)),
                 _fmt_pts(top_dd.get("points", 0)),
                 _fmt_pts(dd.get("factor", 0.5)),
                 ", ".join(
                     "%s T%d %s→%s (×%s)"
                     % (
-                        x["family"],
+                        family_display_name(x["family"]),
                         x["tier"],
                         _fmt_pts(x["raw"]),
                         _fmt_pts(x["points_after"]),
@@ -3306,16 +3439,16 @@ def _format_score_lines(res):
         al = sc.get("single_core_allowlist") or {}
         lines.append(
             "단일 코어 B 예외: %s T%d (허용 T%d 이하) → B 승격"
-            % (al.get("family"), int(al.get("tier", 0)), int(al.get("max_tier", 0)))
+            % (family_display_name(al.get("family")), int(al.get("tier", 0)), int(al.get("max_tier", 0)))
         )
     if sc.get("paired_gate_block"):
         gb = sc["paired_gate_block"]
         lines.append(
             "짝 조건 미충족: %s T%d → C (필수 짝: %s · 합산 %d점/%d점)"
             % (
-                gb.get("family"),
+                family_display_name(gb.get("family")),
                 int(gb.get("tier", 0)),
-                ", ".join(gb.get("requires_any") or []),
+                ", ".join(family_display_name(p) for p in (gb.get("requires_any") or [])),
                 gb.get("total", 0),
                 int(gb.get("min_score", 30)),
             )
@@ -3324,7 +3457,7 @@ def _format_score_lines(res):
         if g.get("passed"):
             lines.append(
                 "짝 조건 통과: %s T%d + 짝(%s) → 합산 %d점대로 판정"
-                % (g.get("family"), int(g.get("tier", 0)), ", ".join(g.get("pairs") or []), g.get("total", 0))
+                % (family_display_name(g.get("family")), int(g.get("tier", 0)), ", ".join(family_display_name(p) for p in (g.get("pairs") or [])), g.get("total", 0))
             )
     contribs = sc.get("contributions") or []
     if contribs:
@@ -3347,7 +3480,7 @@ def _format_score_lines(res):
                     lines.append(
                         "  · %s T%d [%s] +%s → 인정 +%s%s%s"
                         % (
-                            c["family"],
+                            family_display_name(c["family"]),
                             c["tier"],
                             role,
                             _fmt_pts(c["points"]),
@@ -3357,14 +3490,14 @@ def _format_score_lines(res):
                         )
                     )
                 else:
-                    lines.append("  · %s T%d [%s] +%s%s" % (c["family"], c["tier"], role, _fmt_pts(c["points"]), hyb))
+                    lines.append("  · %s T%d [%s] +%s%s" % (family_display_name(c["family"]), c["tier"], role, _fmt_pts(c["points"]), hyb))
             elif c["role"] == "core":
                 lines.append(
                     "  · %s T%d [%s] +%s%s%s"
-                    % (c["family"], c["tier"], role, _fmt_pts(c["credited"]), capnote, hyb)
+                    % (family_display_name(c["family"]), c["tier"], role, _fmt_pts(c["credited"]), capnote, hyb)
                 )
             else:
-                lines.append("  · %s T%d [%s] +0%s" % (c["family"], c["tier"], role, hyb))
+                lines.append("  · %s T%d [%s] +0%s" % (family_display_name(c["family"]), c["tier"], role, hyb))
     caps = sc.get("caps") or []
     applied = set(sc.get("applied_caps") or [])
     shown = [c for c in caps if c.get("code") in applied] if applied else []
@@ -3407,10 +3540,10 @@ def format_result(res):
             if m.get("fractured"):
                 flags.append("분열")
             if m.get("uncertain"):
-                alts = ", ".join("%s T%d" % (a["family"], a["tier"]) for a in (m.get("alternatives") or []))
+                alts = ", ".join("%s T%d" % (family_display_name(a["family"]), a["tier"]) for a in (m.get("alternatives") or []))
                 flags.append("불확정(보수 T%d%s)" % (m["tier"], (": " + alts) if alts else ""))
             suffix = (" [" + " | ".join(flags) + "]") if flags else ""
-            lines.append("  - %s T%d (iLvl %s) : %s%s" % (m["family"], m["tier"], m["ilvl"], m["tier_text_kr"], suffix))
+            lines.append("  - %s T%d (iLvl %s) : %s%s" % (family_display_name(m["family"]), m["tier"], m["ilvl"], m["tier_text_kr"], suffix))
     if res.get("unmatched_mods"):
         lines.append("미해석 옵션: " + " | ".join(res["unmatched_mods"]))
     total_res = res.get("total_resistances") or {}

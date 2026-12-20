@@ -590,8 +590,8 @@ class CtrlAltCParserTests(GraderTestBase):
         )
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("등급: B (애매·보류 (B))", out.stdout)
-        self.assertIn("DefencesPercent T4", out.stdout)
-        self.assertIn("BaseLocalDefences T6", out.stdout)
+        self.assertIn("방어% T4", out.stdout)
+        self.assertIn("기본 방어력 T6", out.stdout)
         self.assertIn("hybrid", out.stdout)
         self.assertIn("등급 4 '무상한'", out.stdout)
         self.assertNotIn("1엑잘", out.stdout)
@@ -962,7 +962,7 @@ class ScoreEngineTests(GraderTestBase):
         self.assertIn("원소 저항 상한 적용: 합산 90 → 30 (상한 30, 카오스 제외)", out)
         self.assertIn("원소 저항 상한: 원래 30", out)
         self.assertTrue(any("원소 저항 상한 적용" in r for r in res["reasons"]))
-        self.assertTrue(any("FireResistance T1 [코어] +10" in r for r in res["reasons"]))
+        self.assertTrue(any("화염 저항 T1 [코어] +10" in r for r in res["reasons"]))
 
         # 생명력(코어 T1 30)이 함께 붙으면 저항 30 + 생명력 30 = 60 → A(55+)
         mods_life = mods + [self.tier_text("Helmets", "Helmets_str", "IncreasedLife", 1)]
@@ -1987,7 +1987,7 @@ class RealWorldBootsFixturesTests(unittest.TestCase):
         self.assertFalse(res["score"]["defence_cap"]["applied"])
         self.assertFalse(res["score"]["resistance_stack_bonus"]["applied"])
         self.assertIn("룬:", G.format_result(res))
-        self.assertIn("방어군 감쇠: 최고 DefencesPercent T1 +30 유지", G.format_result(res))
+        self.assertIn("방어군 감쇠: 최고 방어% T1 +30 유지", G.format_result(res))
 
     def test_boots_199divine_enchant_total_resistance_displayed(self):
         txt = """아이템 종류: 장화
@@ -2114,9 +2114,9 @@ class RealWorldBootsFixturesTests(unittest.TestCase):
         self.assertEqual(rsb["total"], 130.0)
         out = G.format_result(res)
         self.assertIn("97점 S", out)
-        self.assertIn("방어군 감쇠: 최고 BaseLocalDefences T1 +30 유지", out)
-        self.assertIn("BaseLocalDefences T1 [코어] +30", out)
-        self.assertIn("DefencesPercent T1 [코어] +15 (방어군 감쇠 ×0.5: 원래 30)", out)
+        self.assertIn("방어군 감쇠: 최고 기본 방어력 T1 +30 유지", out)
+        self.assertIn("기본 방어력 T1 [코어] +30", out)
+        self.assertIn("방어% T1 [코어] +15 (방어군 감쇠 ×0.5: 원래 30)", out)
 
 
 class DefenceDecayAndResistanceStackTests(unittest.TestCase):
@@ -2171,7 +2171,7 @@ class DefenceDecayAndResistanceStackTests(unittest.TestCase):
         self.assertEqual(defence_sum, 45.0)
         self.assertEqual(sum(c["credited"] for c in sc["contributions"]), float(res["total_score"]))
         out = G.format_result(res)
-        self.assertIn("방어군 감쇠: 최고 BaseLocalDefences T1 +30 유지", out)
+        self.assertIn("방어군 감쇠: 최고 기본 방어력 T1 +30 유지", out)
         self.assertIn("방어군 상한 적용: 감쇠 후 합산 60 → 45 (상한 45)", out)
         self.assertTrue(any("방어군 상한 적용" in r for r in res["reasons"]))
 
@@ -2828,6 +2828,69 @@ class KeyOptionsTests(GraderTestBase):
         ])
         self.assertEqual(len(full), 2)
         self.assertNotIn("ItemFoundRarityIncrease", [o["family"] for o in full])
+
+
+class FamilyDisplayNameTests(unittest.TestCase):
+    """옵션명은 내부 키가 아니라 한국어 명칭으로 표시한다(표시 계층만 매핑)."""
+
+    def test_known_families_are_korean(self):
+        self.assertEqual(G.family_display_name("CriticalStrikeMultiplier"), "치명타 피해 배율")
+        self.assertEqual(G.family_display_name("BaseLocalDefences"), "기본 방어력")
+        self.assertEqual(G.family_display_name("IncreasedMana"), "최대 마나")
+        self.assertEqual(G.family_display_name("LightningResistance"), "번개 저항")
+        self.assertEqual(G.family_display_name("MovementVelocity"), "이동 속도")
+
+    def test_unknown_family_falls_back_to_original(self):
+        self.assertEqual(G.family_display_name("SomeFutureFamily"), "SomeFutureFamily")
+        self.assertIsNone(G.family_display_name(None))
+
+    def test_all_rules_families_have_korean_display_name(self):
+        # rules 데이터에 등장하는 모든 패밀리가 한글 매핑을 갖는지 확인한다.
+        fams = set()
+        for fn in ("rules-scoring.json", "rules-draft.json"):
+            with open(os.path.join(ROOT, "rules", fn), encoding="utf-8") as fh:
+                data = json.load(fh)
+            for cls in data["classes"].values():
+                for var in (cls.get("variants") or {}).values():
+                    fams.update((var.get("families") or {}).keys())
+        missing = sorted(f for f in fams if f not in G.FAMILY_DISPLAY_NAMES_KO)
+        self.assertEqual(missing, [])
+
+    def test_format_result_has_no_english_family_names(self):
+        # 스크린샷 사례(집중구: 치명타 피해 배율/기본 방어력/최대 마나/번개 저항)와 같은
+        # 기여점수·이유 표시에서 영어 패밀리 키가 나오지 않아야 한다.
+        res = {
+            "grade": "B",
+            "grade_label": "애매·보류 (B)",
+            "key_summary": "치명타 피해 +29%",
+            "item": {"base": "룬 각인 집중구", "item_level": 67},
+            "canonical_class": "Foci",
+            "score": {
+                "applied": True,
+                "total": 30,
+                "core": 28.5,
+                "support_credit": 2,
+                "support_raw": 2,
+                "support_ratio": 0.6,
+                "contributions": [
+                    {"family": "CriticalStrikeMultiplier", "tier": 2, "role": "core",
+                     "points": 22.0, "credited": 22.0},
+                    {"family": "BaseLocalDefences", "tier": 5, "role": "core",
+                     "points": 5.0, "credited": 5.0},
+                    {"family": "IncreasedMana", "tier": 5, "role": "support",
+                     "points": 2.0, "credited": 2.0},
+                    {"family": "LightningResistance", "tier": 7, "role": "support",
+                     "points": 1.5, "credited": 1.5},
+                ],
+            },
+            "reasons": ["치명타 피해 배율 T2 [코어] +22"],
+            "actions": [],
+        }
+        out = G.format_result(res)
+        for ko in ("치명타 피해 배율 T2", "기본 방어력 T5", "최대 마나 T5", "번개 저항 T7"):
+            self.assertIn(ko, out)
+        for en in ("CriticalStrikeMultiplier", "BaseLocalDefences", "IncreasedMana", "LightningResistance"):
+            self.assertNotIn(en, out)
 
 
 if __name__ == "__main__":
