@@ -6905,10 +6905,9 @@ class DocumentationConsistencyAudit19Tests(unittest.TestCase):
     def test_readme_overlay_and_test_count_current(self):
         readme = Path(ROOT, "README.md").read_text(encoding="utf-8")
         self.assertIn("`Ctrl+D` 고급 복사 트리거", readme)
-        self.assertIn("전체 테스트 382개", readme)
+        self.assertIn("전체 테스트 387개", readme)
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 382개", doc)
-
+        self.assertIn("현재 전체 387개", doc)
 
 
 class IntegrationEdgeAuditTests(GraderTestBase):
@@ -6966,6 +6965,100 @@ class IntegrationEdgeAuditTests(GraderTestBase):
         text = "회피: 1200\n에너지 보호막: 300"
         self.assertEqual(G.compute_defence_header(text.replace(":", "：")),
                          G.compute_defence_header(text))
+
+
+class Audit29FracturedFloorTests(GraderTestBase):
+    """감사 29차: 분열 코어/서포트 T1~T2 제작 베이스 가치가 C였다.
+
+    분열 옵션은 나머지 옵션을 다시 굴려도 남아 가치가 아이템에
+    묶이는데, 현재 조합 점수만 보면 나머지 옵션이 약할 때
+    분열 코어 T2(활 물리 피해 165% 증가 + 잡옵션 22점)도
+    C(버림)였다. 짝 조건 게이트(셉터 정신력% T1)·슬롯 가중치
+    할인(화살통 관통 T1)에 막힌 경우도 마찬가지다. 무효(dead)
+    옵션과 T3 이하 저티어 분열은 제외하고, 전용 판정의 낮은
+    베이스/잔여 횟수 게이트 상한 C는 덮지 않는다. 표본 180건
+    재채점 등급 분포(C98/B73/A9)는 불변이다(분열 표본 없음).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, mods, rarity="희귀", tail=""):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: %s\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s%s\n"
+            % (item_class, rarity, base, "\n".join(mods), tail),
+            self.rules,
+        )
+
+    def test_fractured_core_t1_t2_weak_rest_not_c(self):
+        for item_class, base, mod in (
+            ("활", "광신도 활", "물리 피해 165% 증가 (분열)"),
+            ("셉터", "마법 셉터", "정신력 65% 증가 (분열)"),
+            ("화살통", "기민한 화살통", "대상을 관통할 초과 확률 +26% (분열)"),
+            ("반지", "루비 반지", "화염 저항 +40% (분열)"),
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade(item_class, base, [mod, "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["fractured_floor"])
+                self.assertEqual(res["score"]["fractured_floor"],
+                                 res["fractured_floor"])
+                self.assertIn("분열 하한", res["verdict_reason"])
+
+    def test_fractured_support_and_other_t1_not_c(self):
+        for item_class, base, mod in (
+            ("목걸이", "호박 목걸이", "모든 능력치 +24 (분열)"),
+            ("활", "광신도 활", "민첩 +33 (분열)"),
+            ("마법봉", "마법 마법봉", "저주 강도 25% 증가 (분열)"),
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade(item_class, base, [mod, "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["fractured_floor"])
+
+    def test_fractured_dead_and_low_tier_still_c(self):
+        for item_class, base, mod in (
+            ("목걸이", "호박 목걸이", "발견하는 아이템 희귀도 19% 증가 (분열)"),
+            ("활", "광신도 활", "물리 피해 150% 증가 (분열)"),
+            ("활", "광신도 활", "민첩 +20 (분열)"),
+            ("활", "광신도 활", "물리 피해 165% 증가"),
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade(item_class, base, [mod, "힘 +5"])
+                self.assertEqual(res["grade"], "C")
+                self.assertIsNone(res["fractured_floor"])
+
+    def test_corrupted_fractured_floor_keeps_blocked_action(self):
+        res = self._grade(
+            "활", "광신도 활",
+            ["물리 피해 165% 증가 (분열)", "힘 +5"],
+            tail="\n--------\n타락함",
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["blocked"])
+        self.assertIn("판매/경매장 가치만 확인", res["actions"][0])
+
+    def test_dedicated_fractured_floor_and_gate_cap(self):
+        jewel = self._grade(
+            "주얼", "루비", ["주문 피해 12% 증가 (분열)"], rarity="매직")
+        self.assertEqual(jewel["grade"], "B")
+        self.assertIsNotNone(jewel["fractured_floor"])
+        self.assertIn("분열 하한", jewel["verdict_reason"])
+        # 낮은 베이스/잔여 횟수 게이트 상한 C는 분열 하한이 덮지 않는다.
+        flask = self._grade(
+            "생명력 플라스크", "거인 생명력 플라스크",
+            ["회복량 78% 증가 (분열)"], rarity="매직")
+        self.assertEqual(flask["grade"], "C")
+        self.assertIsNone(flask.get("fractured_floor"))
+        tablet = self._grade(
+            "서판", "균열 선구자 서판",
+            ["잔여 횟수 2회",
+             "지도에서 발견하는 아이템의 희귀도 15% 증가 (분열)"],
+            rarity="매직")
+        self.assertEqual(tablet["grade"], "C")
+        self.assertIsNone(tablet.get("fractured_floor"))
 
 
 if __name__ == "__main__":

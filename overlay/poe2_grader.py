@@ -827,6 +827,56 @@ def _quality_floor_value(item):
     return None
 
 
+def _fractured_floor_lines(item, contributions):
+    """분열로 고정된 코어/서포트 T1~T2 옵션 줄만 반환한다.
+
+    감사 29차(거짓 음성): 분열 옵션은 나머지 옵션을 다시 굴려도
+    그대로 남아 제작 베이스 가치가 아이템에 묶이는데, 점수는 현재
+    옵션 조합만 봐서 나머지 옵션이 약하면 분열 코어 T2(예: 활 물리
+    피해 165% 증가 T2 + 잡옵션 22점)도 C(버림)였다. 단독 코어
+    T2는 원래 B 승격 대상이 아니지만, 분열된 T2는 재굴림으로
+    살릴 수 있는 고정 옵션이라 인챈트·영혼 핵(감사 14·15차)과
+    같은 분리 불가 가치로 본다. 짝 조건 게이트(정신력% T1)나
+    슬롯 가중치 할인(화살통 관통 T1)에 막힌 경우도 마찬가지다.
+    서포트 T1~T2와 아키타입 표 밖(other) T1~T2(마법봉 저주 강도
+    등 주문 서포트)도 같은 이유로 포함하되, 무효(dead) 옵션과
+    T3 이하 저티어 분열은 후보 폭증 방지 위해 제외한다.
+    """
+    item = item or {}
+    fractured_texts = set()
+    for ln in item.get("fractured_lines") or []:
+        fractured_texts.add(normalize_text_ws(clean_mod_line(str(ln))))
+    mod_lines = item.get("mod_lines") or []
+    for ln, meta in zip(mod_lines, item.get("mod_line_meta") or []):
+        if isinstance(meta, dict) and meta.get("fractured"):
+            fractured_texts.add(normalize_text_ws(clean_mod_line(str(ln))))
+    out = []
+    for c in contributions or []:
+        if not isinstance(c, dict):
+            continue
+        role = c.get("role")
+        if role not in ("core", "support", "other"):
+            continue
+        try:
+            tier = int(c.get("tier") or 99)
+        except (TypeError, ValueError):
+            continue
+        if tier > 2:
+            continue
+        if role != "other" and float(c.get("points") or 0) <= 0 \
+                and float(c.get("credited") or 0) <= 0:
+            continue
+        lines = [str(ln) for ln in (c.get("lines") or []) if str(ln).strip()]
+        if not lines:
+            continue
+        if c.get("fractured") or any(
+            normalize_text_ws(clean_mod_line(ln)) in fractured_texts
+            for ln in lines
+        ):
+            out.append(" / ".join(lines))
+    return out
+
+
 def _state_badges(item):
     """타락·분열·축성·복제 상태 배지(등급과 분리해 표시)."""
     item = item or {}
@@ -952,6 +1002,21 @@ def _apply_dedicated_separable_floors(item, out, include_enchant=True):
                "촉매" if item.get("quality_type") and quality <= 20 else "20 초과"),
             "퀄리티 하한",
         ))
+    # 감사 29차: 분열 코어/서포트 T1~T2도 전용 판정 점수에 제작
+    # 베이스 가치가 안 들어가므로 같은 하한을 적용한다. 단, 낮은
+    # 베이스/등급/잔여 횟수 게이트 상한 C는 의도된 정책이라
+    # 분열 하한이 덮지 않는다(판정 불가 하한과 같은 취급).
+    score = out.get("score") if isinstance(out.get("score"), dict) else {}
+    if score.get("base_cap") != "C" and score.get("gate_cap") != "C":
+        fractured = _fractured_floor_lines(
+            item, out.get("score_contributions") or [])
+        if fractured:
+            floors.append((
+                "fractured_floor", fractured,
+                "분열 하한 적용: %s — 분열 고정 옵션의 제작 베이스 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+                % " | ".join(fractured),
+                "분열 하한",
+            ))
     if not floors:
         return out
     out["grade"] = "B"
@@ -7927,6 +7992,39 @@ def grade_item(raw_text, rules):
             actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
     if score_state and score_state.get("implicit_floor"):
         out["implicit_floor"] = score_state["implicit_floor"]
+    # 감사 29차(거짓 음성): 분열 코어/서포트 T1~T2는 나머지 옵션을
+    # 다시 굴려도 남는 제작 베이스 가치인데, 현재 조합 점수만 보면
+    # 나머지 옵션이 약할 때 C(버림)였다(활 물리% T2 분열 22점 등).
+    # 짝 조건 게이트·기초 부족 상한에 막힌 경우도 최종 하한으로
+    # 통일한다. 타락+분열처럼 제작이 잠긴 경우도 판매 가치는
+    # 남으므로 하한을 적용한다(행동 안내는 아래 blocked 분기 유지).
+    if score_state is not None:
+        _fractured_contribs = score_state["best"].get("contributions") or []
+    else:
+        _fractured_contribs = [
+            {
+                **m,
+                "role": (
+                    "core" if m.get("family") in core
+                    else "support" if m.get("family") in support
+                    else "other" if m.get("family") not in dead
+                    else "dead"
+                ),
+                "points": 1.0,
+            }
+            for m in matches
+        ]
+    fractured_floor = _fractured_floor_lines(item, _fractured_contribs)
+    out["fractured_floor"] = fractured_floor if grade == "C" and fractured_floor else None
+    if out["fractured_floor"]:
+        grade = "B"
+        reasons.append(
+            "분열 하한 적용: %s — 분열 고정 옵션의 제작 베이스 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % " | ".join(fractured_floor)
+        )
+        actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    if isinstance(out.get("score"), dict):
+        out["score"]["fractured_floor"] = out["fractured_floor"]
     # 최종 하한으로 C→B가 된 경우 핵심 옵션을 최종 등급 기준으로 다시 뽑는다.
     # (C일 때는 희귀도 감사 예외만 표시하므로 그대로 두면 B인데 핵심이 비거나
     # 희귀도만 남아 오버레이·판정 사유가 실제 판정과 어긋난다.)
@@ -7965,6 +8063,7 @@ def grade_item(raw_text, rules):
     if out.get("socket_floor"): _why.append("홈 하한")
     if out.get("quality_floor"): _why.append("퀄리티 하한")
     if out.get("implicit_floor"): _why.append("고정 속성 하한")
+    if out.get("fractured_floor"): _why.append("분열 하한")
     _profile = out.get("evaluation_profile") or {}
     if _profile.get("group") and _profile.get("group") != "기본":
         _why.append("평가 프로필 %s 최고점" % _profile["group"])
