@@ -768,6 +768,28 @@ def _max_charm_slot_lines(lines):
     ]
 
 
+_MS_IMPLICIT_KO_RE = re.compile(r"이동\s*속도\s*(\d+(?:\.\d+)?)%\s*증가")
+_MS_IMPLICIT_EN_RE = re.compile(r"(\d+(?:\.\d+)?)%\s*increased movement speed")
+_SPIRIT_IMPLICIT_KO_RE = re.compile(r"정신력\s*\+(\d+)")
+_SPIRIT_IMPLICIT_EN_RE = re.compile(r"\+(\d+)\s+to spirit\b")
+
+
+def _beyond_base_implicit_value(s, low):
+    """베이스 고정 속성 최대치를 넘는 이동 속도·정신력 수치인지.
+
+    감사 37차: 룰셋 top_bases 기준 이동 속도 고정 속성은 갑옷
+    5%뿐이고 정신력 flat 고정 속성은 갑옷 +(20—30)·목걸이
+    +(10—15)가 최대다. 그 이상은 베이스 기본값이 아니라 타락
+    등으로 붙은 분리 불가 가치라 강한 고정 속성으로 본다.
+    정신력 % 증가(육척봉 베이스)는 flat 패턴에 안 걸린다.
+    """
+    m = _MS_IMPLICIT_KO_RE.search(s) or _MS_IMPLICIT_EN_RE.search(low)
+    if m and float(m.group(1)) >= 10:
+        return True
+    m = _SPIRIT_IMPLICIT_KO_RE.search(s) or _SPIRIT_IMPLICIT_EN_RE.search(low)
+    return bool(m) and int(m.group(1)) > 30
+
+
 def _strong_implicit_lines(lines):
     """명시 옵션 총점과 무관하게 B 하한 대상인 강한 고정 속성 줄.
 
@@ -806,6 +828,17 @@ def _strong_implicit_lines(lines):
     (`화염 저항 +45%` 고정 속성 등)는 베이스 기본값이 아니라
     타락 등으로 붙은 분리 불가 가치라 총점과 무관하게 하한
     대상이다(_is_high_value_broad_line 기준값 참조).
+
+    감사 37차(거짓 음성): 이동 속도·정신력 고정 속성은 가치
+    목록에 있어도 명시 총점 15점 조건에 걸려, 명시 옵션이 약하면
+    C(버림)였다(예: 이동 속도 15% 고정 속성 장화 + 힘 +5,
+    정신력 +50 고정 속성 목걸이 + 힘 +5). 룰셋 top_bases 기준
+    베이스 고정 속성의 이동 속도는 갑옷 5%가 전부이고 정신력
+    flat은 갑옷 +(20—30)·목걸이 +(10—15)가 최대라, 이동 속도
+    10% 이상·정신력 +31 이상 고정 속성은 베이스 기본값이 아니라
+    타락 등으로 붙은 분리 불가 가치다(인챈트 이동 속도는 이미
+    14차에서 총점 무관 하한). 베이스 범위 안 수치(갑옷 이동
+    속도 5%·정신력 +30 이하)는 기존 15점 조건을 유지한다.
     """
     out = []
     for ln in lines or []:
@@ -855,6 +888,9 @@ def _strong_implicit_lines(lines):
             or re.search(r"enemies take .*increased damage", low)
             or re.search(r"reduced .*damage taken", low)
             or re.search(r"damage taken.*reduced", low)
+            # 감사 37차: 베이스 고정 속성 최대치(갑옷 이동 속도 5%,
+            # 정신력 flat +30)를 넘는 수치는 분리 불가 가치다.
+            or _beyond_base_implicit_value(s, low)
             or _is_high_value_broad_line(s)
             or s in _max_charm_slot_lines([s])
         ):

@@ -7738,5 +7738,52 @@ class Audit36EnglishKeywordParityTests(GraderTestBase):
         self.assertFalse(G._valuable_unknown_lines(["10% reduced Movement Speed"]))
 
 
+class Audit37BeyondBaseImplicitTests(GraderTestBase):
+    """감사 37차: 베이스 최대치를 넘는 이동 속도·정신력 고정 속성.
+
+    이동 속도·정신력 고정 속성은 가치 목록에 있어도 명시 총점
+    15점 조건에 걸려 명시 옵션이 약하면 C(버림)였다. 룰셋
+    top_bases 기준 베이스 고정 속성은 갑옷 이동 속도 5%, 정신력
+    flat 갑옷 +(20—30)·목걸이 +(10—15)가 최대라, 이동 속도
+    10% 이상·정신력 +31 이상은 타락 등으로 붙은 분리 불가
+    가치다. 베이스 범위 안 수치는 기존 15점 조건을 유지한다.
+    """
+
+    def _grade_ko(self, item_class, implicit):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n테스트\n\n--------\n"
+            "%s (고정 속성)\n--------\n아이템 레벨: 82\n--------\n힘 +5\n"
+            % (item_class, implicit),
+            self.rules,
+        )
+
+    def test_movement_speed_implicit_beyond_base_not_discarded(self):
+        res = self._grade_ko("장화", "이동 속도 15% 증가")
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("고정 속성 하한", res["verdict_reason"])
+
+    def test_spirit_implicit_beyond_base_not_discarded(self):
+        res = self._grade_ko("목걸이", "정신력 +50")
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("고정 속성 하한", res["verdict_reason"])
+
+    def test_base_range_implicit_keeps_15pt_condition(self):
+        # 갑옷 베이스 이동 속도 5%·정신력 +30은 베이스 범위라
+        # 명시 옵션이 약하면 기존대로 C다(후보 폭증 방지).
+        self.assertEqual(
+            self._grade_ko("갑옷", "이동 속도 5% 증가")["grade"], "C")
+        self.assertEqual(
+            self._grade_ko("갑옷", "정신력 +30")["grade"], "C")
+        self.assertEqual(
+            self._grade_ko("목걸이", "정신력 +15")["grade"], "C")
+
+    def test_english_beyond_base_implicit(self):
+        for line in ("15% increased Movement Speed", "+50 to Spirit"):
+            self.assertEqual(G._strong_implicit_lines([line]), [line], line)
+        for line in ("5% increased Movement Speed", "+30 to Spirit",
+                     "12% increased Spirit"):
+            self.assertEqual(G._strong_implicit_lines([line]), [], line)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
