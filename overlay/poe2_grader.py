@@ -650,21 +650,9 @@ SLOT_AFFIX_GATE_ALIASES = {
     "quivers": "Quivers", "quiver": "Quivers", "화살통": "Quivers",
 }
 
-# 슬롯 게이트가 유효 옵션으로 허용하지만 룰셋 JSON 에 아직 없는 1.0 옵션 보완.
-# 아마나무(모독, ilvl 65) `모든 소환수 스킬 레벨 +1` — poe2db.tw/kr 1.0 원문 확인.
-# 가중치/점수는 기존 IncreaseSocketedGemLevel T1 체계를 그대로 쓰고 새 숫자를 만들지 않는다.
-SLOT_GATE_EXTRA_TIERS = {
-    "Foci": [
-        {
-            "family": "IncreaseSocketedGemLevel",
-            "gen": None,
-            "tier": 1,
-            "ilvl": 65,
-            "kr": "모든 소환수 스킬 레벨 +1",
-            "en": "+1 to Level of all Minion Skills",
-        },
-    ],
-}
+# 아마나무(모독, ilvl 65) `모든 소환수 스킬 레벨 +1`은 rules-scoring.json의
+# Foci > IncreaseSocketedGemLevel 티어로 명시돼 있다(2026-12-20 정합 정리).
+# 코드 쪽 보완 매처를 따로 두지 않는다.
 
 
 class Rules:
@@ -807,36 +795,6 @@ class Rules:
                         ],
                     }
                 )
-        # 슬롯 게이트 승인 옵션 보완(모든 소환수 스킬 레벨 +1 등) — 이미 같은 티어가 있으면 건너뛴다.
-        for extra in SLOT_GATE_EXTRA_TIERS.get(canonical, []):
-            if any(
-                m["family"] == extra["family"] and m["kr_text"] == extra["kr"]
-                for m in matchers
-            ):
-                continue
-            kr_text = extra["kr"]
-            en_text = extra.get("en")
-            matchers.append(
-                {
-                    "family": extra["family"],
-                    "gen": extra.get("gen"),
-                    "tier": extra["tier"],
-                    "ilvl": extra["ilvl"],
-                    "weight": None,
-                    "kr_text": kr_text,
-                    "en_text": en_text,
-                    "segments": [
-                        {
-                            "kr": _compile_segment(kr_text),
-                            "kr_alts": [],
-                            "en": _compile_segment(en_text) if en_text else None,
-                            "text_kr": kr_text,
-                            "texts": [kr_text],
-                            "text_en": en_text,
-                        }
-                    ],
-                }
-            )
         self._matcher_cache[key] = matchers
         return matchers
 

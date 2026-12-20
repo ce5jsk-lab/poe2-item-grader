@@ -37947,6 +37947,13 @@
                   "kr": "모든 주문 스킬 레벨 +1",
                   "en": "+1 to Level of all Spell Skills",
                   "weight": 1
+                },
+                {
+                  "tier": 1,
+                  "ilvl": 65,
+                  "kr": "모든 소환수 스킬 레벨 +1",
+                  "en": "+1 to Level of all Minion Skills",
+                  "weight": 1
                 }
               ]
             },
