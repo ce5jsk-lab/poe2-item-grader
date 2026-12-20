@@ -7599,11 +7599,19 @@ def grade_item(raw_text, rules):
             )["total"]
             strong_implicit = _strong_implicit_lines(
                 item.get("implicit_lines") or [])
+            # 감사 33차: 생명력 고정 속성(생가죽 허리띠 최대 +40 등)은
+            # 가치 키워드에 없어 명시 코어 T2가 있어도 C였다. 상위 롤
+            # (+30 이상)만 기존 15점 조건 하한 대상으로 인정한다.
+            def _life_implicit(ln):
+                m = re.search(r"생명력 최대치 \+(\d+)", ln)
+                return bool(m) and int(m.group(1)) >= 30
+
             valuable_implicit = [
                 ln for ln in (item.get("implicit_lines") or [])
                 if any(k in ln for k in ("추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력 +", "모든 원소 저항", "카오스 저항", "막기 확률", "투사체 개수", "확률로 연쇄", "중독 효과 개수", "힘줄 절단", "중독의 강도"))
                 or ln in strong_implicit
                 or ("저항" in ln and implicit_res_total >= 20)
+                or _life_implicit(ln)
             ]
             # 감사 19차: 호신부 슬롯 3개(최대 롤)는 명시 옵션 총점과
             # 무관하게 제작 베이스 가치가 남으므로 15점 조건을 면제한다.

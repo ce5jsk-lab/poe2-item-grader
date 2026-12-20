@@ -6953,9 +6953,9 @@ class DocumentationConsistencyAudit19Tests(unittest.TestCase):
     def test_readme_overlay_and_test_count_current(self):
         readme = Path(ROOT, "README.md").read_text(encoding="utf-8")
         self.assertIn("`Ctrl+D` 고급 복사 트리거", readme)
-        self.assertIn("전체 테스트 399개", readme)
+        self.assertIn("전체 테스트 402개", readme)
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 399개", doc)
+        self.assertIn("현재 전체 402개", doc)
 
 
 class IntegrationEdgeAuditTests(GraderTestBase):
@@ -7248,6 +7248,42 @@ class Audit32DuplicateRangeMergeTests(GraderTestBase):
         self.assertEqual(res["total_score"], 22)
         self.assertFalse([m for m in res["matches"]
                           if m.get("merged_duplicate_family")])
+
+
+class Audit33LifeImplicitFloorTests(GraderTestBase):
+    """감사 33차: 생명력 고정 속성이 하한 키워드에 없었다.
+
+    생가죽 허리띠 생명력 최대치 +40(최대 롤) 고정 속성에 명시
+    화염 저항 T2가 붙어도 총점 23점 C(버림)였다. 저항·정신력
+    고정 속성과 같은 원칙으로 상위 롤(+30 이상)만 기존 명시
+    총점 15점 조건 하한 대상으로 인정한다. 표본 180건 재채점
+    분포(C98/B72/A10)는 불변이다(고정 속성 표본 없음).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, implicit, mods):
+        return G.grade_item(
+            "아이템 종류: 허리띠\n희귀도: 희귀\n시험 아이템\n생가죽 허리띠\n"
+            "--------\n%s (고정 속성)\n--------\n아이템 레벨: 82\n--------\n%s\n"
+            % (implicit, "\n".join(mods)),
+            self.rules,
+        )
+
+    def test_high_life_implicit_floor(self):
+        res = self._grade("생명력 최대치 +40", ["화염 저항 +40%", "힘 +5"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["score"]["implicit_floor"])
+
+    def test_low_life_implicit_still_c(self):
+        res = self._grade("생명력 최대치 +29", ["화염 저항 +40%", "힘 +5"])
+        self.assertEqual(res["grade"], "C")
+
+    def test_life_implicit_weak_explicit_still_c(self):
+        res = self._grade("생명력 최대치 +40", ["힘 +5"])
+        self.assertEqual(res["grade"], "C")
 
 
 if __name__ == "__main__":
