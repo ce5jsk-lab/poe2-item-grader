@@ -468,6 +468,81 @@ def _valuable_rune_lines(lines):
     return grants + bonded
 
 
+def _apply_dedicated_separable_floors(item, out, include_enchant=True):
+    """전용 판정(주얼·플라스크/호신부·경로석/서판) 결과에 분리 불가 가치 하한 적용.
+
+    감사 18차(거짓 음성): 인챈트(14차)·영혼 핵 룬/2홈(15차)·퀄리티 20
+    초과(17차) B 하한은 일반 장비 최종 경로에만 걸려 있어, 전용 판정으로
+    빠지는 주얼·플라스크·경로석은 같은 가치가 있어도 C(버림)가 됐다
+    (예: 퀄리티 25 주얼, 인챈트 붙은 플라스크, 퀄리티 30 경로석).
+    전용 점수에 안 들어가는 가치라는 점은 일반 장비와 같으므로 하한을
+    통일한다. 단, 경로석·서판 인챈트는 보상 점수에 이미 들어가므로
+    호출 쪽에서 include_enchant=False로 제외해 이중 계산을 막는다.
+    제작 잠김(blocked) 상태에서도 하한은 적용하고 행동 안내는 유지한다
+    (감사 14~16차와 같은 원칙).
+    """
+    if out.get("grade") != "C":
+        return out
+    floors = []  # (out 키, 값, 사유 문구, verdict 라벨)
+    if include_enchant:
+        valuable_enchant = _valuable_enchant_lines(item.get("enchant_lines") or [])
+        if valuable_enchant:
+            floors.append((
+                "enchant_floor", valuable_enchant,
+                "인챈트 하한 적용: %s — 인챈트 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+                % " | ".join(valuable_enchant),
+                "인챈트 하한",
+            ))
+    valuable_rune = _valuable_rune_lines(item.get("rune_lines") or [])
+    if valuable_rune:
+        floors.append((
+            "rune_floor", valuable_rune,
+            "룬 하한 적용: %s — 영혼 핵 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % " | ".join(valuable_rune),
+            "룬 하한",
+        ))
+    sockets = item.get("sockets")
+    if sockets is not None and sockets >= 2:
+        floors.append((
+            "socket_floor", sockets,
+            "홈 하한 적용: 홈 %d개 — 홈 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % sockets,
+            "홈 하한",
+        ))
+    quality = item.get("quality")
+    if quality is not None and quality > 20:
+        floors.append((
+            "quality_floor", quality,
+            "퀄리티 하한 적용: 퀄리티 +%s%% — 20 초과 퀄리티 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % _fmt_pts(quality),
+            "퀄리티 하한",
+        ))
+    if not floors:
+        return out
+    out["grade"] = "B"
+    label = out.get("grade_label") or ""
+    if GRADE_LABELS_UI["C"] in label:
+        out["grade_label"] = label.replace(
+            GRADE_LABELS_UI["C"], GRADE_LABELS_UI["B"], 1)
+    else:
+        out["grade_label"] = GRADE_LABELS_UI["B"]
+    for key, value, reason, _label in floors:
+        out[key] = value
+        if isinstance(out.get("score"), dict):
+            out["score"][key] = value
+        out.setdefault("reasons", []).append(reason)
+    verdict = out.get("verdict_reason") or ""
+    if verdict.startswith("C등급"):
+        verdict = "B등급" + verdict[len("C등급"):]
+    floor_labels = " / ".join(f[3] for f in floors)
+    out["verdict_reason"] = (
+        "%s · %s" % (verdict, floor_labels) if verdict else "B등급 · %s" % floor_labels
+    )
+    if not out.get("blocked"):
+        out["actions"] = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    return out
+
+
 _DPS_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-~–]\s*(\d+(?:\.\d+)?)")
 
 
@@ -6195,16 +6270,22 @@ def grade_item(raw_text, rules):
         return out
 
     # 주얼은 전용 판정(전용 컷·의사 티어·아키타입 분리·오래된 잠정·고유/무궁한 배지).
+    # 감사 18차: 전용 판정에도 분리 불가 가치(인챈트·룬·홈·퀄리티 20 초과) 하한을 통일한다.
     if _is_jewel_item(item):
-        return _grade_jewel(item, out, raw_text)
+        return _apply_dedicated_separable_floors(
+            item, _grade_jewel(item, out, raw_text))
 
     # 플라스크·호신부는 전용 판정(전용 컷·접두/접미 코어·퀄리티 보정·베이스 게이트·고유 배지).
     if _is_flask_charm_item(item):
-        return _grade_flask_charm(item, out, raw_text)
+        return _apply_dedicated_separable_floors(
+            item, _grade_flask_charm(item, out, raw_text))
 
     # 경로석·서판은 전용 판정(등급/잔여 횟수 게이트·보상-위험·접두/접미·고유 배지).
+    # 인챈트는 보상 점수에 이미 들어가므로 하한에서 제외한다(이중 계산 방지).
     if _is_waystone_tablet_item(item):
-        return _grade_waystone_tablet(item, out, raw_text)
+        return _apply_dedicated_separable_floors(
+            item, _grade_waystone_tablet(item, out, raw_text),
+            include_enchant=False)
 
     # 고유/화폐/젬은 클래스 지원 여부와 무관하게 판정 대상 아님으로 먼저 가른다.
     # (고유 주얼·플라스크가 '지원하지 않는 종류 ?'로 뭉개지면 고유 창고행 안내를 놓친다. 감사 9차)

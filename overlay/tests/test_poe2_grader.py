@@ -5647,5 +5647,86 @@ class Audit17SpecialSourceUnknownTests(SlotAffixGateBase):
                          "crafted")
 
 
+class Audit18DedicatedSeparableFloorTests(GraderTestBase):
+    """감사 18차: 인챈트·퀄리티 20 초과 등 분리 불가 가치 하한이
+    일반 장비 경로에만 걸려, 전용 판정(주얼·플라스크·경로석)은
+    같은 가치가 있어도 C(버림)가 되던 것을 통일한다."""
+
+    def test_jewel_quality_over_20_floor(self):
+        res = G.grade_item(
+            "아이템 종류: 주얼\n희귀도: 희귀\n고통의 눈\n루비\n--------\n"
+            "퀄리티: +25%\n아이템 레벨: 82\n--------\n화염 피해 8% 증가\n",
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["quality_floor"], 25.0)
+        self.assertEqual(res["score"]["quality_floor"], 25.0)
+        self.assertIn("퀄리티 하한", res["verdict_reason"])
+
+    def test_jewel_enchant_floor_keeps_blocked_action(self):
+        res = G.grade_item(
+            "아이템 종류: 주얼\n희귀도: 희귀\n고통의 눈\n루비\n--------\n"
+            "아이템 레벨: 82\n--------\n공격 피해 12% 증가 (인챈트)\n--------\n"
+            "화염 피해 8% 증가\n--------\n타락함\n",
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["enchant_floor"], ["공격 피해 12% 증가 (인챈트)"])
+        self.assertIn("판매/경매장 가치만 확인", " ".join(res["actions"]))
+
+    def test_flask_quality_over_20_and_enchant_floors(self):
+        quality = G.grade_item(
+            "아이템 종류: 생명력 플라스크\n희귀도: 매직\n궁극의 생명력 플라스크\n"
+            "--------\n퀄리티: +30%\n사용 시 충전 10/75 소모\n--------\n"
+            "아이템 레벨: 83\n--------\n회복량 40% 증가\n",
+            self.rules,
+        )
+        self.assertEqual(quality["grade"], "B")
+        self.assertEqual(quality["quality_floor"], 30.0)
+        enchant = G.grade_item(
+            "아이템 종류: 생명력 플라스크\n희귀도: 매직\n궁극의 생명력 플라스크\n"
+            "--------\n사용 시 충전 10/75 소모\n--------\n아이템 레벨: 83\n"
+            "--------\n회복량 78% 증가 (인챈트)\n--------\n회복량 40% 증가\n"
+            "--------\n타락함\n",
+            self.rules,
+        )
+        self.assertEqual(enchant["grade"], "B")
+        self.assertEqual(enchant["enchant_floor"], ["회복량 78% 증가 (인챈트)"])
+        self.assertIn("판매/경매장 가치만 확인", " ".join(enchant["actions"]))
+
+    def test_flask_quality_20_no_floor(self):
+        # 퀄리티 20 이하는 흔해서 기존 정책대로 하한 대상이 아니다.
+        res = G.grade_item(
+            "아이템 종류: 생명력 플라스크\n희귀도: 매직\n궁극의 생명력 플라스크\n"
+            "--------\n퀄리티: +20%\n사용 시 충전 10/75 소모\n--------\n"
+            "아이템 레벨: 83\n--------\n회복량 40% 증가\n",
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["quality_floor"])
+
+    def test_waystone_quality_floor_but_enchant_already_scored(self):
+        quality = G.grade_item(
+            "아이템 종류: 경로석\n희귀도: 희귀\n불타는 경로석\n--------\n"
+            "경로석 등급: 15\n몬스터 레벨: 79\n부활 횟수: 1\n--------\n"
+            "퀄리티: +30%\n아이템 레벨: 79\n--------\n몬스터의 정확도 40% 증가\n",
+            self.rules,
+        )
+        self.assertEqual(quality["grade"], "B")
+        self.assertEqual(quality["quality_floor"], 30.0)
+        # 경로석 인챈트는 보상 점수에 이미 들어가므로 하한으로 이중 계산하지 않는다.
+        enchant = G.grade_item(
+            "아이템 종류: 경로석\n희귀도: 희귀\n불타는 경로석\n--------\n"
+            "경로석 등급: 15\n몬스터 레벨: 79\n부활 횟수: 1\n--------\n"
+            "아이템 레벨: 79\n--------\n"
+            "이 지역에서 발견하는 아이템의 수량 12% 증폭 (인챈트)\n--------\n"
+            "몬스터의 정확도 40% 증가\n--------\n타락함\n",
+            self.rules,
+        )
+        self.assertEqual(enchant["total_score"], 20)
+        self.assertEqual(enchant["grade"], "C")
+        self.assertIsNone(enchant["enchant_floor"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
