@@ -1560,9 +1560,9 @@ SLOT_FAMILY_WEIGHTS = {
     "Rings": {
         "IncreasedLife": 1.0, "AllResistances": 1.0, "IncreasedCastSpeed": 0.85,
         "PhysicalDamage": 1.0, "FireDamage": 1.0, "ColdDamage": 1.0,
-        "LightningDamage": 1.0, "FireDamagePercentage": 0.85,
-        "ColdDamagePercentage": 0.85, "LightningDamagePercentage": 0.85,
-        "IncreasedChaosDamage": 0.85, "IncreasedAccuracy": 0.7,
+        "LightningDamage": 1.0, "FireDamagePercentage": 1.0,
+        "ColdDamagePercentage": 1.0, "LightningDamagePercentage": 1.0,
+        "IncreasedChaosDamage": 1.0, "IncreasedAccuracy": 0.7,
         "Dexterity": 1.0, "Intelligence": 1.0, "Strength": 1.0,
         "AllAttributes": 0.75, "IncreasedMana": 0.85, "ManaRegeneration": 0.7,
         **_res_weights(1.0),
