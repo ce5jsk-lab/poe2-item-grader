@@ -5042,6 +5042,63 @@ class Audit10VariantFallbackTests(GraderTestBase):
         )
         self.assertEqual(res["grade"], "B")
         self.assertEqual(res["score"]["unmatched_floor"], ["징표 스킬 제한 +1"])
+class Audit10IntegrationTests(GraderTestBase):
+    """감사 10차: 전 판정 경로 통합 — 중복 줄·음수 옵션·옵션 칸 초과."""
+
+    def grade(self, txt):
+        return G.grade_item(txt, self.rules)
+
+    def test_jewel_duplicate_lines_not_stacked(self):
+        txt = ("아이템 종류: 주얼\n희귀도: 희귀\n시험\n에메랄드\n--------\n"
+               "아이템 레벨: 82\n--------\n투사체 피해 12% 증가\n공격 속도 4% 증가\n"
+               + "\n".join(["생명력 최대치 +999999"] * 20) + "\n")
+        res = self.grade(txt)
+        self.assertLess(res["total_score"], 80)
+
+    def test_jewel_penalty_lines_zero(self):
+        for mod in ("투사체 피해 -12% 증가", "투사체 피해 12% 감소",
+                    "12% reduced Projectile Damage"):
+            txt = ("아이템 종류: 주얼\n희귀도: 희귀\n시험\n에메랄드\n--------\n"
+                   "아이템 레벨: 82\n--------\n%s\n" % mod)
+            res = self.grade(txt)
+            self.assertEqual(res["total_score"], 0, mod)
+            self.assertEqual(res["grade"], "C", mod)
+
+    def test_jewel_magic_slot_limit(self):
+        txt = ("아이템 종류: 주얼\n희귀도: 매직\n시험\n에메랄드\n--------\n"
+               "아이템 레벨: 82\n--------\n투사체 피해 12% 증가\n활 피해 12% 증가\n"
+               "공격 속도 4% 증가\n치명타 피해 보너스 18% 증가\n")
+        res = self.grade(txt)
+        self.assertLessEqual(res["total_score"], 60)
+
+    def test_waystone_duplicate_and_negative_reward(self):
+        base = ("아이템 종류: 경로석\n희귀도: 희귀\n시험\n--------\n"
+                "경로석 등급: 15\n--------\n아이템 레벨: 79\n--------\n")
+        dup = self.grade(base + "\n".join(["몬스터의 효율 15% 증폭"] * 6) + "\n")
+        self.assertEqual(dup["total_score"], 18)
+        neg = self.grade(base + "몬스터의 효율 -15% 증폭\n")
+        self.assertLess(neg["total_score"], 0)
+        self.assertEqual(neg["grade"], "C")
+
+    def test_tablet_negative_prefix_and_magic_slot_limit(self):
+        base = ("아이템 종류: 서판\n희귀도: 매직\n균열 선구자 서판\n--------\n"
+                "잔여 횟수 10회\n--------\n아이템 레벨: 79\n--------\n")
+        neg = self.grade(base + "지도에서 발견하는 아이템의 희귀도 -15% 증가\n"
+                                "지도에 추가 정수 포함\n")
+        self.assertLess(neg["total_score"], 35)
+        over = self.grade(base + "지도에서 발견하는 아이템의 희귀도 15% 증가\n"
+                                 "지도에서 발견하는 아이템의 수량 7% 증가\n"
+                                 "지도에 무작위 속성 2개 추가\n지도에 추가 정수 포함\n")
+        self.assertLessEqual(over["total_score"], 90)
+        self.assertIn("옵션 칸 초과", " ".join(over["reasons"]))
+
+    def test_flask_penalty_only_not_b_floor(self):
+        txt = ("아이템 종류: 생명력 플라스크\n희귀도: 매직\n시험\n"
+               "궁극 생명력 플라스크\n--------\n아이템 레벨: 82\n--------\n"
+               "회복량 -80% 증가\n")
+        res = self.grade(txt)
+        self.assertEqual(res["grade"], "C")
+        self.assertFalse(res["indeterminate"])
 
 
 if __name__ == "__main__":

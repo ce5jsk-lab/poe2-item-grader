@@ -4438,6 +4438,42 @@ _JEWEL_SUPPORT_KEYWORDS = (
 )
 
 
+def _is_penalty_mod_line(line):
+    """음수 수치·감소형 페널티 줄인지. 충전 소모량 감소처럼 좋은 감소는 제외한다.
+
+    특수 판정(주얼·플라스크·경로석·서판)은 수치 절대값으로 채점하는 구간이 있어,
+    '-12% 증가'·'피해 12% 감소' 같은 줄이 양수 점수로 뒤집히지 않게 막는다(감사 10차).
+    """
+    text = normalize_text_ws(clean_mod_line(line))
+    low = text.lower()
+    if re.search(r"-\s*\d", text):
+        return True
+    if any(k in low for k in ("감소", "reduced", "less ", "페널티", "penalty")):
+        # 좋은 감소: 충전 소모량, 받는 피해, 요구사항, 지속시간(상태 이상) 등
+        if any(k in low for k in ("소모량", "받는", "taken", "요구", "requirement",
+                                   "charges per use", "상태 이상 지속", "ailment duration")):
+            return False
+        return True
+    return False
+
+
+def _dedupe_special_entries(entries):
+    """특수 판정 옵션 항목에서 동일 줄 중복을 제거한다(감사 10차).
+
+    실제 아이템에 같은 옵션 줄이 두 번 붙을 수 없는데, 중복 줄이 그대로
+    합산돼 점수가 폭주하던 문제(주얼 중복 20줄 300점)를 막는다.
+    """
+    seen = set()
+    out = []
+    for e in entries or []:
+        key = normalize_text_ws(clean_mod_line(e.get("line") or "")).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(e)
+    return out
+
+
 def _jewel_base_kind(item):
     for cand in (item.get("base"), item.get("name")) + tuple(item.get("header_lines") or []):
         if not cand:
@@ -4476,6 +4512,14 @@ def _jewel_classify_mod(line, ranges=None, header_tier=None):
     """주얼 옵션 1줄 → 아키타입·역할·의사 티어·굴림 위치. 모르면 None."""
     text = normalize_text_ws(clean_mod_line(line))
     low = text.lower()
+    if _is_penalty_mod_line(text):
+        # 페널티 줄은 양수 점수로 뒤집지 않고 0점 dead로 기록한다.
+        return {
+            "line": text, "label": "페널티 옵션",
+            "archetypes": list(JEWEL_ARCHETYPE_TAGS),
+            "role": "dead", "weight": 0.0, "tier": 4, "pseudo_tier": 4,
+            "roll_percentile": None, "roll_unknown": False,
+        }
     hit = None
     for rx, archs, role, weight, band, label in _JEWEL_MOD_PATTERNS:
         if re.search(rx, low, re.I):
@@ -4560,7 +4604,7 @@ def _jewel_mod_entries(item):
                     "tags": g.get("tags") or [],
                     "fractured": bool(g.get("fractured")),
                 })
-        return entries
+        return _dedupe_special_entries(entries)
     seen = set()
     for ln in item.get("mod_lines") or []:
         entries.append({"line": ln, "ranges": extract_inline_ranges(ln),
@@ -4576,7 +4620,7 @@ def _jewel_mod_entries(item):
                 entries.append({"line": s, "ranges": [], "header_tier": None,
                                 "affix": None, "tags": [], "fractured": False})
                 seen.add(s)
-    return entries
+    return _dedupe_special_entries(entries)
 
 
 def _grade_jewel(item, out, raw_text):
@@ -4689,6 +4733,16 @@ def _grade_jewel(item, out, raw_text):
         pts = _tier_points(table, c["pseudo_tier"], 10 if c["role"] == "core" else 5)
         return round(float(pts) * float(c["weight"]), 2)
 
+    # 옵션 칸 상한: 매직 2칸·희귀 4칸을 넘는 줄은 합산하지 않는다(감사 10차).
+    slot_limit = 2 if rarity == "magic" else 4
+    ranked = sorted(
+        (c for c in classified if c["role"] != "dead"),
+        key=lambda c: -_points(c))
+    for c in ranked[slot_limit:]:
+        c["role"] = "dead"
+        c["weight"] = 0.0
+        c["slot_excluded"] = True
+
     # 같은 아키타입만 합산: 아키타입마다 따로 계산해 최고 1개만 채택한다.
     arch_results = []
     for arch, tag in JEWEL_ARCHETYPE_TAGS.items():
@@ -4743,7 +4797,12 @@ def _grade_jewel(item, out, raw_text):
     ]
     for c in best["contributions"]:
         if c["role"] == "dead":
-            reasons.append("%s — 다른 아키타입이라 합산 제외" % c["line"])
+            if c.get("slot_excluded"):
+                reasons.append("%s — 옵션 칸 초과라 합산 제외" % c["line"])
+            elif c.get("label") == "페널티 옵션":
+                reasons.append("%s — 페널티 옵션이라 점수 없음" % c["line"])
+            else:
+                reasons.append("%s — 다른 아키타입이라 합산 제외" % c["line"])
         else:
             roll_txt = ("굴림 %d%%" % round(float(c["roll_percentile"]) * 100)
                         if c.get("roll_percentile") is not None else "굴림 미상")
@@ -5032,12 +5091,12 @@ def _flask_charm_mod_entries(item):
                     "tags": g.get("tags") or [],
                     "fractured": bool(g.get("fractured")),
                 })
-        return entries
-    return [
+        return _dedupe_special_entries(entries)
+    return _dedupe_special_entries([
         {"line": ln, "ranges": extract_inline_ranges(ln),
          "header_tier": None, "affix": None, "tags": [], "fractured": False}
         for ln in item.get("mod_lines") or []
-    ]
+    ])
 
 
 def _grade_flask_charm(item, out, raw_text):
@@ -5205,7 +5264,9 @@ def _grade_flask_charm(item, out, raw_text):
 
     indeterminate = []
     if unmatched:
-        indeterminate.append("미등록·미해석 옵션")
+        # 페널티 줄만 미해석인 경우는 판정 불가 사유가 아니다(감사 10차).
+        if any(not _is_penalty_mod_line(u) for u in unmatched):
+            indeterminate.append("미등록·미해석 옵션")
         reasons.append("미해석 옵션: " + " | ".join(unmatched))
     if not base_known:
         indeterminate.append("베이스 미확인")
@@ -5436,7 +5497,7 @@ def _wt_entries(item):
                     "tags": g.get("tags") or [],
                     "fractured": bool(g.get("fractured")),
                 })
-        return entries
+        return _dedupe_special_entries(entries)
     sections = item.get("sections") or []
     ilvl_idx = next(
         (i for i, sec in enumerate(sections)
@@ -5468,15 +5529,16 @@ def _wt_entries(item):
                 "ranges": extract_inline_ranges(s),
                 "header_tier": None, "affix": None, "tags": [], "fractured": False,
             })
-    return entries
+    return _dedupe_special_entries(entries)
 
 
 def _wt_first_value(text):
+    # 부호를 살린다 — 음수 보상 줄이 절대값으로 양수 점수가 되면 안 된다(감사 10차).
     m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*%", text)
     if m:
-        return abs(float(m.group(1)))
+        return float(m.group(1))
     m = re.search(r"([+-]?\d+(?:\.\d+)?)", text)
-    return abs(float(m.group(1))) if m else None
+    return float(m.group(1)) if m else None
 
 
 def _wt_pseudo_tier(ratio):
@@ -5688,6 +5750,14 @@ def _grade_waystone_tablet(item, out, raw_text):
                _fmt_pts(reward_points), _fmt_pts(danger_penalty), gate_label))
     else:
         # 접두/접미 각 합산 상한 55 — 희귀 서판(2+2)도 한쪽만으로 S를 만들지 않는다.
+        # 옵션 칸 상한: 매직 각 1칸·희귀 각 2칸을 넘는 줄은 합산하지 않는다(감사 10차).
+        side_limit = 1 if rarity == "magic" else 2
+        for affix in ("prefix", "suffix"):
+            same = sorted((c for c in classified if c["affix"] == affix),
+                          key=lambda c: -c["points"])
+            for c in same[side_limit:]:
+                c["points"] = 0.0
+                c["slot_excluded"] = True
         side_raw = {"prefix": 0.0, "suffix": 0.0}
         for c in classified:
             side_raw[c["affix"]] += c["points"]
@@ -5720,6 +5790,9 @@ def _grade_waystone_tablet(item, out, raw_text):
     reasons = [head_reason]
     role_ko = {"reward": "보상", "danger": "위험", "prefix": "접두어", "suffix": "접미어"}
     for c in contributions:
+        if c.get("slot_excluded"):
+            reasons.append("%s — 옵션 칸 초과라 합산 제외" % c["line"])
+            continue
         sign = "+" if c["credited"] >= 0 else ""
         reasons.append("%s [%s·%s] %s%s" % (
             c["line"], role_ko.get(c.get("wt_role"), c.get("wt_role")), c["label"],
@@ -5740,7 +5813,9 @@ def _grade_waystone_tablet(item, out, raw_text):
 
     indeterminate = []
     if unmatched:
-        indeterminate.append("미등록·미해석 옵션")
+        # 페널티 줄만 미해석인 경우는 판정 불가 사유가 아니다(감사 10차).
+        if any(not _is_penalty_mod_line(u) for u in unmatched):
+            indeterminate.append("미등록·미해석 옵션")
         reasons.append("미해석 옵션: " + " | ".join(unmatched))
     if (kind == "waystone" and tier is None) or (kind == "tablet" and uses is None):
         indeterminate.append(gate_label)
