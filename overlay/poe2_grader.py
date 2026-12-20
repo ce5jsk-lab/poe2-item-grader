@@ -641,6 +641,69 @@ def _valuable_rune_lines(lines):
     return grants + bonded
 
 
+def _state_badges(item):
+    """타락·분열·축성·복제 상태 배지(등급과 분리해 표시)."""
+    item = item or {}
+    blocked = bool(item.get("corrupted") or item.get("sanctified") or item.get("mirrored"))
+    badges = []
+    if item.get("corrupted"):
+        badges.append("타락(제작 불가)")
+    if item.get("fractured"):
+        badges.append("분열(고정%s)" % ("" if blocked else " · 제작 가능"))
+    if item.get("sanctified"):
+        badges.append("축성")
+    if item.get("mirrored"):
+        badges.append("복제(제작 불가)")
+    return badges
+
+
+def _label_with_badges(label, badges):
+    badges = [b for b in (badges or []) if b and b not in label]
+    return ("%s · %s" % (label, " / ".join(badges))) if badges else label
+
+
+def _dedicated_key_options(contributions, limit=2):
+    """전용 판정 기여점수 상위 핵심 옵션(등급 확정 후 다시 뽑을 수 있게 분리)."""
+    ranked = sorted(
+        (c for c in (contributions or []) if float(c.get("credited") or 0) > 0),
+        key=lambda c: -float(c["credited"]),
+    )[:limit]
+    opts = []
+    for c in ranked:
+        line = str(c.get("line") or c.get("label") or c.get("family") or "")
+        label = c.get("label") or c.get("family") or line
+        opts.append({
+            "family": label,
+            "families": [label],
+            "tier": c.get("pseudo_tier") or c.get("tier"),
+            "role": c.get("role") or "core",
+            "credited": c["credited"],
+            "label": line if len(line) <= 24 else line[:23] + "…",
+            "lines": [line] if line else [],
+        })
+    return opts
+
+
+def _refresh_dedicated_key_options(out):
+    """하한으로 C→B가 된 뒤 핵심 옵션을 최종 등급 기준으로 다시 채운다.
+
+    전용 판정은 C일 때 핵심 옵션을 비워 두므로, 분리 불가 가치 하한으로
+    B가 되면 오버레이·판정 사유가 '핵심 없음'으로 남았다(표시 불일치).
+    """
+    if out.get("grade") not in ("S", "A", "B"):
+        return out
+    contributions = out.get("score_contributions")
+    if contributions is None and isinstance(out.get("score"), dict):
+        contributions = out["score"].get("contributions")
+    key_opts = _dedicated_key_options(contributions)
+    out["key_options"] = key_opts
+    out["key_summary"] = format_key_options(key_opts)
+    if isinstance(out.get("score"), dict):
+        out["score"]["key_options"] = key_opts
+        out["score"]["key_summary"] = out["key_summary"]
+    return out
+
+
 def _apply_dedicated_separable_floors(item, out, include_enchant=True):
     """전용 판정(주얼·플라스크/호신부·경로석/서판) 결과에 분리 불가 가치 하한 적용.
 
@@ -703,6 +766,7 @@ def _apply_dedicated_separable_floors(item, out, include_enchant=True):
     if not floors:
         return out
     out["grade"] = "B"
+    _refresh_dedicated_key_options(out)
     label = out.get("grade_label") or ""
     if GRADE_LABELS_UI["C"] in label:
         out["grade_label"] = label.replace(
@@ -715,6 +779,8 @@ def _apply_dedicated_separable_floors(item, out, include_enchant=True):
             out["score"][key] = value
         out.setdefault("reasons", []).append(reason)
     verdict = out.get("verdict_reason") or ""
+    if out.get("key_summary"):
+        verdict = verdict.replace("핵심 없음", out["key_summary"], 1)
     if verdict.startswith("C등급"):
         verdict = "B등급" + verdict[len("C등급"):]
     floor_labels = " / ".join(f[3] for f in floors)
@@ -5090,7 +5156,7 @@ def _grade_jewel(item, out, raw_text):
     if kind == "time_lost":
         badges.append("오래된 주얼(범위·잠정)")
     if rarity == "unique":
-        badges.insert(0, "고유 주얼")
+        badges = ["고유 주얼"] + badges + _state_badges(item)
         out["grade"] = "고유"
         out["craft_badges"] = badges
         out["grade_label"] = "고유 아이템 · " + " / ".join(badges)
@@ -5102,7 +5168,10 @@ def _grade_jewel(item, out, raw_text):
         return out
     if rarity not in ("normal", "magic", "rare"):
         out["grade"] = "-"
-        out["grade_label"] = "판정 대상 아님"
+        for _b in _state_badges(item):
+            if not any(_b.split("(")[0] == _x.split("(")[0] for _x in badges):
+                badges.append(_b)
+        out["grade_label"] = _label_with_badges("판정 대상 아님", badges)
         out["craft_badges"] = badges
         out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
         return out
@@ -5281,15 +5350,9 @@ def _grade_jewel(item, out, raw_text):
         reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림"
                        % ", ".join(indeterminate))
 
-    key_opts = [
-        {"family": c["label"], "families": [c["label"]], "tier": c["pseudo_tier"],
-         "role": c["role"], "credited": c["credited"],
-         "label": c["line"] if len(c["line"]) <= 24 else c["line"][:23] + "…",
-         "lines": [c["line"]]}
-        for c in sorted(
-            (x for x in best["contributions"] if float(x.get("credited") or 0) > 0),
-            key=lambda x: -float(x["credited"]))[:2]
-    ] if grade in ("S", "A", "B") else []
+    key_opts = _dedicated_key_options(
+        best["contributions"]
+    ) if grade in ("S", "A", "B") else []
     out["key_options"] = key_opts
     out["key_summary"] = format_key_options(key_opts)
     out["total_score"] = best["total"]
@@ -5578,6 +5641,7 @@ def _grade_flask_charm(item, out, raw_text):
     badges = []
     if rarity == "unique":
         badges.append("고유 %s" % kind_ko)
+        badges += _state_badges(item)
         out["grade"] = "고유"
         out["craft_badges"] = badges
         out["grade_label"] = "고유 아이템 · " + " / ".join(badges)
@@ -5587,7 +5651,10 @@ def _grade_flask_charm(item, out, raw_text):
         return out
     if rarity not in ("normal", "magic", "rare"):
         out["grade"] = "-"
-        out["grade_label"] = "판정 대상 아님"
+        for _b in _state_badges(item):
+            if not any(_b.split("(")[0] == _x.split("(")[0] for _x in badges):
+                badges.append(_b)
+        out["grade_label"] = _label_with_badges("판정 대상 아님", badges)
         out["craft_badges"] = badges
         out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
         return out
@@ -5732,15 +5799,9 @@ def _grade_flask_charm(item, out, raw_text):
         reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림"
                        % ", ".join(indeterminate))
 
-    key_opts = [
-        {"family": c["label"], "families": [c["label"]], "tier": c["tier"],
-         "role": "core", "credited": c["credited"],
-         "label": c["line"] if len(c["line"]) <= 24 else c["line"][:23] + "…",
-         "lines": [c["line"]]}
-        for c in sorted(
-            (x for x in contributions if float(x.get("credited") or 0) > 0),
-            key=lambda x: -float(x["credited"]))[:2]
-    ] if grade in ("S", "A", "B") else []
+    key_opts = _dedicated_key_options(
+        contributions
+    ) if grade in ("S", "A", "B") else []
     out["key_options"] = key_opts
     out["key_summary"] = format_key_options(key_opts)
     out["total_score"] = total
@@ -6111,7 +6172,10 @@ def _grade_waystone_tablet(item, out, raw_text):
         return out
     if rarity not in ("normal", "magic", "rare"):
         out["grade"] = "-"
-        out["grade_label"] = "판정 대상 아님"
+        for _b in _state_badges(item):
+            if not any(_b.split("(")[0] == _x.split("(")[0] for _x in badges):
+                badges.append(_b)
+        out["grade_label"] = _label_with_badges("판정 대상 아님", badges)
         out["craft_badges"] = badges
         out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
         return out
@@ -6280,15 +6344,9 @@ def _grade_waystone_tablet(item, out, raw_text):
         reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림"
                        % ", ".join(indeterminate))
 
-    key_opts = [
-        {"family": c["label"], "families": [c["label"]], "tier": c["tier"],
-         "role": "core", "credited": c["credited"],
-         "label": c["line"] if len(c["line"]) <= 24 else c["line"][:23] + "…",
-         "lines": [c["line"]]}
-        for c in sorted(
-            (x for x in contributions if float(x.get("credited") or 0) > 0),
-            key=lambda x: -float(x["credited"]))[:2]
-    ] if grade in ("S", "A", "B") else []
+    key_opts = _dedicated_key_options(
+        contributions
+    ) if grade in ("S", "A", "B") else []
     out["key_options"] = key_opts
     out["key_summary"] = format_key_options(key_opts)
     out["total_score"] = total
@@ -6370,6 +6428,7 @@ def grade_item(raw_text, rules):
         "score_contributions": None,
         "key_options": [],
         "key_summary": "",
+        "craft_badges": [],
         "craft_base": None,
         "enchant_floor": None,
         "rune_floor": None,
@@ -6403,6 +6462,8 @@ def grade_item(raw_text, rules):
         },
     }
     if not item.get("item_class") or not item.get("rarity"):
+        out["craft_badges"] = _state_badges(item)
+        out["grade_label"] = _label_with_badges(out["grade_label"], out["craft_badges"])
         out["reasons"].append("PoE2 아이템 텍스트가 아닙니다 (Item Class / Rarity 없음)")
         return out
 
@@ -6425,8 +6486,10 @@ def grade_item(raw_text, rules):
             else "매직/희귀인데 옵션 줄이 없음 — 미식별이거나 복사 누락 가능, 점수 판정 불가"
         )
         out["grade"] = "B"
-        out["grade_label"] = "애매·보류 (B) · %s" % (
-            "미식별" if _unidentified else "옵션 줄 없음"
+        out["craft_badges"] = _state_badges(item)
+        out["grade_label"] = _label_with_badges(
+            "애매·보류 (B) · %s" % ("미식별" if _unidentified else "옵션 줄 없음"),
+            out["craft_badges"],
         )
         out["indeterminate"] = True
         out["indeterminate_reasons"] = [
@@ -6445,7 +6508,8 @@ def grade_item(raw_text, rules):
     # 덫(Traps)·부적(Talismans): 기준표 미비 신규 클래스 → C로 뭉개지 말고 '판정 보류' 별도 상태
     if is_hold_class(item["item_class"]):
         out["grade"] = HOLD_GRADE
-        out["grade_label"] = HOLD_LABEL
+        out["craft_badges"] = _state_badges(item)
+        out["grade_label"] = _label_with_badges(HOLD_LABEL, out["craft_badges"])
         out["hold"] = True
         out["status"] = "hold"
         out["hold_class"] = item["item_class"]
@@ -6475,13 +6539,15 @@ def grade_item(raw_text, rules):
     # (고유 주얼·플라스크가 '지원하지 않는 종류 ?'로 뭉개지면 고유 창고행 안내를 놓친다. 감사 9차)
     if item["rarity"] == "unique":
         out["grade"] = "고유"
-        out["grade_label"] = "고유 아이템"
+        out["craft_badges"] = _state_badges(item)
+        out["grade_label"] = _label_with_badges("고유 아이템", out["craft_badges"])
         out["reasons"].append("고유 아이템은 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인")
         out["actions"].append("고유 창고 보관 / 시세 확인")
         return out
     if item["rarity"] not in ("normal", "magic", "rare"):
         out["grade"] = "-"
-        out["grade_label"] = "판정 대상 아님"
+        out["craft_badges"] = _state_badges(item)
+        out["grade_label"] = _label_with_badges("판정 대상 아님", out["craft_badges"])
         out["reasons"].append("판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or item["rarity"]))
         return out
 
@@ -6489,6 +6555,8 @@ def grade_item(raw_text, rules):
     if not canonical:
         out["reasons"].append("지원하지 않는 아이템 종류: %s" % item["item_class"])
         out["grade"] = "?"
+        out["craft_badges"] = _state_badges(item)
+        out["grade_label"] = _label_with_badges(out["grade_label"], out["craft_badges"])
         return out
 
     cls = rules.classes[canonical]
@@ -7437,6 +7505,32 @@ def grade_item(raw_text, rules):
             actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
     if score_state and score_state.get("implicit_floor"):
         out["implicit_floor"] = score_state["implicit_floor"]
+    # 최종 하한으로 C→B가 된 경우 핵심 옵션을 최종 등급 기준으로 다시 뽑는다.
+    # (C일 때는 희귀도 감사 예외만 표시하므로 그대로 두면 B인데 핵심이 비거나
+    # 희귀도만 남아 오버레이·판정 사유가 실제 판정과 어긋난다.)
+    if score_state is not None:
+        if grade in ("S", "A", "B"):
+            key_opts = key_options(
+                score_state["best"]["contributions"],
+                resistance_totals=out.get("total_resistances"),
+            )
+        elif grade == "C":
+            key_opts = key_options(
+                score_state["best"]["contributions"],
+                resistance_totals=out.get("total_resistances"),
+                rarity_only=True,
+            )
+        else:
+            key_opts = []
+        out["key_options"] = key_opts
+        out["key_summary"] = format_key_options(key_opts)
+        if isinstance(out.get("score"), dict):
+            out["score"]["key_options"] = key_opts
+            out["score"]["key_summary"] = out["key_summary"]
+    if (out.get("craft_base") and not blocked
+            and out["craft_base"].get("ilvl_ok") is not False
+            and not any("제작 베이스" in a for a in actions)):
+        actions = actions + ["제작 베이스로 보관 — 빈 칸 제작/시세 확인 (등급과 별개)"]
     # 판정 사유 한 줄
     _core_txt = out.get("key_summary") or "핵심 없음"
     _why = []
@@ -7781,6 +7875,59 @@ def start_ctrl_d_hotkey_listener():
     return t
 
 
+def _overlay_score_text(res):
+    """오버레이 점수 줄 — 총점 구성(저항 스택·퀄리티·위험 감점)까지 맞춘다."""
+    sc = (res or {}).get("score") or {}
+    if not sc:
+        return ""
+    tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
+    prefix = "" if sc.get("applied", True) else "참고 "
+    extras = ""
+    rsb = sc.get("resistance_stack_bonus") or {}
+    if rsb.get("applied"):
+        extras += " + 저항 스택 +%s" % _fmt_pts(rsb.get("bonus", 0))
+    if sc.get("quality_bonus"):
+        extras += " + 퀄리티 보정 +%s" % _fmt_pts(sc.get("quality_bonus"))
+    if sc.get("danger_penalty"):
+        extras += " - 위험 감점 %s" % _fmt_pts(sc.get("danger_penalty"))
+    lines = [
+        "%s%d점%s  |  코어 %s + 서포트 인정 %s%s" % (
+            prefix,
+            sc.get("total", 0),
+            tag,
+            _fmt_pts(sc.get("core")),
+            _fmt_pts(sc.get("support_credit")),
+            extras,
+        )
+    ]
+    if not sc.get("applied", True):
+        lines[0] += " (점수제 미적용)"
+    ranked = sorted(
+        (c for c in (sc.get("contributions") or [])
+         if float(c.get("credited") or 0) > 0),
+        key=lambda c: -float(c["credited"]),
+    )[:4]
+    if ranked:
+        lines.append(" · ".join(
+            "%s T%s +%s" % (
+                family_display_name(c.get("family") or c.get("label")),
+                c.get("pseudo_tier") or c.get("tier") or "?",
+                _fmt_pts(c["credited"]),
+            )
+            for c in ranked
+        ))
+    return "\n".join(lines)
+
+
+def _overlay_reason_lines(res, limit=5):
+    """오버레이 이유 줄 — 등급을 바꾼 하한·상한·판정 불가를 먼저 보여준다."""
+    reasons = list((res or {}).get("reasons") or [])
+    priority = ("하한", "상한 적용", "판정 불가", "게이트", "제작 베이스", "미해석")
+    first = [r for r in reasons if any(k in r for k in priority)]
+    rest = [r for r in reasons if r not in first]
+    return (first + rest)[:limit]
+
+
 class GraderOverlay:
     POLL_MS = 200
     SHOW_MS = 12000
@@ -7847,7 +7994,8 @@ class GraderOverlay:
         score_badge = ""
         if sc:
             tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
-            score_badge = " · %d점%s" % (sc.get("total", 0), tag)
+            score_badge = " · %s%d점%s" % (
+                "" if sc.get("applied", True) else "참고 ", sc.get("total", 0), tag)
         sub = "%s · %s · iLvl %s%s" % (item.get("base") or item.get("name") or "?", res.get("canonical_class") or "", item.get("item_level"), score_badge)
         tk.Label(head, text="%s\n%s" % (title, sub), bg=bg, fg="#ffffff", justify="left", font=("Malgun Gothic", 14, "bold")).pack(side="left", padx=(12, 0))
         body = tk.Frame(outer, bg=bg)
@@ -7858,21 +8006,8 @@ class GraderOverlay:
             if dps.get("cdps", 0) > 0:
                 dps_txt += "  (카오스 %.1f)" % dps["cdps"]
             tk.Label(body, text=dps_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
-        if sc:
-            tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
-            sc_txt = "%d점%s  |  코어 %s + 서포트 인정 %s" % (
-                sc.get("total", 0),
-                tag,
-                _fmt_pts(sc.get("core")),
-                _fmt_pts(sc.get("support_credit")),
-            )
-            top_contribs = [
-                "%s T%d +%s" % (family_display_name(c["family"]), c["tier"], _fmt_pts(c["credited"]))
-                for c in (sc.get("contributions") or [])
-                if c.get("credited", 0) > 0
-            ][:4]
-            if top_contribs:
-                sc_txt += "\n" + " · ".join(top_contribs)
+        sc_txt = _overlay_score_text(res)
+        if sc_txt:
             tk.Label(body, text=sc_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13, "bold")).pack(fill="x", pady=(0, 5))
         if res.get("key_summary"):
             tk.Label(body, text="핵심: " + res["key_summary"], bg=bg, fg="#ffecb3", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
@@ -7881,6 +8016,11 @@ class GraderOverlay:
         total_res = res.get("total_resistances") or {}
         small_bits = []
         guide_info = res.get("guide_valid_options") or {}
+        missing_badges = [
+            b for b in (res.get("craft_badges") or []) if b not in title
+        ]
+        if missing_badges:
+            small_bits.append("배지 " + " / ".join(missing_badges))
         if guide_info.get("label"):
             small_bits.append(guide_info["label"])
         if total_res.get("total"):
@@ -7895,7 +8035,9 @@ class GraderOverlay:
             small_bits.append("룬 " + " | ".join(res["rune_lines"]))
         if small_bits:
             tk.Label(body, text=" · ".join(small_bits), bg=bg, fg="#cfd8dc", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 11)).pack(fill="x", pady=(0, 5))
-        for r in (res.get("reasons") or [])[:5]:
+        if res.get("verdict_reason"):
+            tk.Label(body, text="판정: " + res["verdict_reason"], bg=bg, fg="#ffffff", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 12, "bold")).pack(fill="x", pady=(2, 3))
+        for r in _overlay_reason_lines(res):
             tk.Label(body, text="· " + r, bg=bg, fg="#f0f0f0", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13)).pack(fill="x", pady=(1, 1))
         for a in (res.get("actions") or [])[:2]:
             tk.Label(body, text="➜ " + a, bg=bg, fg=fg, justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 15, "bold")).pack(fill="x", pady=(4, 0))
@@ -7947,6 +8089,10 @@ def _format_score_lines(res):
     tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
     rsb_line = sc.get("resistance_stack_bonus") or {}
     bonus_txt = (" + 저항 스택 +%s" % _fmt_pts(rsb_line.get("bonus", 0))) if rsb_line.get("applied") else ""
+    if sc.get("quality_bonus"):
+        bonus_txt += " + 퀄리티 보정 +%s" % _fmt_pts(sc.get("quality_bonus"))
+    if sc.get("danger_penalty"):
+        bonus_txt += " - 위험 감점 %s" % _fmt_pts(sc.get("danger_penalty"))
     if sc.get("applied"):
         key_txt = (" · 핵심: " + res["key_summary"]) if res.get("key_summary") else ""
         lines.append(
@@ -7965,12 +8111,13 @@ def _format_score_lines(res):
         )
     else:
         lines.append(
-            "점수(참고): %d점%s | 코어 %s + 서포트 인정 %s · 점수제 등급 %s (점수제 룰 미적용 — 기존 등급 기준)"
+            "점수(참고): %d점%s | 코어 %s + 서포트 인정 %s%s · 점수제 등급 %s (점수제 룰 미적용 — 기존 등급 기준)"
             % (
                 sc.get("total", 0),
                 tag,
                 _fmt_pts(sc.get("core")),
                 _fmt_pts(sc.get("support_credit")),
+                bonus_txt,
                 sc.get("base_grade") or "?",
             )
         )
@@ -8139,8 +8286,18 @@ def format_result(res):
         )
     if res.get("indeterminate"):
         lines.append("판정 불가: " + ", ".join(res.get("indeterminate_reasons") or []))
+    missing_badges = [
+        b for b in (res.get("craft_badges") or [])
+        if b not in (res.get("grade_label") or "")
+    ]
+    if missing_badges:
+        lines.append("배지: " + " / ".join(missing_badges))
     if res.get("craft_base"):
-        lines.append("제작 베이스: " + res["craft_base"].get("label", ""))
+        _cb_label = res["craft_base"].get("label", "")
+        lines.append(
+            _cb_label if _cb_label.startswith("제작 베이스")
+            else "제작 베이스: " + _cb_label
+        )
     it = res.get("item", {})
     mode = "Ctrl+Alt+C 고급 복사" if res.get("copy_mode") == "ctrl_alt_c" else "Ctrl+C"
     lines.append("아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s | 입력 %s" % (it.get("base") or it.get("name"), res.get("canonical_class"), it.get("item_level"), it.get("corrupted"), it.get("fractured"), mode))

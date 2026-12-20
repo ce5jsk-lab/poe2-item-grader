@@ -6037,6 +6037,88 @@ class Audit22GuideConceptKeywordTests(GraderTestBase):
             ["이동 속도 10% 감소 (인챈트)", "--------", "힘 +5"])
         self.assertEqual(res["grade"], "C")
         self.assertIsNone(res["enchant_floor"])
+class OverlayDisplayConsistencyTests(GraderTestBase):
+    """감사 13차: 오버레이 표시(등급·핵심옵션·배지)가 판정 결과와 어긋나지 않게."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def test_general_floor_refreshes_key_summary(self):
+        # C일 때 비워 둔 핵심 옵션이 인챈트 하한으로 B가 된 뒤에도 비어 있었다.
+        res = G.grade_item(
+            "아이템 종류: 목걸이\n희귀도: 희귀\n시험 목걸이\n태양의 목걸이\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "모든 스킬 젬 레벨 +1 (인챈트)\n--------\n화염 저항 +30%",
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["key_summary"], "화염저항 +30%")
+        self.assertEqual(res["score"]["key_summary"], res["key_summary"])
+        self.assertIn("화염저항 +30%", res["verdict_reason"])
+        self.assertIn("핵심: 화염저항 +30%", G.format_result(res))
+
+    def test_dedicated_floor_refreshes_key_summary(self):
+        res = G.grade_item(
+            "아이템 종류: 주얼\n희귀도: 희귀\n시험 주얼\n루비\n--------\n"
+            "아이템 레벨: 82\n--------\n퀄리티: +25%\n--------\n"
+            "투사체 피해 8% 증가",
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["key_summary"], "투사체 피해 8% 증가")
+        self.assertEqual(res["score"]["key_summary"], res["key_summary"])
+        self.assertNotIn("핵심 없음", res["verdict_reason"])
+
+    def test_unique_state_badges_shown(self):
+        res = G.grade_item(
+            "아이템 종류: 활\n희귀도: 고유\n시험 활\n광신도 활\n--------\n"
+            "아이템 레벨: 82\n--------\n물리 피해 10% 증가\n--------\n타락함",
+            self.rules,
+        )
+        self.assertEqual(res["craft_badges"], ["타락(제작 불가)"])
+        self.assertIn("타락(제작 불가)", res["grade_label"])
+        self.assertIn("타락(제작 불가)", G.format_result(res))
+
+    def test_overlay_score_text_accounts_extras_and_legacy(self):
+        flask = G.grade_item(
+            "아이템 종류: 생명력 플라스크\n희귀도: 매직\n궁극의 생명력 플라스크\n"
+            "--------\n아이템 레벨: 82\n--------\n퀄리티: +20%\n--------\n"
+            "생명력 회복 속도 10% 증가",
+            self.rules,
+        )
+        self.assertIn("퀄리티 보정 +10", G._overlay_score_text(flask))
+        self.assertIn("퀄리티 보정 +10", G.format_result(flask))
+        waystone = G.grade_item(
+            "아이템 종류: 경로석\n희귀도: 희귀\n시험 경로석\n16등급 경로석\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "몬스터 무리 규모 20% 증가\n몬스터 생명력 30% 증가",
+            self.rules,
+        )
+        self.assertIn("위험 감점 6", G._overlay_score_text(waystone))
+        self.assertIn("위험 감점 6", G.format_result(waystone))
+        legacy = {"score": {
+            "applied": False, "total": 21, "core": 21, "support_credit": 0,
+            "contributions": [
+                {"family": "IncreasedLife", "tier": 3, "credited": 5},
+                {"family": "FireResistance", "tier": 1, "credited": 16},
+            ],
+        }}
+        text = G._overlay_score_text(legacy)
+        self.assertIn("참고 21점", text)
+        self.assertIn("점수제 미적용", text)
+        # 기여점수는 입력 순서가 아니라 큰 순서로 보여준다.
+        self.assertLess(text.index("화염 저항"), text.index("생명력"))
+
+    def test_overlay_reasons_prioritize_grade_changing_reasons(self):
+        res = {"reasons": [
+            "일반 이유 %d" % i for i in range(5)
+        ] + ["인챈트 하한 적용: 모든 스킬 젬 레벨 +1"]}
+        lines = G._overlay_reason_lines(res)
+        self.assertEqual(len(lines), 5)
+        self.assertIn("인챈트 하한", lines[0])
+
+
 class FilterConsistencyTests(unittest.TestCase):
     """감사 12차: 필터가 판정기 전용 판정 클래스·기준과 어긋나지 않는지."""
 
