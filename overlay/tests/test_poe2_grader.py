@@ -7552,14 +7552,39 @@ class DocumentationConsistencyAudit19Tests(unittest.TestCase):
         self.assertIn("independent_pass", doc)
 
     def test_readme_overlay_and_test_count_current(self):
+        # 감사 28차: 옛 숫자(412)가 README 변경 이력에 남아 있어 하드코딩
+        # 대조가 통과하던 문제를 막는다. 문서의 현재 수치는 실제 테스트
+        # 수와 같아야 하고, 최종 점검 줄은 하나만 있어야 한다.
         readme = Path(ROOT, "README.md").read_text(encoding="utf-8")
         self.assertIn("`Ctrl+D` 고급 복사 트리거", readme)
-        self.assertIn("전체 테스트 412개", readme)
+        total = unittest.TestLoader().discover(
+            os.path.join(ROOT, "overlay", "tests")).countTestCases()
+        finals = re.findall(r"최종 점검: 전체 테스트 (\d+)개 통과", readme)
+        self.assertEqual(finals, [str(total)])
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 412개", doc)
-        self.assertIn("전체 테스트 412개", readme)
-        doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 412개", doc)
+        self.assertIn("현재 전체 %d개" % total, doc)
+        self.assertEqual(doc.count("실측 픽스처 전/후"), 1)
+        for key in ("combo", "badges", "combo_excluded_families"):
+            self.assertIn("`%s`" % key, doc)
+        # 실행법·기본 규칙 파일·필터 범위가 구현과 같아야 한다.
+        self.assertIn("rules/rules-scoring.json`을 우선", readme)
+        self.assertIn("`tools/`", readme)
+        self.assertNotIn("고가 통화만 강조", readme)
+        grader_src = Path(ROOT, "overlay", "poe2_grader.py").read_text(encoding="utf-8")
+        self.assertIn("rules-scoring.json 우선", grader_src)
+        self.assertIn("--gui", grader_src)
+        # 필터 헤더 클래스 수는 룰셋 클래스 수와 같아야 한다.
+        rules = json.loads(Path(ROOT, "rules", "rules-draft.json").read_text(encoding="utf-8"))
+        for fname in ("poe2-all-classes-endgame.filter",
+                      "poe2-all-classes-transition.filter"):
+            filt = Path(ROOT, "filters", fname).read_text(encoding="ascii")
+            self.assertIn("(%d CLASSES" % len(rules["classes"]), filt)
+        checklist = Path(ROOT, "docs", "audit-checklist.md").read_text(encoding="utf-8")
+        self.assertNotIn("착수 전 필수", checklist)
+        self.assertIn("미확인", checklist)
+        log = Path(ROOT, "docs", "c-false-negative-log.md").read_text(encoding="utf-8")
+        self.assertIn("거짓음성 / 거짓양성 / 분모", log)
+        self.assertIn("전체 옵션 원문 | 리그·매물 총수", log)
 
 
 class IntegrationEdgeAuditTests(GraderTestBase):

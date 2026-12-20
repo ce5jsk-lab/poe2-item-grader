@@ -9,11 +9,12 @@
   (`78(68-79)%`, `+34(30-39)`)는 매칭용으로 정리해 룰셋 패밀리와 연결한다.
 - 일반 Ctrl+C 포맷은 기존처럼 수치 밴드로 티어를 역추정하되, 겹치면 보수적(낮은 품질) 티어를 채택한다.
 - 가격을 단정하지 않고 시세 검색 전 1차 예선 역할만 한다.
-- 규칙 파일: ../rules/rules-draft.json (poe2db.tw/kr 1.0 데이터에서 생성한 초안)
+- 규칙 파일: 기본은 ../rules/rules-scoring.json 우선, 없으면 ../rules/rules-draft.json 폴백
 - 사용법:
-    python poe2_grader.py              # Tkinter GUI (클립보드 감시, Windows)
+    python poe2_grader.py              # Tkinter GUI (클립보드 감시 + Ctrl+D 리스너, Windows)
+    python poe2_grader.py --gui        # GUI 명시 실행
     python poe2_grader.py --stdin < item.txt   # 텍스트를 판정해 콘솔로 출력(테스트/디버그)
-    python poe2_grader.py --text "..."         # 문자열 하나 판정
+    python poe2_grader.py --text "..."         # 문자열 하나 판정 (--json 병행 가능)
     python poe2_grader.py --rules path/to/rules.json
 
 핵심 로직(파싱·매칭·등급)은 Tkinter 없이 import 가능하도록 분리되어 있다(단위 테스트는 overlay/tests/).
