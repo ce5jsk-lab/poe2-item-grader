@@ -41,16 +41,16 @@
 | `BaseSpirit` | **T1만** | 셉터·목걸이·갑옷 | 최고 스피릿 단독 빌드 문턱 |
 | `IncreaseSocketedGemLevel` | **T2 이하 (T1~T2)** | 무기·목걸이·투구 등 | 스킬 레벨은 T2도 단독 핵심 스탯 |
 
-### B. 짝 조건 경로 (`paired_core_gates` — 짝 존재 + 합산 30점 이상일 때만 B)
-짝 옵션 없이 단독으로만 붙거나, 짝이 있어도 합산 30점 미만이면 **C**로 막는다.
+### B. 짝 조건 경로 (`paired_core_gates` — 짝 존재 + 합산 30점 이상, 또는 나머지 코어만으로 30점 이상이면 통과)
+짝 옵션 없이 단독으로만 붙거나, 짝이 있어도 합산 30점 미만이면 **C**로 막는다. 단, 게이트 패밀리를 뺀 나머지 코어만으로 B컷 30점에 닿으면 독립 가치가 있어 짝 없이도 통과한다(감사 27차, `independent_pass`).
 | Family | 대상 티어 | 필수 짝 옵션 | 사유 |
 | --- | --- | --- | --- |
-| `MovementVelocity` | **T2** | 생명력 또는 저항 서포트 1줄+ | T2 이속 단독은 과탐, 생존/저항 짝+30점 이상일 때만 B |
+| `MovementVelocity` | **T2** | 생명력·저항·방어 계열(`BaseLocalDefences`·`DefencesPercent`·하이브리드 방어·ES) 1줄+ | T2 이속 단독은 과탐, 생존/저항/방어 짝+30점 이상일 때만 B |
 | `LocalPhysicalDamagePercent` | **T2** | 플랫 물리 / 공속 / 치명타 1줄+ | 곱할 짝 없는 물리% T2 단독 제외 |
 | `LocalIncreasedPhysicalDamagePercentAndAccuracyRating` | **T2** | 플랫 물리 / 공속 / 치명타 1줄+ | 곱할 짝 없는 물리% T2 단독 제외 |
 | `SpellDamage` | **T2** | 시전속도 / 주문치명 / 스킬레벨 1줄+ | 곱할 짝 없는 주문% T2 단독 제외 |
 | `WeaponCasterDamagePrefix` | **T2** | 시전속도 / 주문치명 / 스킬레벨 1줄+ | 곱할 짝 없는 주문% T2 단독 제외 |
-| `LocalIncreasedSpiritPercent` | **전체(T1 포함)** | 셉터 정신력/소환 코어 짝(`LocalIncreasedSpiritAndMana`·`MinionLife`·`PresenceRadius`·`IncreaseSocketedGemLevel`·`IncreasedCastSpeed`·`AllDamage`) 또는 `BaseSpirit` | 짝 없으면 T1(30점)이어도 C · 짝 있으면 총점대로 B/A/S |
+| `LocalIncreasedSpiritPercent` | **전체(T1 포함)** | 정신력 직접 짝 `BaseSpirit` 또는 `LocalIncreasedSpiritAndMana`만 | 짝 없으면 T1(30점)이어도 C · 짝 있으면 총점대로 B/A/S. `PresenceRadius`·`MinionLife`·`IncreaseSocketedGemLevel`·`IncreasedCastSpeed`·`AllDamage`는 짝이 아니다 |
 
 *(저항·생명력·방어% 단독은 전부 탈락 — 코어 2줄 이상 또는 코어+서포트 30점 이상 필요)*
 *(물리%·물리%+정확도·주문%·`SpellDamage`·`WeaponCasterDamagePrefix` T1 단독은 `apply_from_tier: 2` 라 게이트 대상이 아니라 일반 점수 판정(30점=B)이고, 단독 예외표에는 없다)*
@@ -73,10 +73,10 @@
 - `ReducedExtraDamageFromCrits` (공통 서포트): 타지 치명타 피해 감소 방어 특화
 
 ## 4. 엔진 반영 메모 (2026-12-19, 톰 — `af33ba2` 이후 룰 스키마 기준)
-- `overlay/poe2_grader.py` `compute_score` / `grade_with_allowlist`: `rules-scoring.json` 의 `grading.scoring.single_core_b_allowlist` 와 `paired_core_gates` 를 그대로 읽는다. 단독 예외는 코어 기여 레코드가 정확히 1개이고 허용 티어 이하면 C→B 승격, 짝 조건 게이트는 `apply_from_tier` 이상 티어의 패밀리가 코어일 때 `requires_any` 중 하나가 짝으로 기여(`credited>0`)하고 합산이 `min_score`(30) 이상일 때만 통과한다. 미통과는 `paired_gate_block` 으로 남기고 등급을 C로 막는다.
+- `overlay/poe2_grader.py` `compute_score` / `grade_with_allowlist`: `rules-scoring.json` 의 `grading.scoring.single_core_b_allowlist` 와 `paired_core_gates` 를 그대로 읽는다. 단독 예외는 코어 기여 레코드가 정확히 1개이고 허용 티어 이하면 C→B 승격, 짝 조건 게이트는 `apply_from_tier` 이상 티어의 패밀리가 코어일 때 `requires_any` 중 하나가 짝으로 기여(`credited>0`)하고 합산이 `min_score`(30) 이상이거나, 게이트 패밀리를 뺀 나머지 코어만으로 30점 이상(`independent_pass`, 감사 27차)이면 통과한다. 미통과는 `paired_gate_block` 으로 남기고 등급을 C로 막는다(별도 B 하한이 걸리면 최종 등급은 B 유지).
 - 원소 저항 상한·방어군 감쇠/상한·코어 저티어 상한·서포트 인정점 배분은 최대잔여법으로 정수 배분해 **기여점수 표시 합이 `score.total`·`resistance_cap.total`·`defence_cap.total` 과 정확히 일치**한다(저항 스택 보너스는 총점에 따로 가산).
 - 서포트 단독 경계 돌파 금지(`support_no_breakthrough_*`)는 `코어 + 저항 스택 보너스`를 코어 측 점수로 비교한다. 추가로 1-A의 `resistance_stack_s_gate`(보너스 제외 코어 < A컷 → 최대 A) 상한을 씌운다.
-- 실측 픽스처 전/후(`overlay/tests/test_poe2_grader.py`, 당시 총 98개 통과 — 현재 전체 269개):
+- 실측 픽스처 전/후(`overlay/tests/test_poe2_grader.py`, 당시 총 98개 통과 — 현재 전체 374개):
 
 | 픽스처 | 전(af33ba2) | 후 | 비고 |
 | --- | --- | --- | --- |

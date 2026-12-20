@@ -6882,6 +6882,32 @@ class Audit28NoSocketSlotAndCatalystQualityTests(GraderTestBase):
                 res = self._grade("반지", "호박 반지", extra)
                 self.assertEqual(res["grade"], "C")
                 self.assertIsNone(res["quality_floor"])
+class DocumentationConsistencyAudit19Tests(unittest.TestCase):
+    """감사 19차: 문서가 실제 짝 게이트·실행 방식을 그대로 적는지 고정한다."""
+
+    def test_scoring_doc_paired_gate_matches_rules(self):
+        doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
+        rules = json.loads(Path(ROOT, "rules", "rules-scoring.json").read_text(encoding="utf-8"))
+        gates = rules["grading"]["scoring"]["paired_core_gates"]
+        # 정신력% 짝은 직접 짝 2종뿐 — 문서가 PresenceRadius 등을 짝으로 적으면 안 된다.
+        self.assertEqual(
+            gates["LocalIncreasedSpiritPercent"]["requires_any"],
+            ["BaseSpirit", "LocalIncreasedSpiritAndMana"],
+        )
+        self.assertIn("`PresenceRadius`·`MinionLife`", doc)
+        self.assertIn("는 짝이 아니다", doc)
+        # 이동 속도 짝에는 방어 계열도 들어간다.
+        self.assertIn("BaseLocalDefences", gates["MovementVelocity"]["requires_any"])
+        self.assertIn("생명력·저항·방어 계열", doc)
+        # 감사 27차 독립 통과가 문서에 반영돼 있어야 한다.
+        self.assertIn("independent_pass", doc)
+
+    def test_readme_overlay_and_test_count_current(self):
+        readme = Path(ROOT, "README.md").read_text(encoding="utf-8")
+        self.assertIn("`Ctrl+D` 고급 복사 트리거", readme)
+        self.assertIn("전체 테스트 374개", readme)
+        doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
+        self.assertIn("현재 전체 374개", doc)
 
 
 if __name__ == "__main__":
