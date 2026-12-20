@@ -6251,10 +6251,20 @@ def _tablet_gate(uses):
 
 
 def _wt_entries(item):
-    """옵션 항목: Ctrl+Alt+C 그룹 우선, 없으면 아이템 레벨 섹션 다음 섹션 줄.
+    """옵션 항목: Ctrl+Alt+C 그룹 우선, 없으면 아이템 레벨 이후 전 섹션 줄.
 
     서판 접미어처럼 숫자 없는 옵션(추가 정수 등)도 Ctrl+C에서 잃지 않기 위해
     mod_lines가 아니라 섹션을 직접 읽는다.
+
+    감사 26차(거짓 음성): 표준 클립보드 순서는 아이템 레벨 뒤에 인챈트·
+    고정 속성 섹션이 먼저 오고 명시 옵션 섹션이 따로 붙는데, 기존 코드는
+    아이템 레벨 다음 섹션 하나만 읽어 명시 옵션 전체를 버렸다(보상 5줄
+    경로석이 인챈트 위험 줄만 채점돼 -3점 C, 고정 속성 섹션이 뒤에 온
+    서판이 0점 C). Ctrl+Alt+C에서도 인챈트 그룹은 mod_groups에 없어
+    보상 인챈트가 복사 방식에 따라 사라졌다. 아이템 레벨 이후 전 섹션을
+    수집하고, 그룹 경로에서는 그룹 밖 인챈트·고정 속성·명시 줄을 함께
+    넣어 복사 방식과 무관하게 같은 줄이 한 번씩만 채점되게 한다
+    (중복은 _dedupe_special_entries가 제거, 속성 줄은 분류 단계에서 제외).
     """
     groups = item.get("mod_groups") or []
     if groups:
@@ -6267,6 +6277,20 @@ def _wt_entries(item):
                     "tags": g.get("tags") or [],
                     "fractured": bool(g.get("fractured")),
                 })
+        # 인챈트·고정 속성 그룹은 mod_groups에 없고, 이름 없는 인챈트
+        # 헤더 아래 줄은 mod_lines에만 남는다. 보상/위험 채점에 이미
+        # 들어가는 줄이므로 하한이 아니라 여기서 한 번씩 수집한다.
+        for ln in (
+            list(item.get("enchant_lines") or [])
+            + list(item.get("implicit_lines") or [])
+            + list(item.get("mod_lines") or [])
+        ):
+            entries.append({
+                "line": strip_inline_ranges(strip_annotation(str(ln))),
+                "ranges": extract_inline_ranges(str(ln)),
+                "header_tier": None, "affix": None, "tags": [],
+                "fractured": False,
+            })
         return _dedupe_special_entries(entries)
     sections = item.get("sections") or []
     ilvl_idx = next(
@@ -6275,7 +6299,7 @@ def _wt_entries(item):
         None,
     )
     if ilvl_idx is not None and ilvl_idx + 1 < len(sections):
-        cand_sections = [sections[ilvl_idx + 1]]
+        cand_sections = sections[ilvl_idx + 1:]
     else:
         cand_sections = [
             sec for sec in sections

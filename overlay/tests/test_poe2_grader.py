@@ -5744,7 +5744,8 @@ class Audit18DedicatedSeparableFloorTests(GraderTestBase):
             "몬스터의 정확도 40% 증가\n--------\n타락함\n",
             self.rules,
         )
-        self.assertEqual(enchant["total_score"], 20)
+        # 감사 26차: 인챈트 섹션 뒤 명시 옵션(정확도 위험 -3)도 채점된다.
+        self.assertEqual(enchant["total_score"], 17)
         self.assertEqual(enchant["grade"], "C")
         self.assertIsNone(enchant["enchant_floor"])
 
@@ -6487,6 +6488,71 @@ class BoundaryAudit16Tests(unittest.TestCase):
         self.assertEqual(G._waystone_gate(8)[0], "B")
         self.assertEqual(G._waystone_gate(11)[0], "A")
         self.assertIsNone(G._waystone_gate(14)[0])
+
+
+class Audit26WaystoneTabletSectionTests(GraderTestBase):
+    """감사 26차: 경로석·서판이 인챈트·고정 속성 섹션 뒤 명시 옵션을 버렸다.
+
+    표준 클립보드 순서는 아이템 레벨 뒤에 인챈트·고정 속성 섹션이 먼저
+    오고 명시 옵션 섹션이 따로 붙는데, _wt_entries가 아이템 레벨 다음
+    섹션 하나만 읽어 보상 5줄 경로석이 인챈트 위험 줄만 채점돼 -3점
+    C(버림)였고, 고정 속성 섹션이 아이템 레벨 뒤에 온 서판은 0점
+    C였다. Ctrl+Alt+C에서도 인챈트 그룹은 mod_groups에 없어 보상
+    인챈트가 복사 방식에 따라 사라졌다(감사 18차의 "인챈트는 보상
+    점수에 이미 들어간다" 전제가 깨짐). 전 섹션·그룹 밖 줄을 수집해
+    복사 방식과 무관하게 같은 줄이 한 번씩만 채점되게 한다.
+    """
+
+    def test_waystone_enchant_section_before_explicit(self):
+        res = G.grade_item(
+            "아이템 종류: 경로석\n희귀도: 희귀\n불타는 경로석\n--------\n"
+            "경로석 등급: 15\n몬스터 레벨: 79\n부활 횟수: 1\n--------\n"
+            "아이템 레벨: 79\n--------\n"
+            "몬스터의 정확도 40% 증가 (인챈트)\n--------\n"
+            "이 지역에서 발견하는 아이템의 희귀도 18% 증폭\n"
+            "이 지역에서 발견하는 아이템의 수량 12% 증폭\n"
+            "무리 규모 10% 증폭\n"
+            "마법 및 희귀 몬스터 28% 증폭\n"
+            "지역에서 발견하는 경로석 250% 증폭\n--------\n타락함\n",
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["total_score"], 93)
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_tablet_implicit_section_after_ilvl(self):
+        res = G.grade_item(
+            "아이템 종류: 서판\n희귀도: 희귀\n시험 서판\n--------\n"
+            "아이템 레벨: 82\n--------\n"
+            "지도에 균열 추가\n잔여 횟수 10회\n--------\n"
+            "이 지역에서 발견하는 아이템의 희귀도 15% 증폭\n"
+            "지도에 무작위 속성 2개 추가\n",
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["total_score"], 90)
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_waystone_enchant_counted_in_ctrl_alt_c(self):
+        # 인챈트 보상 줄은 Ctrl+C·Ctrl+Alt+C 모두 한 번만 채점된다.
+        for enchant_block in (
+            "{ 인챈트 속성 부여 }\n"
+            "이 지역에서 발견하는 아이템의 수량 12% 증폭\n",
+            "이 지역에서 발견하는 아이템의 수량 12% 증폭 (인챈트)\n",
+        ):
+            with self.subTest(enchant_block=enchant_block):
+                res = G.grade_item(
+                    "아이템 종류: 경로석\n희귀도: 희귀\n불타는 경로석\n"
+                    "--------\n경로석 등급: 15\n--------\n"
+                    "아이템 레벨: 79\n--------\n"
+                    + enchant_block
+                    + "--------\n"
+                    "{ 접두어 속성 부여 \"시험\" (등급: 1) }\n"
+                    "몬스터의 정확도 40% 증가\n",
+                    self.rules,
+                )
+                self.assertEqual(res["total_score"], 17)
+                self.assertEqual(res["score"]["reward_points"], 20)
 
 
 if __name__ == "__main__":
