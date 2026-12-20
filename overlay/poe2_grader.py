@@ -4244,7 +4244,7 @@ def grade_item(raw_text, rules):
         # 점수는 그대로 두고 B(시세 검색 후보) 하한만 적용한다.
         score_state["unmatched_floor"] = None
         score_state["implicit_floor"] = None
-        valuable_unmatched = _valuable_unknown_lines(unmatched)
+        valuable_unmatched = _valuable_unknown_lines(out.get("unmatched_mods") or unmatched)
         if grade == "C" and rarity in ("rare", "magic") and valuable_unmatched:
             grade = "B"
             score_state["unmatched_floor"] = valuable_unmatched
@@ -4562,6 +4562,14 @@ def grade_item(raw_text, rules):
         elif not any("제작" in a for a in actions):
             actions = actions + ["제작 베이스로 보관 — 빈 칸 제작 판단"]
 
+    # 거짓 음성 최종 하한(감사): 추가 투사체/추가 화살 핵심 옵션이나 가치 있는
+    # 미해석 옵션이 있으면 C(버림)로 내리지 않는다.
+    if grade == "C" and not blocked:
+        fams = {m.get("family") for m in matches}
+        if canonical == "Bows" and fams & {"AdditionalArrows"}:
+            grade = "B"
+            reasons.append("거짓 음성 하한: 추가 투사체/가치 미해석 옵션 — 최대 C 금지, B 하한")
+            actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
     # --- 타락/분열 배지 분리 (X 등급 덮어쓰기 없음 — 등급은 아이템 자체 가치 유지) ---
     out["grade"] = grade
     base_label = GRADE_LABELS_UI.get(
