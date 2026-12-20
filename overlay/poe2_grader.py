@@ -1994,6 +1994,103 @@ SLOT_AFFIX_GATE_ALIASES = {
 # 코드 쪽 보완 매처를 따로 두지 않는다.
 
 
+def _is_finite_number(value):
+    """JSON 숫자이되 bool·NaN·Infinity가 아닌 값인지.
+
+    설정 파일의 ``true``가 1점으로, ``NaN`` 컷이 비교를 전부 거짓으로
+    만드는 식의 조용한 오판정을 막는다.
+    """
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
+def _config_number(value, default):
+    return float(value) if _is_finite_number(value) else float(default)
+
+
+def _config_str_list(value):
+    """설정 패밀리 목록 정규화: 문자열 하나는 1개 목록, 그 외 비목록은 빈 목록.
+
+    문자열을 그대로 set()에 넣으면 글자 단위로 쪼개져 코어 패밀리가
+    통째로 사라지는 오판정이 되므로 여기서 막는다.
+    """
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [x for x in value if isinstance(x, str) and x]
+    return []
+
+
+def _copy_config_value(value):
+    if isinstance(value, dict):
+        return {k: _copy_config_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_copy_config_value(v) for v in value]
+    return value
+
+
+def _sanitize_config_value(default, value):
+    """기본값 구조를 템플릿으로 설정값을 정제한다(타입이 어긋난 항목은 기본값 유지).
+
+    오버레이 실행·설정 오류 경로 재점검: 최상위 타입만 검사하면
+    ``cuts.S="bad"``·``core_points.1="bad"`` 같은 중첩 오타가 판정
+    도중 ValueError로 터졌다. dict는 기본값 위에 유효한 항목만 덮고,
+    숫자 표(family_weights 등)의 새 키는 유한 숫자일 때만 받는다.
+    """
+    if isinstance(default, bool):
+        return value if isinstance(value, bool) else default
+    if _is_finite_number(default):
+        return value if _is_finite_number(value) else default
+    if isinstance(default, str):
+        return value if isinstance(value, str) else default
+    if isinstance(default, list):
+        if default and isinstance(default[0], dict):
+            if not isinstance(value, list):
+                return _copy_config_value(default)
+            return [
+                _sanitize_config_value(default[0], item)
+                for item in value
+                if isinstance(item, dict)
+            ]
+        if default and all(isinstance(x, str) for x in default):
+            if isinstance(value, (str, list, tuple)):
+                return _config_str_list(value)
+            return list(default)
+        if default and all(_is_finite_number(x) for x in default):
+            if (
+                isinstance(value, list)
+                and value
+                and all(_is_finite_number(x) for x in value)
+            ):
+                return list(value)
+            return list(default)
+        return _copy_config_value(value) if isinstance(value, list) else _copy_config_value(default)
+    if isinstance(default, dict):
+        if not isinstance(value, dict):
+            return _copy_config_value(default)
+        merged = _copy_config_value(default)
+        default_values = list(default.values())
+        for key, item in value.items():
+            if not isinstance(key, str):
+                continue
+            if key in default:
+                merged[key] = _sanitize_config_value(default[key], item)
+            elif default_values and all(_is_finite_number(x) for x in default_values):
+                if _is_finite_number(item):
+                    merged[key] = item
+            elif default_values and all(isinstance(x, str) for x in default_values):
+                if isinstance(item, str):
+                    merged[key] = item
+            elif default_values and all(isinstance(x, dict) for x in default_values):
+                if isinstance(item, dict):
+                    merged[key] = _sanitize_config_value(default_values[0], item)
+        return merged
+    return value
+
+
 class RulesLoadError(ValueError):
     """규칙(설정) 파일을 읽을 수 없거나 구조가 잘못됐을 때."""
 
@@ -2011,6 +2108,35 @@ class Rules:
         for canonical, meta in classes.items():
             if not isinstance(meta, dict) or not isinstance(meta.get("variants"), dict) or not meta["variants"]:
                 raise RulesLoadError("규칙 파일 클래스 %r 에 variants 객체가 없습니다" % (canonical,))
+            # 핵심 데이터(families/tiers)는 판정 도중 KeyError·AttributeError로
+            # 터지지 않게 로드 시점에 구조를 확정한다. archetypes·top_bases 같은
+            # 선택 설정은 사용 지점에서 정제해 기본 동작으로 떨어진다.
+            for slug, variant in meta["variants"].items():
+                if not isinstance(variant, dict) or not isinstance(variant.get("families"), dict):
+                    raise RulesLoadError(
+                        "규칙 파일 클래스 %r 변형 %r 에 families 객체가 없습니다"
+                        % (canonical, slug)
+                    )
+                for family, spec in variant["families"].items():
+                    if not isinstance(spec, dict) or not isinstance(spec.get("tiers"), list) or not spec["tiers"]:
+                        raise RulesLoadError(
+                            "규칙 파일 클래스 %r 변형 %r 패밀리 %r 에 tiers 목록이 없습니다"
+                            % (canonical, slug, family)
+                        )
+                    for tier in spec["tiers"]:
+                        if (
+                            not isinstance(tier, dict)
+                            or not _is_finite_number(tier.get("tier"))
+                            or not _is_finite_number(tier.get("ilvl"))
+                            or not isinstance(tier.get("kr"), str)
+                            or not tier["kr"]
+                            or (tier.get("en") is not None and not isinstance(tier.get("en"), str))
+                            or (tier.get("weight") is not None and not _is_finite_number(tier.get("weight")))
+                        ):
+                            raise RulesLoadError(
+                                "규칙 파일 클래스 %r 변형 %r 패밀리 %r 티어 항목 구조가 잘못됐습니다"
+                                % (canonical, slug, family)
+                            )
         self.data = data
         self.classes = classes
         self.class_index = class_index
@@ -2018,10 +2144,7 @@ class Rules:
         for canonical, meta in self.class_index.items():
             if not isinstance(meta, dict):
                 continue
-            aliases = meta.get("aliases")
-            if not isinstance(aliases, list):
-                aliases = []
-            for a in aliases + [canonical, meta.get("name_kr", "")]:
+            for a in _config_str_list(meta.get("aliases")) + [canonical, meta.get("name_kr", "")]:
                 if a and isinstance(a, str):
                     self._alias[self._norm(a)] = canonical
         self._matcher_cache = {}
@@ -2033,7 +2156,11 @@ class Rules:
 
     @classmethod
     def load(cls, path=None):
-        target = path or DEFAULT_RULES
+        if path is not None and (
+            not isinstance(path, (str, bytes, os.PathLike)) or not path
+        ):
+            raise RulesLoadError("규칙 파일 경로가 잘못됐습니다: %r" % (path,))
+        target = path if path is not None else DEFAULT_RULES
         try:
             # utf-8-sig: 윈도우 메모장 등으로 저장해 BOM이 붙은 설정 파일도 읽는다.
             with open(target, encoding="utf-8-sig") as f:
@@ -2059,7 +2186,7 @@ class Rules:
             raise RulesLoadError("%s: %s" % (target, exc)) from None
 
     def canonical_class(self, raw_class):
-        if not raw_class:
+        if not raw_class or not isinstance(raw_class, str):
             return None
         return self._alias.get(self._norm(raw_class))
 
@@ -2074,11 +2201,14 @@ class Rules:
         variants = meta["variants"]
         if len(variants) == 1:
             return next(iter(variants.keys())), True
-        texts = [item.get("name") or "", item.get("base") or ""] + [x for x in (item.get("header_lines") or [])]
-        joined = " | ".join(t for t in texts if t)
+        texts = [item.get("name") or "", item.get("base") or ""] + [
+            x for x in (item.get("header_lines") or []) if isinstance(x, str)
+        ]
+        joined = " | ".join(t for t in texts if isinstance(t, str) and t)
         joined_low = self._norm(joined)
         for slug, v in variants.items():
-            for name, info in v.get("base_names", {}).items():
+            base_names = v.get("base_names") if isinstance(v, dict) else None
+            for name in base_names if isinstance(base_names, dict) else ():
                 key = self._norm(name)
                 if key and key in joined_low:
                     return slug, True
@@ -2897,9 +3027,11 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
 # ---------------------------------------------------------------------------
 def _combo_ok(combo, matched_by_family, max_tier):
     """combo 의 각 요구 패밀리가 매칭돼 있고, 그 중 최고 티어가 max_tier 이하인지."""
+    if not isinstance(combo, dict) or not isinstance(combo.get("families"), list):
+        return None
     got = []
     for req in combo["families"]:
-        opts = req if isinstance(req, list) else [req]
+        opts = _config_str_list(req)
         hit = None
         for o in opts:
             m = matched_by_family.get(o)
@@ -2913,22 +3045,29 @@ def _combo_ok(combo, matched_by_family, max_tier):
 
 
 def _standalone_hit(standalone_list, matched_by_family):
-    for s in standalone_list or []:
+    if not isinstance(standalone_list, list):
+        return None, None
+    for s in standalone_list:
+        if not isinstance(s, dict) or not isinstance(s.get("family"), str):
+            continue
         m = matched_by_family.get(s["family"])
         if m and (m.get("slot_provisional") or m.get("slot_gate_excluded")):
             # 슬롯 게이트의 미확정 고득점 제외·조합 무효 패밀리는 단독 승격하지 않는다.
             continue
         # 단독 핵심 C 금지 티어 하한: 규칙표가 더 느슨해도 T1~T2만 효력
-        if m and m["tier"] <= min(2, int(s.get("tier", 1))):
+        if m and m["tier"] <= min(2, int(_config_number(s.get("tier", 1), 1))):
             return s, m
     return None, None
 
 
 def _find_essence_offer(class_rules, matched_by_family):
     """아직 없는 코어 패밀리 중 에센스로 확정 가능한 첫 후보."""
-    for offer in class_rules.get("essence_offers", []):
+    offers = class_rules.get("essence_offers") if isinstance(class_rules, dict) else None
+    for offer in offers if isinstance(offers, list) else ():
+        if not isinstance(offer, dict):
+            continue
         fam = offer.get("family")
-        if fam and fam not in matched_by_family:
+        if isinstance(fam, str) and fam and fam not in matched_by_family:
             return offer
     return None
 
@@ -3596,12 +3735,7 @@ def is_hold_class(item_class):
 
 def merge_scoring_config(rules=None):
     """DEFAULT_SCORING 에 rules 의 `grading.scoring`(또는 `scoring`) 설정을 덮어쓴다."""
-    cfg = {k: (v.copy() if isinstance(v, (dict, list)) else v) for k, v in DEFAULT_SCORING.items()}
-    # 2단계 표 3종은 raw 병합 때 한 번만 복사한다(성능·메모리 재점검).
-    # 여기서 먼저 복사하면 병합 분기가 다시 복사해 같은 표를 두 번 만든다.
-    cfg["slot_family_weights"] = {}
-    cfg["slot_cuts"] = {}
-    cfg["archetype_common"] = {}
+    cfg = {k: _copy_config_value(v) for k, v in DEFAULT_SCORING.items()}
     raw = None
     if rules is not None and isinstance(getattr(rules, "data", None), dict):
         grading = rules.data.get("grading")
@@ -3611,9 +3745,31 @@ def merge_scoring_config(rules=None):
             raw = rules.data.get("scoring")
     if isinstance(raw, dict):
         for k, v in raw.items():
-            if k in ("single_core_b_allowlist", "paired_core_gates") and isinstance(v, (dict, list)):
-                # 예외표·짝 조건 게이트 표는 통째로 덮어쓴다(중간에 빈 표로 끌 수도 있게).
-                cfg[k] = dict(v) if isinstance(v, dict) else list(v)
+            if k == "single_core_b_allowlist":
+                # 예외표는 통째로 덮어쓴다(빈 표로 끌 수도 있게). 값이 숫자가
+                # 아닌 항목은 버리고, 표 자체가 깨졌으면 기본 예외표를 유지한다.
+                if isinstance(v, dict):
+                    cfg[k] = {
+                        family: int(max_tier)
+                        for family, max_tier in v.items()
+                        if isinstance(family, str) and _is_finite_number(max_tier)
+                    }
+                elif isinstance(v, list) and not v:
+                    cfg[k] = {}
+            elif k == "paired_core_gates":
+                if isinstance(v, dict):
+                    gates = {}
+                    for family, spec in v.items():
+                        if not isinstance(family, str) or not isinstance(spec, dict):
+                            continue
+                        gates[family] = {
+                            "apply_from_tier": int(_config_number(spec.get("apply_from_tier", 1), 1)),
+                            "requires_any": _config_str_list(spec.get("requires_any")),
+                            "min_score": _config_number(spec.get("min_score", 30), 30),
+                        }
+                    cfg[k] = gates
+                elif isinstance(v, list) and not v:
+                    cfg[k] = {}
             elif k == "archetype_common" and isinstance(v, dict):
                 merged = {
                     key: list((DEFAULT_SCORING.get(k) or {}).get(key) or [])
@@ -3621,67 +3777,47 @@ def merge_scoring_config(rules=None):
                 }
                 for key in merged:
                     seen = set(merged[key])
-                    for family in v.get(key) or []:
+                    for family in _config_str_list(v.get(key)):
                         if family not in seen:
                             seen.add(family)
                             merged[key].append(family)
                 cfg[k] = merged
             elif k in ("slot_family_weights", "slot_cuts") and isinstance(v, dict):
                 # 슬롯→패밀리 2단계 표라 슬롯 단위로 통째 교체하지 않고 패밀리 단위로 덮는다.
+                # 값이 숫자가 아닌 항목은 기본 가중치·컷을 유지한다(조용한 점수 변동 방지).
                 merged = {slot: dict(w) for slot, w in (DEFAULT_SCORING.get(k) or {}).items()}
                 for slot, weights in v.items():
-                    if isinstance(weights, dict):
-                        merged.setdefault(slot, {}).update(weights)
+                    if not isinstance(slot, str) or not isinstance(weights, dict):
+                        continue
+                    target = merged.setdefault(slot, {})
+                    for family, weight in weights.items():
+                        if isinstance(family, str) and _is_finite_number(weight):
+                            target[family] = weight
                 cfg[k] = merged
-            elif isinstance(v, dict) and isinstance(cfg.get(k), dict):
-                merged = dict(cfg[k])
-                merged.update(v)
-                cfg[k] = merged
-            elif isinstance(v, list) and isinstance(cfg.get(k), list):
-                cfg[k] = list(v)
-            elif k in cfg and type(v) is not type(cfg[k]) and not (
-                isinstance(v, (int, float)) and isinstance(cfg[k], (int, float))
-                and not isinstance(v, bool) and not isinstance(cfg[k], bool)
-            ):
-                # 설정 파일 타입이 어긋난 값(예: cuts="bad")은 판정 중 크래시
-                # 대신 무시하고 기본값을 유지한다.
-                continue
+            elif k in DEFAULT_SCORING:
+                # 중첩 항목까지 기본값 구조로 정제한다(cuts.S·core_points.1 등).
+                cfg[k] = _sanitize_config_value(DEFAULT_SCORING[k], v)
             else:
                 cfg[k] = v
-    if not cfg["slot_family_weights"]:
-        cfg["slot_family_weights"] = {
-            slot: dict(w) for slot, w in (DEFAULT_SCORING.get("slot_family_weights") or {}).items()
-        }
-    if not cfg["slot_cuts"]:
-        cfg["slot_cuts"] = {
-            slot: dict(c) for slot, c in (DEFAULT_SCORING.get("slot_cuts") or {}).items()
-        }
-    if not cfg["archetype_common"]:
-        cfg["archetype_common"] = {
-            key: list((DEFAULT_SCORING.get("archetype_common") or {}).get(key) or [])
-            for key in ("core_families", "support_families", "dead_families")
-        }
     return cfg
 
 
 def _tier_points(table, tier, default=None):
     if not isinstance(table, dict):
         return default
-    if tier in table:
-        return float(table[tier])
-    key = str(tier)
-    if key in table:
-        return float(table[key])
+    for key in (tier, str(tier)):
+        if key in table:
+            return float(table[key]) if _is_finite_number(table[key]) else default
     return default
 
 
 def support_credit(core_score, support_sum, ratio=0.6):
     """서포트 인정점 = min(서포트 합, 코어 점수 × ratio). 코어 0이면 0(연속식)."""
-    core_score = float(core_score or 0.0)
-    support_sum = float(support_sum or 0.0)
+    core_score = _config_number(core_score, 0.0)
+    support_sum = _config_number(support_sum, 0.0)
     if core_score <= 0 or support_sum <= 0:
         return 0.0
-    return min(support_sum, core_score * float(ratio))
+    return min(support_sum, core_score * _config_number(ratio, 0.6))
 
 
 def _round_half_up(v):
@@ -3693,7 +3829,7 @@ def _round_half_up(v):
     부동소수점 오차로 54.49999999999999가 되면 경계에서 떨어진다.
     1e-9 허용오차를 둬 합산 오차만 흡수하고, 54.499999(1e-6 아래)처럼
     실제로 경계 아래인 값은 그대로 떨어뜨린다."""
-    v = float(v or 0.0)
+    v = _config_number(v, 0.0)
     if v >= 0:
         return int(math.floor(v + 0.5 + 1e-9))
     return int(math.ceil(v - 0.5 - 1e-9))
@@ -3703,30 +3839,34 @@ def _round_half_up_places(v, places=1):
     """소수 places 자리 0.5 올림(표시·DPS 경계용). round()/%.1f의
     은행가 반올림·이진 표현 때문에 199.95가 199.9로 떨어져 무기 DPS
     상한(200) 경계 동작이 값마다 달라지는 것을 막는다."""
-    scale = 10 ** int(places)
-    return _round_half_up(float(v or 0.0) * scale) / scale
+    scale = 10 ** int(_config_number(places, 1))
+    return _round_half_up(_config_number(v, 0.0) * scale) / scale
 
 
 def grade_from_total(total, cuts=None):
     """총점 → 점수제 등급(S/A/B/C). 표시 총점(반올림 정수)과 같은 값으로 판정한다."""
-    cuts = cuts or DEFAULT_SCORING["cuts"]
-    t = float(_round_half_up(total))
-    if t >= float(cuts.get("S", 70)):
+    if not isinstance(cuts, dict):
+        cuts = DEFAULT_SCORING["cuts"]
+    t = float(_round_half_up(_config_number(total, 0.0)))
+    if t >= _config_number(cuts.get("S", 70), 70):
         return "S"
-    if t >= float(cuts.get("A", 55)):
+    if t >= _config_number(cuts.get("A", 55), 55):
         return "A"
-    if t >= float(cuts.get("B", 30)):
+    if t >= _config_number(cuts.get("B", 30), 30):
         return "B"
     return "C"
 
 
 def cuts_for_slot(cfg=None, canonical=None):
     """슬롯별 등급 컷. 슬롯 표에 있으면 그 값을, 없으면 전역 cuts를 쓴다."""
-    cfg = cfg or merge_scoring_config(None)
-    base = dict(cfg.get("cuts") or DEFAULT_SCORING["cuts"])
-    slot = (cfg.get("slot_cuts") or {}).get(canonical)
+    cfg = cfg if isinstance(cfg, dict) else merge_scoring_config(None)
+    base = _sanitize_config_value(DEFAULT_SCORING["cuts"], cfg.get("cuts"))
+    slot_cuts = cfg.get("slot_cuts")
+    slot = slot_cuts.get(canonical) if isinstance(slot_cuts, dict) else None
     if isinstance(slot, dict):
-        base.update(slot)
+        for grade, cut in slot.items():
+            if grade in base and _is_finite_number(cut):
+                base[grade] = cut
     return base
 
 def _allocate_rounded(weights, target, step=1.0):
@@ -3879,17 +4019,31 @@ def compute_defence_header(text):
     return out or None
 
 
+def _sanitized_ilvl_cut(variant):
+    """변형 ilvl_cut에서 숫자 컷만 남긴다(깨진 값은 컷 없음으로)."""
+    raw = variant.get("ilvl_cut") if isinstance(variant, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        key: raw[key]
+        for key in ("core_t1", "core_t2")
+        if _is_finite_number(raw.get(key))
+    }
+
+
 def defence_base_ratio(header, top_bases):
     """헤더 방어 수치 ÷ 상위 베이스 최대 방어 수치(스탯별 평균 비율). 모르면 None.
 
     헤더 수치는 옵션·퀄리티가 반영된 값이라 비율이 1을 넘을 수 있다.
     낮은 베이스는 방어% 옵션이 붙어도 절대 수치가 낮게 남아 여기서 걸린다.
     """
-    if not header or not top_bases:
+    if not isinstance(header, dict) or not header or not isinstance(top_bases, list):
         return None
     refs = {}
     for base in top_bases:
-        for prop in base.get("properties") or []:
+        if not isinstance(base, dict):
+            continue
+        for prop in _config_str_list(base.get("properties")):
             if ":" not in prop:
                 continue
             label, val = prop.split(":", 1)
@@ -3902,7 +4056,7 @@ def defence_base_ratio(header, top_bases):
     ratios = [
         header[k] / refs[k]
         for k in header
-        if k != "block_chance" and refs.get(k, 0) > 0
+        if k != "block_chance" and refs.get(k, 0) > 0 and _is_finite_number(header[k])
     ]
     if not ratios:
         return None
@@ -3934,37 +4088,40 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
       requires_any 중 하나가 짝으로 기여(credited>0)하고 합산이 min_score 이상이면 통과,
       아니면 paired_gate_block 으로 남겨 grade_with_allowlist 가 C로 막는다.
     """
-    cfg = cfg or merge_scoring_config(None)
-    core_set = set(core_families or []) | EXTRA_CORE_FAMILIES
-    sup_set = set(support_families or [])
+    cfg = cfg if isinstance(cfg, dict) and cfg else merge_scoring_config(None)
+    core_set = set(_config_str_list(core_families)) | EXTRA_CORE_FAMILIES
+    sup_set = set(_config_str_list(support_families))
     # 패밀리별 가치 가중치 + 역할 강등(코어→서포트). 가중치는 티어 배점에 곱한다.
-    family_weights = cfg.get("family_weights") or {}
+    family_weights = cfg.get("family_weights")
+    family_weights = family_weights if isinstance(family_weights, dict) else {}
     # 가이드 기반 슬롯별 가중치: canonical 슬롯 표에 있으면 전역 가중치보다 우선한다.
-    slot_weights = (cfg.get("slot_family_weights") or {}).get(canonical) or {}
-    role_demotions = cfg.get("role_demotions") or {}
+    slot_table = cfg.get("slot_family_weights")
+    slot_weights = slot_table.get(canonical) if isinstance(slot_table, dict) else None
+    slot_weights = slot_weights if isinstance(slot_weights, dict) else {}
+    role_demotions = cfg.get("role_demotions")
+    role_demotions = role_demotions if isinstance(role_demotions, dict) else {}
 
     def _weight_value(raw):
-        try:
-            # 가중치는 티어 배점의 할인율이다. rules 오타(예: 8.5)가 등급을
-            # 폭주시키지 않도록 0~1로 제한한다.
-            return min(1.0, max(0.0, float(raw)))
-        except (TypeError, ValueError):
+        if not _is_finite_number(raw):
             return 1.0
+        # 가중치는 티어 배점의 할인율이다. rules 오타(예: 8.5)가 등급을
+        # 폭주시키지 않도록 0~1로 제한한다.
+        return min(1.0, max(0.0, float(raw)))
 
     def _weight(fam):
         if fam in slot_weights:
             return _weight_value(slot_weights[fam])
         return _weight_value(family_weights.get(fam, 1.0))
-    dead_set = set(dead_families or []) | ALWAYS_DEAD_FAMILIES
-    res_set = set(cfg.get("resistance_families") or [])
+    dead_set = set(_config_str_list(dead_families)) | ALWAYS_DEAD_FAMILIES
+    res_set = set(_config_str_list(cfg.get("resistance_families")))
     # 상한 대상은 원소 저항만. 구버전 rules 에 resistance_cap_families 가 없으면
     # resistance_families 에서 카오스만 빼서 같은 동작을 보장한다.
-    cap_families = cfg.get("resistance_cap_families")
+    cap_families = _config_str_list(cfg.get("resistance_cap_families"))
     if cap_families:
         res_cap_set = set(cap_families)
     else:
         res_cap_set = res_set - {"ChaosResistance"}
-    def_set = set(cfg.get("defence_families") or [])
+    def_set = set(_config_str_list(cfg.get("defence_families")))
 
     by_family = {}
     skill_level_matches = []
@@ -4009,7 +4166,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         )
         record_sources.append(m)
 
-    low_from = int(cfg.get("core_low_from_tier", 5))
+    low_from = int(_config_number(cfg.get("core_low_from_tier", 5), 5))
     core_high_recs = []
     core_low = []
     sup_recs = []
@@ -4051,7 +4208,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
                 rec["demoted_from"] = "core"
             pts = _tier_points(cfg.get("support_points"), tier)
             if pts is None or tier >= low_from:
-                pts = float(cfg.get("support_low_default", 2))
+                pts = _config_number(cfg.get("support_low_default", 2), 2)
             rec["base_points"] = pts
             rec["points"] = round(pts * rec["weight"], 4)
             sup_recs.append(rec)
@@ -4060,17 +4217,17 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
 
     # ② 코어 저티어(T5 이하): 줄마다 감쇠 + 합산 상한
     core_low.sort(key=lambda r: (r["tier"], r["family"]))
-    decay = list(cfg.get("core_low_decay") or [1.0])
+    decay = _sanitize_config_value(DEFAULT_SCORING["core_low_decay"], cfg.get("core_low_decay"))
     weighted = []
     for i, rec in enumerate(core_low):
         base = _tier_points(cfg.get("core_low_points"), rec["tier"])
         if base is None:
-            base = float(cfg.get("core_low_default", 3))
+            base = _config_number(cfg.get("core_low_default", 3), 3)
         rec["base_points"] = float(base)
         w = float(decay[min(i, len(decay) - 1)])
         weighted.append(float(base) * rec.get("weight", 1.0) * w)
     raw_low = sum(weighted)
-    cap_low = float(cfg.get("core_low_cap", 8.0))
+    cap_low = _config_number(cfg.get("core_low_cap", 8.0), 8.0)
     scale_low = (cap_low / raw_low) if (raw_low > cap_low and raw_low > 0) else 1.0
     low_credited = (
         _allocate_rounded(weighted, cap_low, 1.0) if scale_low < 1.0 else [wv * scale_low for wv in weighted]
@@ -4081,12 +4238,10 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
 
     # ②-a 방어 이중 계산 축소: 방어군 매칭 줄 중 최고 점수 1줄만 풀점수(1.0x), 나머지는 defence_decay(0.5x)
     # 감쇠 → 감쇠 후 합산이 defence_cap(45)을 넘으면 최대잔여법(정수)으로 45에 맞춰 상한한다.
-    def_decay = cfg.get("defence_decay", 0.5)
-    try:
-        def_decay = float(def_decay)
-    except (TypeError, ValueError):
-        def_decay = 0.5
+    def_decay = _config_number(cfg.get("defence_decay", 0.5), 0.5)
     def_cap = cfg.get("defence_cap")
+    if def_cap is not None and not _is_finite_number(def_cap):
+        def_cap = DEFAULT_SCORING["defence_cap"]
     def_recs = [
         r
         for r in records
@@ -4170,6 +4325,8 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     # ②-b 원소 저항 합산 상한: 코어/서포트를 불문하고 원소 저항 패밀리 기여점 합을 cap 이하로 비례 축소.
     # 카오스 저항은 상한 밖 — 티어 점수 그대로 기여한다.
     res_cap = cfg.get("resistance_cap")
+    if res_cap is not None and not _is_finite_number(res_cap):
+        res_cap = DEFAULT_SCORING["resistance_cap"]
     res_recs = [
         r
         for r in records
@@ -4217,12 +4374,11 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
 
     # ②-d 저항 스택 보너스(확정 #253~#263, 카오스 분리): 룬 제외·고정 속성·인챈트 포함 **원소** 저항 합계 기준 2단계(+20/+10).
     # 카오스는 상한 밖 풀점수를 받으므로 스택 총합에서 제외한다(이중 보상 방지).
-    stack_cfg = cfg.get("resistance_stack_bonus") or {}
-    if not isinstance(stack_cfg, dict):
-        stack_cfg = {}
+    stack_cfg = _sanitize_config_value(
+        DEFAULT_SCORING["resistance_stack_bonus"], cfg.get("resistance_stack_bonus")
+    )
     stack_enabled = bool(stack_cfg.get("enabled", True))
-    raw_tiers = stack_cfg.get("tiers") or []
-    stack_tiers = [dict(t) for t in raw_tiers if isinstance(t, dict)]
+    stack_tiers = [dict(t) for t in stack_cfg.get("tiers") or []]
     stack_totals = {}
     stack_total = 0.0
     stack_grand_total = 0.0
@@ -4232,17 +4388,15 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     stack_tier_hit = None
     if isinstance(resistance_totals, dict):
         for k in ("fire", "cold", "lightning", "chaos"):
-            stack_totals[k] = round(float(resistance_totals.get(k) or 0.0), 4)
+            stack_totals[k] = round(_config_number(resistance_totals.get(k), 0.0), 4)
         # 스택 총합 = 원소 저항합(화염+냉기+번개). 카오스 포함 총합(total)은 표시용으로만 남긴다.
         stack_total = round(
             stack_totals.get("fire", 0.0) + stack_totals.get("cold", 0.0) + stack_totals.get("lightning", 0.0),
             4,
         )
         stack_grand_total = round(
-            float(
-                resistance_totals.get("total")
-                if resistance_totals.get("total") is not None
-                else sum(stack_totals.values())
+            _config_number(
+                resistance_totals.get("total"), sum(stack_totals.values())
             ),
             4,
         )
@@ -4252,17 +4406,17 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
                 stack_max_single = stack_totals[k]
                 stack_max_element = k
     if stack_enabled and stack_tiers and (stack_total > 0 or stack_max_single > 0):
-        for spec in sorted(stack_tiers, key=lambda s: -float(s.get("bonus", 0))):
-            min_total = float(spec.get("min_total", 1e9))
-            min_single = float(spec.get("min_single", 1e9))
+        for spec in sorted(stack_tiers, key=lambda s: -_config_number(s.get("bonus", 0), 0)):
+            min_total = _config_number(spec.get("min_total", 1e9), 1e9)
+            min_single = _config_number(spec.get("min_single", 1e9), 1e9)
             if stack_total >= min_total or stack_max_single >= min_single:
-                stack_bonus = int(spec.get("bonus", 0))
+                stack_bonus = int(_config_number(spec.get("bonus", 0), 0))
                 stack_tier_hit = spec
                 break
     resistance_stack_bonus = {
         "enabled": stack_enabled,
         "applied": bool(stack_bonus > 0),
-        "tier": int(stack_tier_hit.get("tier", 0)) if stack_tier_hit else 0,
+        "tier": int(_config_number(stack_tier_hit.get("tier", 0), 0)) if stack_tier_hit else 0,
         "bonus": stack_bonus,
         "basis": "rune_excluded_enchant_included_elemental_only",
         "exclude_runes": bool(stack_cfg.get("exclude_runes", True)),
@@ -4276,14 +4430,14 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         "elements": stack_totals,
         "threshold": (
             {
-                "min_total": float(stack_tier_hit.get("min_total", 0)),
-                "min_single": float(stack_tier_hit.get("min_single", 0)),
+                "min_total": _config_number(stack_tier_hit.get("min_total", 0), 0),
+                "min_single": _config_number(stack_tier_hit.get("min_single", 0), 0),
             }
             if stack_tier_hit
             else None
         ),
         "thresholds": stack_tiers,
-        "s_min_non_resistance_core": float(stack_cfg.get("s_min_non_resistance_core", 0) or 0),
+        "s_min_non_resistance_core": _config_number(stack_cfg.get("s_min_non_resistance_core", 0), 0),
     }
 
     core_score = sum(r["credited"] for r in records if r["role"] == "core")
@@ -4318,7 +4472,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     if len(core_recs) == 1 and isinstance(allow, dict):
         only = core_recs[0]
         max_tier = allow.get(only["family"])
-        if max_tier is not None and only["tier"] <= min(2, int(max_tier)):
+        if _is_finite_number(max_tier) and only["tier"] <= min(2, int(max_tier)):
             allow_elig = {"family": only["family"], "tier": only["tier"], "max_tier": min(2, int(max_tier))}
     total_exact = core_score + credit + float(stack_bonus)
     if isinstance(gates, dict):
@@ -4326,12 +4480,12 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
             rec = next((r for r in core_recs if r["family"] == fam), None)
             if rec is None or not isinstance(spec, dict):
                 continue
-            apply_from = int(spec.get("apply_from_tier", 1))
+            apply_from = int(_config_number(spec.get("apply_from_tier", 1), 1))
             if rec["tier"] < apply_from:
                 # 예: apply_from_tier=2 → T1 단독은 게이트 대상이 아니라 일반 점수 판정(30점=B)
                 continue
-            min_score = float(spec.get("min_score", 30))
-            req = list(spec.get("requires_any") or [])
+            min_score = _config_number(spec.get("min_score", 30), 30)
+            req = _config_str_list(spec.get("requires_any"))
             pairs = [
                 r
                 for r in records
@@ -4402,7 +4556,7 @@ def _archetype_common_sets(cls, variant, common=None):
         if not isinstance(source, dict):
             continue
         for key in merged:
-            merged[key].update(source.get(key) or [])
+            merged[key].update(_config_str_list(source.get(key)))
     return merged
 
 
@@ -4414,8 +4568,8 @@ def resolve_archetypes(cls, variant, common=None):
     기존처럼 아키타입마다 전체 목록을 펼친 rules도 그대로 동작한다.
     `archetypes`가 없으면 기존 core/support를 기본 아키타입으로 호환한다.
     """
-    cls = cls or {}
-    variant = variant or {}
+    cls = cls if isinstance(cls, dict) else {}
+    variant = variant if isinstance(variant, dict) else {}
     common_sets = _archetype_common_sets(cls, variant, common)
     raw = None
     if isinstance(variant.get("archetypes"), (dict, list)) and variant.get("archetypes"):
@@ -4431,19 +4585,19 @@ def resolve_archetypes(cls, variant, common=None):
         items = []
     for idx, (key, spec) in enumerate(items):
         if isinstance(spec, dict):
-            core = list(spec.get("core_families") or [])
-            core += list(spec.get("core_overlay_families") or [])
-            core += list(spec.get("overlay_core_families") or [])
-            sup = list(spec.get("support_families") or [])
-            sup += list(spec.get("support_overlay_families") or [])
-            sup += list(spec.get("overlay_support_families") or [])
-            dead = list(spec.get("dead_families") or [])
-            dead += list(spec.get("dead_overlay_families") or [])
-            dead += list(spec.get("overlay_dead_families") or [])
+            core = _config_str_list(spec.get("core_families"))
+            core += _config_str_list(spec.get("core_overlay_families"))
+            core += _config_str_list(spec.get("overlay_core_families"))
+            sup = _config_str_list(spec.get("support_families"))
+            sup += _config_str_list(spec.get("support_overlay_families"))
+            sup += _config_str_list(spec.get("overlay_support_families"))
+            dead = _config_str_list(spec.get("dead_families"))
+            dead += _config_str_list(spec.get("dead_overlay_families"))
+            dead += _config_str_list(spec.get("overlay_dead_families"))
             tag = spec.get("tag") or spec.get("name") or key
             name = spec.get("name") or key or tag or ("archetype%d" % (idx + 1))
         elif isinstance(spec, (list, tuple)):
-            core = list(spec)
+            core = _config_str_list(spec)
             sup = []
             dead = []
             tag = key
@@ -4471,9 +4625,9 @@ def resolve_archetypes(cls, variant, common=None):
         )
     if archs:
         return archs, True
-    core = set(variant.get("core_families") or cls.get("core_families") or [])
-    sup = set(cls.get("support_families") or [])
-    dead = set(cls.get("dead_families") or [])
+    core = set(_config_str_list(variant.get("core_families")) or _config_str_list(cls.get("core_families")))
+    sup = set(_config_str_list(cls.get("support_families")))
+    dead = set(_config_str_list(cls.get("dead_families")))
     return (
         [
             {
@@ -4870,7 +5024,7 @@ def score_item_matches(
 
     순위는 상한 전 총점이 아니라 조합 의존 상한을 반영한 등급을 먼저 본다.
     """
-    cfg = cfg or merge_scoring_config(rules)
+    cfg = cfg if isinstance(cfg, dict) and cfg else merge_scoring_config(rules)
     archs, explicit = resolve_archetypes(
         cls, variant, common=cfg.get("archetype_common")
     )
@@ -4922,9 +5076,9 @@ def score_item_matches(
                 })
             r["archetype"] = a["name"]
             # 빌드 태그는 비우지 않는다: 조합 태그 → 아키타입 태그 → 아키타입 이름 순.
-            r["tag"] = combo["name"] or a["tag"] or a["name"]
+            r["tag"] = combo.get("name") or a["tag"] or a["name"]
             r["archetype_hint"] = combo.get("archetype_hint")
-            r["combo"] = combo["name"]
+            r["combo"] = combo.get("name")
             r["profile_group"] = _evaluation_profile_group(
                 canonical, r["archetype"], r["tag"], r["combo"]
             )
@@ -5496,7 +5650,9 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
 def _normalize_required_specs(raw):
     """required_families 항목을 hard/soft 필수옵 명세로 정규화한다."""
     specs = []
-    for item in raw or []:
+    if isinstance(raw, (str, dict)):
+        raw = [raw]
+    for item in raw if isinstance(raw, list) else ():
         if isinstance(item, str):
             specs.append(
                 {
@@ -5511,13 +5667,12 @@ def _normalize_required_specs(raw):
             )
         elif isinstance(item, dict):
             family = item.get("family") or item.get("name")
-            if not family:
+            if not isinstance(family, str) or not family:
                 continue
-            substitutes = (
+            substitutes = _config_str_list(
                 item.get("substitutes")
                 or item.get("substitute_families")
                 or item.get("optional_substitutes")
-                or []
             )
             cap = str(item.get("cap") or item.get("max_grade") or "B").upper()
             if cap not in GRADE_RANK:
@@ -5526,7 +5681,7 @@ def _normalize_required_specs(raw):
                 min_substitutes = int(
                     item.get("min_substitutes", item.get("min_count", 2 if substitutes else 0))
                 )
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 min_substitutes = 2 if substitutes else 0
             try:
                 min_points = float(
@@ -5535,19 +5690,21 @@ def _normalize_required_specs(raw):
                         item.get("min_points", 30 if substitutes else 0),
                     )
                 )
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 min_points = 30.0 if substitutes else 0.0
             try:
                 max_tier = int(
                     item.get("max_tier", item.get("substitute_max_tier", 2))
                 )
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 max_tier = 2
+            if not math.isfinite(min_points):
+                min_points = 30.0 if substitutes else 0.0
             specs.append(
                 {
-                    "family": str(family),
+                    "family": family,
                     "cap": cap,
-                    "substitutes": [str(x) for x in substitutes],
+                    "substitutes": substitutes,
                     "min_substitutes": max(0, min_substitutes),
                     "min_substitute_points": max(0.0, min_points),
                     "max_tier": max(1, max_tier),
@@ -5558,8 +5715,8 @@ def _normalize_required_specs(raw):
 
 
 def required_specs_for(canonical, cls, variant):
-    cls = cls or {}
-    variant = variant or {}
+    cls = cls if isinstance(cls, dict) else {}
+    variant = variant if isinstance(variant, dict) else {}
     req = variant.get("required_families")
     if req is None:
         req = cls.get("required_families")
@@ -5718,9 +5875,11 @@ def armour_foundation_caps(canonical, rarity, matches, unmatched, contributions,
     """방어 부위 기초 부족 상한. 생명력/강한 ES/저항 스택/standout 코어 중 하나라도
     있으면 걸지 않는다(ES 전용 빌드와 빈 칸 제작 여지를 죽이지 않기 위해서다).
     기초가 약한데 옵션 칸까지 4칸 이하면 최대 C, 칸이 차 있으면 최대 B."""
-    cfg = cfg or merge_scoring_config(None)
-    spec = cfg.get("armour_foundation") or {}
-    if rarity != "rare" or canonical not in (spec.get("classes") or []):
+    cfg = cfg if isinstance(cfg, dict) and cfg else merge_scoring_config(None)
+    spec = _sanitize_config_value(
+        DEFAULT_SCORING["armour_foundation"], cfg.get("armour_foundation")
+    )
+    if rarity != "rare" or canonical not in _config_str_list(spec.get("classes")):
         return []
     by_family = {}
     for m in matches or []:
@@ -5739,15 +5898,15 @@ def armour_foundation_caps(canonical, rarity, matches, unmatched, contributions,
     has_es = _has(
         ("IncreasedEnergyShield", "EnergyShieldPercent", "BaseLocalDefencesAndMana"), 4
     )
-    resist_total = float(resistance_total or 0.0)
-    min_resist = float(spec.get("min_resistance_total", 70))
-    standout_min = float(spec.get("standout_min_points", 22))
+    resist_total = _config_number(resistance_total, 0.0)
+    min_resist = _config_number(spec.get("min_resistance_total", 70), 70)
+    standout_min = _config_number(spec.get("standout_min_points", 22), 22)
     standout = any(
         c.get("role") == "core"
         and max(
-            float(c.get("points") or 0.0),
-            float(c.get("credited") or 0.0),
-            float(c.get("uncapped_points") or 0.0),
+            _config_number(c.get("points"), 0.0),
+            _config_number(c.get("credited"), 0.0),
+            _config_number(c.get("uncapped_points"), 0.0),
         )
         >= standout_min
         for c in contributions or []
@@ -5755,7 +5914,7 @@ def armour_foundation_caps(canonical, rarity, matches, unmatched, contributions,
     if has_life or has_es or resist_total >= min_resist or standout:
         return []
     mod_count = len(matches or []) + len(unmatched or [])
-    sparse_max = int(spec.get("sparse_max_mods", 4))
+    sparse_max = int(_config_number(spec.get("sparse_max_mods", 4), 4))
     detail = "생명력·강한 에너지 보호막 없음 · 저항 총합 %s%% < %s%% · standout 코어 없음" % (
         _fmt_pts(resist_total),
         _fmt_pts(min_resist),
@@ -5882,8 +6041,10 @@ def detect_craft_base(
         return None
     item_level = item.get("item_level")
     cut = ilvl_cut.get("core_t2") if isinstance(ilvl_cut, dict) else ilvl_cut
+    if not _is_finite_number(cut):
+        cut = None
     ilvl_ok = None
-    if item_level is not None and cut is not None:
+    if _is_finite_number(item_level) and cut is not None:
         ilvl_ok = int(item_level) >= int(cut)
     if ilvl_ok is False:
         status = "ilvl_below"
@@ -7805,7 +7966,7 @@ def grade_item(raw_text, rules):
     out["canonical_class"] = canonical
     out["variant"] = variant_slug
     out["variant_ko"] = variant.get("name_kr") or variant_slug
-    out["ilvl_cut"] = variant.get("ilvl_cut")
+    out["ilvl_cut"] = _sanitized_ilvl_cut(variant) or None
     rarity = item["rarity"]
 
     # 슬롯 게이트 — 파서·채점 앞단에서 슬롯상 붙을 수 없는 옵션·상한 초과 스킬 레벨만 걸러낸다.
@@ -7886,7 +8047,7 @@ def grade_item(raw_text, rules):
             variant = cls["variants"][variant_slug]
             out["variant"] = variant_slug
             out["variant_ko"] = variant.get("name_kr") or variant_slug
-            out["ilvl_cut"] = variant.get("ilvl_cut")
+            out["ilvl_cut"] = _sanitized_ilvl_cut(variant) or None
     matches = _merge_duplicate_family_matches(matches, variant)
     provisional = set(gate.get("provisional_families") or [])
     if provisional:
@@ -7906,12 +8067,12 @@ def grade_item(raw_text, rules):
     ]
     out["uncertain"] = any(m.get("uncertain") for m in matches)
 
-    core = set(cls.get("core_families") or []) | set()
+    core = set(_config_str_list(cls.get("core_families")))
     # 변형별 코어(힘 갑옷에 민첩 방어 패밀리처럼 변형에 없는 패밀리는 제외)
-    if variant.get("core_families"):
-        core = set(variant["core_families"])
-    support = set(cls.get("support_families") or [])
-    dead = set(cls.get("dead_families") or [])
+    if _config_str_list(variant.get("core_families")):
+        core = set(_config_str_list(variant.get("core_families")))
+    support = set(_config_str_list(cls.get("support_families")))
+    dead = set(_config_str_list(cls.get("dead_families")))
     by_family = {}
     for m in matches:
         prev = by_family.get(m["family"])
@@ -7919,7 +8080,7 @@ def grade_item(raw_text, rules):
             by_family[m["family"]] = m
 
     ilvl = item.get("item_level")
-    cut = variant.get("ilvl_cut") or {}
+    cut = _sanitized_ilvl_cut(variant)
     cut_t2 = cut.get("core_t2")
     ilvl = item.get("item_level")
 
@@ -8527,7 +8688,7 @@ def grade_item(raw_text, rules):
         if rarity == "magic" and len(by_family) <= 1 and grade in ("A", "B"):
             actions = ["확장(Augment) 후 재평가"]
             if essence:
-                reasons.append("에센스 후보: %s (%s)" % (essence["name_kr"], essence["note"]))
+                reasons.append("에센스 후보: %s (%s)" % ((essence.get("name_kr") or essence.get("family")), (essence.get("note") or "")))
     else:
         # 기존 등급 규칙(점수제 룰이 꺼진 동안의 호환 경로) — 새 상한은 내리기만 적용한다.
         # 단독 S 는 ilvl 컷/베이스 게이트 예외로 유지
@@ -8895,14 +9056,28 @@ def grade_item(raw_text, rules):
 
 
 def _is_top_base(item, top_bases):
-    if not top_bases:
+    if not isinstance(top_bases, list) or not top_bases:
         return False
-    texts = [normalize_text_ws(item.get("name") or ""), normalize_text_ws(item.get("base") or "")]
-    texts += [normalize_text_ws(x) for x in (item.get("header_lines") or [])]
+    texts = [
+        normalize_text_ws(item.get("name") or ""),
+        normalize_text_ws(item.get("base") or ""),
+    ]
+    texts += [
+        normalize_text_ws(x)
+        for x in (item.get("header_lines") or [])
+        if isinstance(x, str)
+    ]
     joined = " | ".join(texts).lower()
     for b in top_bases:
-        for cand in (b.get("name_kr"), b.get("name_en"), b.get("slug", "").replace("_", " ")):
-            if cand and normalize_text_ws(cand).lower() in joined:
+        if not isinstance(b, dict):
+            continue
+        slug = b.get("slug")
+        for cand in (
+            b.get("name_kr"),
+            b.get("name_en"),
+            slug.replace("_", " ") if isinstance(slug, str) else None,
+        ):
+            if isinstance(cand, str) and cand and normalize_text_ws(cand).lower() in joined:
                 return True
     return False
 
@@ -8925,7 +9100,7 @@ def _grade_magic(cls, matches, by_family, core, support, dead, ilvl_below, cut):
             essence = _find_essence_offer(cls, by_family)
             if essence:
                 actions.append("확장(Augment) → 결과 보고 제왕/에센스")
-                reasons.append("에센스 후보: %s (%s)" % (essence["name_kr"], essence["note"]))
+                reasons.append("에센스 후보: %s (%s)" % ((essence.get("name_kr") or essence.get("family")), (essence.get("note") or "")))
             else:
                 actions.append("확장(Augment) → 결과 보고 제왕/엑잘")
             return "A", reasons, actions, essence
@@ -8943,13 +9118,13 @@ def _grade_magic(cls, matches, by_family, core, support, dead, ilvl_below, cut):
     for combo in combos:
         got = _combo_ok(combo, by_family, 2)
         if got and any(g["tier"] == 1 for g in got):
-            reasons.append("매직 2줄 코어 조합 성립: %s (%s)" % (combo["name"], ", ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
+            reasons.append("매직 2줄 코어 조합 성립: %s (%s)" % ((combo.get("name") or "조합"), ", ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
             return "S", reasons, ["제왕(매직→희귀) 또는 에센스"], None
     # T2+T2 조합은 A(셰리 합의: T2+T2는 A)
     for combo in combos:
         got = _combo_ok(combo, by_family, 2)
         if got:
-            reasons.append("매직 2줄 코어 조합 T2+T2: %s (%s)" % (combo["name"], ", ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
+            reasons.append("매직 2줄 코어 조합 T2+T2: %s (%s)" % ((combo.get("name") or "조합"), ", ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
             return "A", reasons, ["에센스(매직→희귀) 또는 제왕"], None
 
     standalone_hit, standalone_mod = _standalone_hit(cls.get("standalone_s"), by_family)
@@ -8965,7 +9140,7 @@ def _grade_magic(cls, matches, by_family, core, support, dead, ilvl_below, cut):
         if live_others and not dead_only:
             essence = _find_essence_offer(cls, by_family)
             if essence:
-                reasons.append("에센스 후보: %s (%s)" % (essence["name_kr"], essence["note"]))
+                reasons.append("에센스 후보: %s (%s)" % ((essence.get("name_kr") or essence.get("family")), (essence.get("note") or "")))
                 return "A", reasons, ["에센스(매직→희귀) 또는 제왕"], essence
             return "A", reasons, ["에센스(매직→희귀) 또는 제왕"], None
         if dead_only:
@@ -8994,14 +9169,14 @@ def _grade_rare(cls, matches, by_family, core, support, dead, ilvl_below, cut, i
         for combo in combos:
             got = _combo_ok(combo, by_family, 2)
             if got and any(g["tier"] == 1 for g in got):
-                reasons.append("코어 조합 성립: %s (%s)" % (combo["name"], " + ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
+                reasons.append("코어 조합 성립: %s (%s)" % ((combo.get("name") or "조합"), " + ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
                 actions.append("시세 검색 후보 — 시세 확인 후 판매 / 엑잘(빈 접두·접미) 제작 판단")
                 return "S", reasons, actions
         # A: 코어 조합 T2+T2
         for combo in combos:
             got = _combo_ok(combo, by_family, 2)
             if got:
-                reasons.append("코어 조합 T2+T2: %s (%s)" % (combo["name"], " + ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
+                reasons.append("코어 조합 T2+T2: %s (%s)" % ((combo.get("name") or "조합"), " + ".join("%s T%d" % (family_display_name(g["family"]), g["tier"]) for g in got)))
                 reasons.append("T1이 하나도 없어 S 대신 A")
                 actions.append("시세 검색 후보 — 엑잘/완벽한 에센스 제작 판단 · 판매 시세 확인")
                 return "A", reasons, actions
@@ -9167,7 +9342,11 @@ def start_ctrl_d_hotkey_listener():
     """Windows 전용: 전역 Ctrl+D 단축키를 등록해 Ctrl+Alt+C 복사를 트리거한다."""
     if sys.platform != "win32":
         return None
-    import threading
+    try:
+        import threading
+    except Exception as exc:  # noqa: BLE001
+        print("[경고] Ctrl+D 리스너를 시작할 수 없습니다:", exc, flush=True)
+        return None
 
     def _worker():
         try:
@@ -9191,8 +9370,13 @@ def start_ctrl_d_hotkey_listener():
         except Exception as exc:  # noqa: BLE001
             print("[경고] Ctrl+D 리스너 오류:", exc, flush=True)
 
-    t = threading.Thread(target=_worker, daemon=True)
-    t.start()
+    try:
+        t = threading.Thread(target=_worker, daemon=True)
+        t.start()
+    except Exception as exc:  # noqa: BLE001
+        # 단축키는 보조 기능이라 실패해도 클립보드 감시 GUI는 계속 뜬다.
+        print("[경고] Ctrl+D 리스너를 시작할 수 없습니다:", exc, flush=True)
+        return None
     return t
 
 
@@ -9225,8 +9409,8 @@ def _overlay_score_text(res):
         lines[0] += " (점수제 미적용)"
     ranked = sorted(
         (c for c in (sc.get("contributions") or [])
-         if float(c.get("credited") or 0) > 0),
-        key=lambda c: -float(c["credited"]),
+         if isinstance(c, dict) and _config_number(c.get("credited"), 0) > 0),
+        key=lambda c: -_config_number(c.get("credited"), 0),
     )[:4]
     if ranked:
         lines.append(" · ".join(
@@ -9243,8 +9427,9 @@ def _overlay_score_text(res):
 def _overlay_reason_lines(res, limit=5):
     """오버레이 이유 줄 — 등급을 바꾼 하한·상한·판정 불가를 먼저 보여준다."""
     reasons = []
-    for r in (res or {}).get("reasons") or []:
-        if r and r not in reasons:
+    raw_reasons = (res or {}).get("reasons") if isinstance(res, dict) else None
+    for r in raw_reasons if isinstance(raw_reasons, list) else ():
+        if isinstance(r, str) and r and r not in reasons:
             reasons.append(r)
     priority = ("제작 불가", "하한", "상한 적용", "판정 불가", "게이트",
                 "제작 베이스", "미해석")
@@ -9264,12 +9449,20 @@ class GraderOverlay:
         self.tk = tk
         self.rules = rules
         self.root = root or tk.Tk()
-        self.root.withdraw()
-        self.root.title("poe2-item-grader")
         self.last_text = None
         self.popup = None
         self.hide_job = None
-        self.root.after(200, self.poll)
+        try:
+            self.root.withdraw()
+            self.root.title("poe2-item-grader")
+            self.root.after(200, self.poll)
+        except Exception:
+            if root is None:
+                try:
+                    self.root.destroy()
+                except Exception:
+                    pass
+            raise
 
     def poll(self):
         try:
@@ -9277,15 +9470,23 @@ class GraderOverlay:
                 text = self.root.clipboard_get()
             except Exception:
                 text = ""
+            if isinstance(text, bytes):
+                text = text.decode("utf-8-sig", errors="replace")
             if text and text != self.last_text and looks_like_item_text(text):
                 self.last_text = text
                 try:
                     res = grade_item(text, self.rules)
                     it = res.get("item") or {}
-                    print("[%s] %s | %s" % (res.get("grade"), it.get("base") or it.get("name") or "?", (res.get("actions") or [""])[0]), flush=True)
+                    try:
+                        print("[%s] %s | %s" % (res.get("grade"), it.get("base") or it.get("name") or "?", (res.get("actions") or [""])[0]), flush=True)
+                    except Exception:
+                        pass  # 콘솔 출력 실패가 팝업 표시를 막으면 안 된다
                     self.show_result(res)
                 except Exception as exc:  # noqa: BLE001
-                    print("판정 오류:", exc, file=sys.stderr)
+                    try:
+                        print("판정 오류:", exc, file=sys.stderr)
+                    except Exception:
+                        pass
         finally:
             # 표시·판정에서 무슨 오류가 나도 감시 루프는 끊기지 않는다.
             try:
@@ -9294,12 +9495,33 @@ class GraderOverlay:
                 pass
 
     def show_result(self, res):
+        try:
+            self._show_result(res)
+        except Exception:
+            # 만들다 만 팝업이 화면에 남거나 다음 표시에서 추적을 잃지 않게 정리한다.
+            if self.popup is not None:
+                try:
+                    self.popup.destroy()
+                except Exception:
+                    pass
+                self.popup = None
+            self.hide_job = None
+            raise
+
+    def _show_result(self, res):
         tk = self.tk
+        if self.hide_job:
+            try:
+                self.root.after_cancel(self.hide_job)
+            except Exception:
+                pass
+            self.hide_job = None
         if self.popup is not None:
             try:
                 self.popup.destroy()
             except Exception:
                 pass
+            self.popup = None
         colors = {
             "S": ("#ffd700", "#2b1d00"),
             "A": ("#7CFC00", "#102400"),
@@ -9311,6 +9533,7 @@ class GraderOverlay:
         }
         fg, bg = colors.get(res["grade"], ("#e0e0e0", "#202020"))
         top = tk.Toplevel(self.root)
+        self.popup = top
         top.withdraw()
         top.overrideredirect(True)
         sw = top.winfo_screenwidth()
@@ -9390,16 +9613,18 @@ class GraderOverlay:
         except Exception:
             pass
         # 클릭 통과가 켜지는 Windows 에서는 자동 숨김으로 닫고, 다른 OS 에서는 클릭 닫기도 유지한다.
-        top.bind("<Button-1>", lambda e: top.destroy())
-        self.popup = top
-        if self.hide_job:
-            try:
-                self.root.after_cancel(self.hide_job)
-            except Exception:
-                pass
-        self.hide_job = self.root.after(self.SHOW_MS, self._auto_hide)
+        try:
+            top.bind("<Button-1>", lambda e: top.destroy())
+        except Exception:
+            pass
+        try:
+            self.hide_job = self.root.after(self.SHOW_MS, self._auto_hide)
+        except Exception:
+            # 자동 숨김 예약이 실패해도 팝업은 추적 중이라 다음 표시에서 닫힌다.
+            self.hide_job = None
 
     def _auto_hide(self):
+        self.hide_job = None
         if self.popup is not None:
             try:
                 self.popup.destroy()
@@ -9735,10 +9960,20 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="결과를 JSON으로 출력")
     ap.add_argument("--gui", action="store_true", help="Tkinter 클립보드 감시 GUI 실행")
     args = ap.parse_args(argv)
-    if args.gui and (args.text is not None or args.stdin):
-        ap.error("--gui 는 --text/--stdin 과 함께 쓸 수 없습니다")
+    # 윈도우 콘솔(cp949 등)에서 한국어·기호 출력이 인코딩 오류로 죽지 않게 한다.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    if args.gui and (args.text is not None or args.stdin or args.json):
+        ap.error("--gui 는 --text/--stdin/--json 과 함께 쓸 수 없습니다")
+    if args.text is not None and args.stdin:
+        ap.error("--text 와 --stdin 은 함께 쓸 수 없습니다")
     if args.json and args.text is None and not args.stdin:
         ap.error("--json 은 --text 또는 --stdin 과 함께 써야 합니다")
+    if args.rules is not None and not args.rules.strip():
+        ap.error("--rules 경로가 비어 있습니다")
 
     rules_path = args.rules
     if rules_path is None:
@@ -9753,20 +9988,35 @@ def main(argv=None):
     if args.text is not None or args.stdin:
         try:
             text = args.text if args.text is not None else sys.stdin.read()
-        except (OSError, UnicodeDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
             print("표준입력을 읽을 수 없습니다: %s" % exc, file=sys.stderr)
             return 2
-        res = grade_item(text, rules)
+        if isinstance(text, bytes):
+            text = text.decode("utf-8-sig", errors="replace")
         try:
-            if args.json:
-                print(json.dumps(res, ensure_ascii=False, indent=1))
-            else:
-                print(format_result(res))
+            res = grade_item(text, rules)
+            output = (
+                json.dumps(res, ensure_ascii=False, indent=1)
+                if args.json
+                else format_result(res)
+            )
+        except Exception as exc:  # noqa: BLE001
+            print("판정할 수 없습니다: %s" % exc, file=sys.stderr)
+            return 1
+        try:
+            print(output)
         except BrokenPipeError:
             return 0
+        except (OSError, UnicodeEncodeError) as exc:
+            print("결과를 출력할 수 없습니다: %s" % exc, file=sys.stderr)
+            return 1
         return 0
     try:
         start_ctrl_d_hotkey_listener()
+    except Exception as exc:  # noqa: BLE001
+        # 단축키는 보조 기능이라 실패해도 클립보드 감시 GUI는 계속 연다.
+        print("[경고] Ctrl+D 리스너를 시작할 수 없습니다: %s" % exc, file=sys.stderr)
+    try:
         overlay = GraderOverlay(rules)
         overlay.run()
     except Exception as exc:  # noqa: BLE001

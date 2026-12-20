@@ -7260,6 +7260,207 @@ class OverlayExecutionConfigErrorTests(unittest.TestCase):
         self.assertEqual(scheduled[0][0], G.GraderOverlay.POLL_MS)
 
 
+class OverlayExecutionConfigReauditTests(unittest.TestCase):
+    """오버레이 실행·설정 오류 경로 재점검.
+
+    최상위 타입만 검사하던 설정 정제는 중첩 오타(cuts.S·core_points.1·
+    slot_cuts·짝 게이트 수치 등)에서 판정 도중 터졌고, families/tiers
+    구조가 깨진 규칙 파일도 로드가 통과해 판정 때 KeyError가 났다.
+    CLI 플래그 조합·표준입력·단축키 실패·팝업 생성 실패도 같은 축이다.
+    """
+
+    GLOVE = (
+        "아이템 종류: 장갑\n아이템 희귀도: 희귀\nx\n--------\n"
+        "아이템 레벨: 82\n--------\n생명력 최대치 +159\n"
+        "공격 속도 13% 증가\n냉기 저항 +45%\n화염 저항 +45%\n번개 저항 +45%\n"
+    )
+
+    def _data(self):
+        return json.loads(
+            Path(ROOT, "rules", "rules-scoring.json").read_text(encoding="utf-8")
+        )
+
+    def test_nested_scoring_typos_keep_baseline_score(self):
+        import copy
+
+        baseline = G.grade_item(self.GLOVE, G.Rules(self._data()))
+        mutations = [
+            lambda s: s.__setitem__("cuts", {"S": "bad"}),
+            lambda s: s.__setitem__("cuts", {"S": float("nan")}),
+            lambda s: s.__setitem__("core_points", {"1": "bad"}),
+            lambda s: s.__setitem__("slot_cuts", {"Gloves": {"S": "bad"}}),
+            lambda s: s.__setitem__(
+                "slot_family_weights", {"Gloves": {"IncreasedLife": "bad"}}
+            ),
+            lambda s: s.__setitem__("family_weights", {"IncreasedLife": "bad"}),
+            lambda s: s.__setitem__(
+                "paired_core_gates",
+                {"IncreasedLife": {"apply_from_tier": "x", "requires_any": 123,
+                                   "min_score": "y"}},
+            ),
+            lambda s: s.__setitem__(
+                "armour_foundation",
+                {"classes": 123, "min_resistance_total": "x"},
+            ),
+            lambda s: s.__setitem__("enabled", "false"),
+            lambda s: s.__setitem__("core_low_decay", ["bad"]),
+        ]
+        for mutate in mutations:
+            data = copy.deepcopy(self._data())
+            mutate(data["grading"]["scoring"])
+            res = G.grade_item(self.GLOVE, G.Rules(data))
+            self.assertEqual(res["grade"], baseline["grade"])
+            self.assertEqual(res["total_score"], baseline["total_score"])
+
+    def test_broken_core_structure_is_load_error(self):
+        import copy
+
+        def break_variant(d):
+            d["classes"]["Sceptres"] = {"variants": {"x": 123}}
+
+        def break_family(d):
+            variant = next(iter(d["classes"]["Sceptres"]["variants"].values()))
+            variant["families"] = {"X": 123}
+
+        def break_tier(d):
+            variant = next(iter(d["classes"]["Sceptres"]["variants"].values()))
+            family = next(iter(variant["families"].values()))
+            family["tiers"][0]["kr"] = 123
+
+        for mutate in (break_variant, break_family, break_tier):
+            data = copy.deepcopy(self._data())
+            mutate(data)
+            with self.assertRaises(G.RulesLoadError):
+                G.Rules(data)
+        for path in ("", 123):
+            with self.assertRaises(G.RulesLoadError):
+                G.Rules.load(path)
+
+    def test_broken_optional_class_config_does_not_crash(self):
+        import copy
+
+        data = copy.deepcopy(self._data())
+        gloves = data["classes"]["Gloves"]
+        gloves["combos"] = [123, {"name": "x"}]
+        gloves["standalone_s"] = [123, {"family": "IncreasedLife", "tier": "x"}]
+        gloves["essence_offers"] = [123]
+        variant = next(iter(gloves["variants"].values()))
+        variant["archetype_common"] = {"core_families": 123}
+        variant["required_families"] = [
+            {"family": "IncreasedLife", "substitutes": 123,
+             "min_substitutes": float("inf")}
+        ]
+        variant["ilvl_cut"] = {"core_t2": "bad"}
+        variant["top_bases"] = "bad"
+        res = G.grade_item(self.GLOVE, G.Rules(data))
+        self.assertIn(res["grade"], ("S", "A", "B", "C"))
+        normal = self.GLOVE.replace("희귀도: 희귀", "희귀도: 일반")
+        res = G.grade_item(normal, G.Rules(data))
+        self.assertIn(res["grade"], ("S", "A", "B", "C"))
+
+    def test_cli_combinations_and_stdin_errors(self):
+        import io
+        from contextlib import redirect_stderr
+
+        for argv in (
+            ["--text", "x", "--stdin"],
+            ["--rules", "", "--text", "x"],
+            ["--gui", "--json"],
+        ):
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    G.main(argv)
+            self.assertEqual(cm.exception.code, 2)
+
+        class ClosedStdin:
+            def read(self):
+                raise ValueError("closed file")
+
+        old_stdin = sys.stdin
+        try:
+            sys.stdin = ClosedStdin()
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(G.main(["--stdin"]), 2)
+        finally:
+            sys.stdin = old_stdin
+
+    def test_hotkey_failure_still_opens_gui(self):
+        import io
+        from contextlib import redirect_stderr
+
+        calls = []
+
+        class FakeOverlay:
+            def __init__(self, rules):
+                calls.append("created")
+
+            def run(self):
+                calls.append("run")
+
+        old_listener = G.start_ctrl_d_hotkey_listener
+        old_overlay = G.GraderOverlay
+        try:
+            G.start_ctrl_d_hotkey_listener = lambda: (_ for _ in ()).throw(
+                RuntimeError("thread fail")
+            )
+            G.GraderOverlay = FakeOverlay
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(G.main([]), 0)
+        finally:
+            G.start_ctrl_d_hotkey_listener = old_listener
+            G.GraderOverlay = old_overlay
+        self.assertEqual(calls, ["created", "run"])
+
+    def test_show_failure_cleans_popup_and_poll_print_failure(self):
+        destroyed = []
+
+        class FakeTop:
+            def withdraw(self):
+                raise RuntimeError("boom")
+
+            def destroy(self):
+                destroyed.append(True)
+
+        class FakeTk:
+            @staticmethod
+            def Toplevel(root):
+                return FakeTop()
+
+        overlay = G.GraderOverlay.__new__(G.GraderOverlay)
+        overlay.tk = FakeTk
+        overlay.root = object()
+        overlay.popup = None
+        overlay.hide_job = None
+        with self.assertRaises(RuntimeError):
+            overlay.show_result({"grade": "B"})
+        self.assertEqual(destroyed, [True])
+        self.assertIsNone(overlay.popup)
+        self.assertIsNone(overlay.hide_job)
+
+        # 콘솔 출력이 깨져도 팝업 표시는 계속돼야 한다.
+        overlay.rules = G.Rules.load(
+            os.path.join(ROOT, "rules", "rules-scoring.json")
+        )
+        overlay.last_text = None
+        shown = []
+        overlay.show_result = lambda res: shown.append(res["grade"])
+
+        class FakeRoot:
+            def clipboard_get(self):
+                return OverlayExecutionConfigErrorTests.SAMPLE
+
+            def after(self, ms, fn):
+                pass
+
+        overlay.root = FakeRoot()
+        G.print = lambda *a, **k: (_ for _ in ()).throw(OSError("closed"))
+        try:
+            overlay.poll()
+        finally:
+            del G.print
+        self.assertEqual(len(shown), 1)
+
+
 class Audit28NoSocketSlotAndCatalystQualityTests(GraderTestBase):
     """감사 28차: 홈 없는 슬롯의 1홈·촉매 퀄리티 20%가 하한에서 빠져 C였다.
 
