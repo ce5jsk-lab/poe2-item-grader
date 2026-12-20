@@ -6953,9 +6953,9 @@ class DocumentationConsistencyAudit19Tests(unittest.TestCase):
     def test_readme_overlay_and_test_count_current(self):
         readme = Path(ROOT, "README.md").read_text(encoding="utf-8")
         self.assertIn("`Ctrl+D` 고급 복사 트리거", readme)
-        self.assertIn("전체 테스트 397개", readme)
+        self.assertIn("전체 테스트 399개", readme)
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 397개", doc)
+        self.assertIn("현재 전체 399개", doc)
 
 
 class IntegrationEdgeAuditTests(GraderTestBase):
@@ -7206,6 +7206,46 @@ class Audit31DuplicateFamilyMergeTests(GraderTestBase):
     def test_single_line_unchanged(self):
         res = self._grade("활", "광신도 활", ["물리 피해 179% 증가", "힘 +5"])
         self.assertEqual(res["grade"], "B")
+        self.assertFalse([m for m in res["matches"]
+                          if m.get("merged_duplicate_family")])
+
+
+class Audit32DuplicateRangeMergeTests(GraderTestBase):
+    """감사 32차: 플랫 피해 범위 줄 중복 합산이 버려졌다.
+
+    감사 31차 병합은 범위 수치(물리 피해 30~50 추가)를 제외해,
+    같은 패밀리 플랫 피해 두 줄(합 55~95)은 최고 티어 1줄만
+    채점됐다. 최소·최대를 각각 합산한 평균으로 재티어링한다.
+    표본 180건 재채점 분포(C98/B72/A10)는 불변이다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, mods):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s\n"
+            % (item_class, base, "\n".join(mods)),
+            self.rules,
+        )
+
+    def test_flat_physical_two_range_lines_sum(self):
+        res = self._grade(
+            "활", "광신도 활",
+            ["물리 피해 30~50 추가", "물리 피해 25~45 추가"])
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["total_score"], 30)
+        merged = [m for m in res["matches"]
+                  if m.get("merged_duplicate_family")]
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["tier"], 1)
+
+    def test_single_range_line_unchanged(self):
+        res = self._grade(
+            "활", "광신도 활", ["물리 피해 30~50 추가", "힘 +5"])
+        self.assertEqual(res["total_score"], 22)
         self.assertFalse([m for m in res["matches"]
                           if m.get("merged_duplicate_family")])
 

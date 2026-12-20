@@ -6893,30 +6893,55 @@ def _merge_duplicate_family_matches(matches, variant):
             out.extend(ms)
             continue
         values = []
+        range_values = []
         ok = True
         for m in ms:
             lines = m.get("lines") or []
-            if len(lines) != 1 or "~" in lines[0]:
+            if len(lines) != 1:
                 ok = False
                 break
             nums = re.findall(r"\d+(?:\.\d+)?", lines[0])
-            if len(nums) != 1:
+            if "~" in lines[0] and len(nums) == 2:
+                # 감사 32차: 플랫 피해 범위 줄(30~50)도 최소·최대를
+                # 각각 합산해 평균으로 재티어링한다.
+                range_values.append((float(nums[0]), float(nums[1])))
+            elif len(nums) == 1:
+                values.append(float(nums[0]))
+            else:
                 ok = False
                 break
-            values.append(float(nums[0]))
+        if range_values and values:
+            ok = False
         tiers = ((families.get(fam) or {}).get("tiers")) or []
         if not ok or not tiers:
             out.extend(ms)
             continue
-        total = sum(values)
+        if range_values:
+            total = (
+                sum(v[0] for v in range_values)
+                + sum(v[1] for v in range_values)
+            ) / 2.0
+            values = [round((v[0] + v[1]) / 2.0, 2) for v in range_values]
+        else:
+            total = sum(values)
         merged_tier = None
         for t in tiers:
-            rng = re.search(
-                r"\((\d+(?:\.\d+)?)[—-](\d+(?:\.\d+)?)\)", t.get("kr") or ""
+            kr = t.get("kr") or ""
+            rng2 = re.search(
+                r"\((\d+(?:\.\d+)?)[—-](\d+(?:\.\d+)?)\)~"
+                r"\((\d+(?:\.\d+)?)[—-](\d+(?:\.\d+)?)\)",
+                kr,
             )
-            if not rng:
-                continue
-            lo, hi = float(rng.group(1)), float(rng.group(2))
+            if rng2:
+                lo = (float(rng2.group(1)) + float(rng2.group(3))) / 2.0
+                hi = (float(rng2.group(2)) + float(rng2.group(4))) / 2.0
+            else:
+                rng = re.search(
+                    r"\((\d+(?:\.\d+)?)[—-](\d+(?:\.\d+)?)\)", kr
+                )
+                if not rng:
+                    continue
+                lo, hi = float(rng.group(1)), float(rng.group(2))
             if lo <= total <= hi:
                 merged_tier = t
                 break
