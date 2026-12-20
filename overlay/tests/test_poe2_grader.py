@@ -4262,6 +4262,19 @@ class Audit8Tests(SlotAffixGateBase):
         self.assertEqual(res["grade"], "B")
         self.assertIsNotNone(res["score"]["implicit_floor"])
 
+class ClaudeFeedbackTests(SlotAffixGateBase):
+    def test_standalone_tier_floor_clamped_to_t2(self):
+        hit, mod = G._standalone_hit([{"family": "X", "tier": 7}], {"X": {"tier": 3}})
+        self.assertIsNone(hit)
+        hit, mod = G._standalone_hit([{"family": "X", "tier": 7}], {"X": {"tier": 2}})
+        self.assertIsNotNone(hit)
+    def test_indeterminate_and_verdict_reason(self):
+        res = self.grade("Rings", "Gold Ring", ["추가 저주 적용 가능"])
+        self.assertTrue(res["indeterminate"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("판정 사유:", G.format_result(res))
+        self.assertIn("판정 불가", res["verdict_reason"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

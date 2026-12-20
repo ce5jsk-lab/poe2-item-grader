@@ -1509,7 +1509,8 @@ def _standalone_hit(standalone_list, matched_by_family):
         if m and (m.get("slot_provisional") or m.get("slot_gate_excluded")):
             # 슬롯 게이트의 미확정 고득점 제외·조합 무효 패밀리는 단독 승격하지 않는다.
             continue
-        if m and m["tier"] <= int(s.get("tier", 1)):
+        # 단독 핵심 C 금지 티어 하한: 규칙표가 더 느슨해도 T1~T2만 효력
+        if m and m["tier"] <= min(2, int(s.get("tier", 1))):
             return s, m
     return None, None
 
@@ -2698,8 +2699,8 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     if len(core_recs) == 1 and isinstance(allow, dict):
         only = core_recs[0]
         max_tier = allow.get(only["family"])
-        if max_tier is not None and only["tier"] <= int(max_tier):
-            allow_elig = {"family": only["family"], "tier": only["tier"], "max_tier": int(max_tier)}
+        if max_tier is not None and only["tier"] <= min(2, int(max_tier)):
+            allow_elig = {"family": only["family"], "tier": only["tier"], "max_tier": min(2, int(max_tier))}
     total_exact = core_score + credit + float(stack_bonus)
     if isinstance(gates, dict):
         for fam, spec in gates.items():
@@ -4671,6 +4672,26 @@ def grade_item(raw_text, rules):
             grade = "B"
             reasons.append("거짓 음성 하한: 추가 투사체/가치 미해석 옵션 — 최대 C 금지, B 하한")
             actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    # 판정 불가 분리: 미등록/가치 미해석·티어 불확정은 C로 버리지 않고 별도 표시
+    indeterminate = []
+    if _valuable_unknown_lines(out.get("unmatched_mods") or unmatched):
+        indeterminate.append("미등록·미해석 옵션")
+    _contrib_fams = {c.get("family") for c in ((score_state or {}).get("best", {}).get("contributions") or []) if c.get("role") in ("core", "support") and float(c.get("credited") or 0) > 0}
+    if any(m.get("uncertain") and m.get("family") in _contrib_fams for m in matches):
+        indeterminate.append("티어 불확정")
+    out["indeterminate"] = bool(indeterminate)
+    out["indeterminate_reasons"] = indeterminate
+    if indeterminate and grade == "C" and not blocked:
+        grade = "B"
+        reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림" % ", ".join(indeterminate))
+        actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    # 판정 사유 한 줄
+    _core_txt = out.get("key_summary") or "핵심 없음"
+    _why = []
+    if indeterminate: _why.append("판정 불가: " + ", ".join(indeterminate))
+    if score_state and score_state.get("standalone_floor"): _why.append("단독 핵심 하한")
+    if out.get("craft_base"): _why.append("제작 베이스")
+    out["verdict_reason"] = "%s등급 · 총점 %s점 · %s%s" % (grade, out.get("total_score", "-"), _core_txt, (" · " + " / ".join(_why)) if _why else "")
     # --- 타락/분열 배지 분리 (X 등급 덮어쓰기 없음 — 등급은 아이템 자체 가치 유지) ---
     out["grade"] = grade
     base_label = GRADE_LABELS_UI.get(
@@ -5326,6 +5347,10 @@ def format_result(res):
     if res.get("key_summary"):
         grade_line += " · 핵심: " + res["key_summary"]
     lines.append(grade_line)
+    if res.get("verdict_reason"):
+        lines.append("판정 사유: " + res["verdict_reason"])
+    if res.get("indeterminate"):
+        lines.append("판정 불가: " + ", ".join(res.get("indeterminate_reasons") or []))
     if res.get("craft_base"):
         lines.append("제작 베이스: " + res["craft_base"].get("label", ""))
     it = res.get("item", {})
