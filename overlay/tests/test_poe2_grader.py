@@ -1835,8 +1835,13 @@ class RealWorldGloveFixturesTests(unittest.TestCase):
         by_fam = {c["family"]: c for c in res["score"]["contributions"]}
         self.assertEqual(by_fam["LifeGainedFromEnemyDeath"]["role"], "dead")
         self.assertEqual(by_fam["LifeGainedFromEnemyDeath"]["credited"], 0.0)
-        self.assertEqual(res["grade"], "B")
-        self.assertTrue(any(c["code"] == "min_core_slots_4" for c in res["score"]["caps"]))
+        # 감사 10차: 베이스·요구사항이 없는 텍스트라 힘 변형으로 떨어져
+        # 회피 53%가 미해석이던 것이 민첩 변형으로 교정됐다. 생명력 T1 +
+        # 공속 T2 조합이라 B가 아니라 A(쓰레기 칸 1개로 S 불가)가 맞다.
+        self.assertEqual(res["variant"], "Gloves_dex")
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(res["grade"], "A")
+        self.assertTrue(any(c["code"] == "trash_slots_1" for c in res["score"]["caps"]))
 
     def test_glove2_corrupt_fractured_over_t1_life_and_no_x(self):
         # #217 실측 장갑 전체 옵션 (iLvl 82, ~b/o 1 chaos, 타락 + 분열 + 생명력 +181 > T1 상한 159)
@@ -4941,6 +4946,102 @@ class WaystoneTabletGradingTests(GraderTestBase):
         res = G.grade_item(txt, self.rules)
         self.assertEqual([m["affix"] for m in res["matches"]], ["prefix", "suffix"])
         self.assertEqual(res["grade"], "S")
+
+
+class Audit10VariantFallbackTests(GraderTestBase):
+    """감사 10차: 표본 180건 대조 — 방어구 변형 추정 실패 시 미해석 폭증 방지.
+
+    베이스명·요구 능력치가 없으면 변형이 힘(str)으로 떨어져 회피%/ES%/
+    민첩·지능 문구가 전부 미해석이 됐다(표본 미해석 127줄 중 66줄).
+    변형이 확정되지 않은 경우에만 다른 변형으로 전체 재매칭해 해석 줄이
+    더 많은 변형을 채택한다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def item(self, item_class, name, mods, base="알 수 없는 베이스", requires="Level 76"):
+        return self.build_item(item_class, "Rare", base, 82, mods, requires=requires, name=name)
+
+    def test_dex_helmet_without_base_or_requires(self):
+        # 표본 키메라의 앞챙(5신성): 회피 flat T1 + 회피% T1 + 민첩 T1인데
+        # 변형 추정 실패로 C 3점이던 케이스.
+        res = G.grade_item(
+            self.item("Helmets", "키메라의 앞챙",
+                      ["회피 +199", "회피 134% 증가", "생명력 최대치 +40", "민첩 +32"]),
+            self.rules,
+        )
+        self.assertEqual(res["variant"], "Helmets_dex")
+        self.assertEqual(res["variant_fallback"]["from"], "Helmets_str")
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertNotEqual(res["grade"], "C")
+
+    def test_body_armour_hybrid_not_double_counted(self):
+        # 표본 상형 문자의 구원: 방어도/회피 flat 2줄은 하이브리드 1개 모드다.
+        # 줄 단위 폴백이면 flat+%로 이중 계산되므로 변형 전체를 바꿔야 한다.
+        res = G.grade_item(
+            self.item("Body Armours", "상형 문자의 구원",
+                      ["방어도 +171", "회피 +157", "방어도 및 회피 28% 증가",
+                       "힘 +29", "냉기 저항 +34%",
+                       "회피의 22%와 동일한 튕겨내기 평점 획득", "76~116 물리 가시 피해"]),
+            self.rules,
+        )
+        self.assertEqual(res["variant"], "Body_Armours_str_dex")
+        self.assertEqual(res["unmatched_mods"], [])
+        flat = [m for m in res["matches"] if m["family"] == "BaseLocalDefences"]
+        self.assertEqual(len(flat), 1)
+        self.assertEqual(len(flat[0]["lines"]), 2)
+
+    def test_explicit_variant_is_not_overridden(self):
+        # 요구 능력치로 변형이 확정되면 모드 문구로 바꾸지 않는다.
+        res = G.grade_item(
+            self.item("Helmets", "시험 투구",
+                      ["회피 134% 증가", "생명력 최대치 +40"],
+                      requires="Level 76, 100 힘"),
+            self.rules,
+        )
+        self.assertEqual(res["variant"], "Helmets_str")
+        self.assertIsNone(res["variant_fallback"])
+        self.assertEqual(res["unmatched_mods"], ["회피 134% 증가"])
+
+    def test_quiver_arrow_speed_is_display_only_implicit(self):
+        # 기민한 화살통 베이스 고정 속성 — 미해석으로 남기지 않는다.
+        res = G.grade_item(
+            self.item("Quivers", "야수의 막대",
+                      ["화살 속도 21% 증가", "활 스킬로 주는 피해 30% 증가",
+                       "투사체 속도 10% 증가", "민첩 +29",
+                       "대상을 관통할 초과 확률 +15%"],
+                      base="기민한 화살통"),
+            self.rules,
+        )
+        self.assertEqual(res["implicit_lines"], ["화살 속도 21% 증가"])
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_affix_count_lines_floor_to_b(self):
+        # 표본 명예의 띠(5신성): 접두/접미 개수 변경은 제작 베이스 가치라
+        # 룰셋 패밀리가 없어도 C로 버리지 않는다.
+        res = G.grade_item(
+            self.item("Rings", "명예의 띠",
+                      ["접두어 속성 부여의 최대 개수 -1개",
+                       "접미어 속성 부여의 최대 개수 +1개",
+                       "정확도 +204", "발견하는 아이템 희귀도 12% 증가",
+                       "힘 +26", "번개 저항 +18%"],
+                      base="무보석 반지"),
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["score"]["unmatched_floor"])
+
+    def test_mark_limit_line_floors_to_b(self):
+        res = G.grade_item(
+            self.item("Bows", "시험 활",
+                      ["징표 스킬 제한 +1", "물리 피해 45% 증가"],
+                      base="광신도 활"),
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["score"]["unmatched_floor"], ["징표 스킬 제한 +1"])
 
 
 if __name__ == "__main__":

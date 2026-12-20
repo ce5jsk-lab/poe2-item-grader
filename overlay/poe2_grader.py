@@ -271,6 +271,10 @@ _DISPLAY_ONLY_PATTERNS = [
     ("implicit", re.compile(r"^\d+(?:\.\d+)?% increased (?:Life|Mana) Recovery from Flasks$", re.I)),
     ("implicit", re.compile(r"^\d+(?:\.\d+)?% of Flask Recovery applied Instantly$", re.I)),
     ("implicit", re.compile(r"^Has \d+ Charm Slots?$", re.I)),
+    # 화살통 베이스 고정 속성(기민한 화살통: 화살 속도 20~30% 증가).
+    # 명시 옵션에는 없는 문구라 거래소 표본에서 섞여 들어오면 미해석으로 남는다.
+    ("implicit", re.compile(r"^화살 속도 \d+(?:\.\d+)?% 증가$")),
+    ("implicit", re.compile(r"^\d+(?:\.\d+)?% increased Arrow Speed$", re.I)),
     ("enchant", re.compile(r"^최대 퀄리티 \+\d+%$")),
     ("enchant", re.compile(r"^투사체 사거리 \d+% 감소$")),
 ]
@@ -290,6 +294,10 @@ def display_only_kind(line):
 _VALUABLE_UNKNOWN_KEYWORDS = (
     "스킬 레벨", "충전", "투사체", "정신력", "저주", "추가 화살",
     "스킬 부여", "슬롯", "막기 확률", "이동 속도",
+    # 감사 10차(표본 180건 대조): 접두/접미 개수 변경(제작 베이스 가치),
+    # 징표 등 스킬 제한 +1, 원소 주입 수치 최대치는 룰셋 패밀리가 없어도
+    # C(버림)로 묻으면 거짓 음성 비용이 크다.
+    "속성 부여의 최대 개수", "스킬 제한", "주입 수치",
 )
 
 
@@ -829,10 +837,16 @@ class Rules:
         return self._alias.get(self._norm(raw_class))
 
     def resolve_variant(self, canonical, item):
+        return self.resolve_variant_info(canonical, item)[0]
+
+    def resolve_variant_info(self, canonical, item):
+        """(변형 slug, 확정 여부). 베이스명·요구 능력치로 확정 못 하면
+        첫 변형으로 떨어지며 확정 여부 False — 이때만 모드 문구로 변형을
+        다시 추정할 수 있다(감사 10차)."""
         meta = self.classes[canonical]
         variants = meta["variants"]
         if len(variants) == 1:
-            return next(iter(variants.keys()))
+            return next(iter(variants.keys())), True
         texts = [item.get("name") or "", item.get("base") or ""] + [x for x in (item.get("header_lines") or [])]
         joined = " | ".join(t for t in texts if t)
         joined_low = self._norm(joined)
@@ -840,10 +854,10 @@ class Rules:
             for name, info in v.get("base_names", {}).items():
                 key = self._norm(name)
                 if key and key in joined_low:
-                    return slug
+                    return slug, True
             slug_txt = self._norm(slug.replace("_", " "))
             if slug_txt in joined_low:
-                return slug
+                return slug, True
         # 요구 능력치로 변형 추정(힘/민첩/지능)
         # `33 (augmented) 민첩` 처럼 수치 뒤 주석이 끼는 클립보드 표기를 정리한다.
         req = re.sub(r"\([^)]*\)", " ", item.get("requires_line") or "")
@@ -875,8 +889,8 @@ class Rules:
         if suf:
             for slug in variants:
                 if slug.endswith("_" + suf):
-                    return slug
-        return next(iter(variants.keys()))
+                    return slug, True
+        return next(iter(variants.keys())), False
 
     # ---- 매처 컴파일 -----------------------------------------------------
     def get_matchers(self, canonical, variant_slug):
@@ -5899,7 +5913,7 @@ def grade_item(raw_text, rules):
         return out
 
     cls = rules.classes[canonical]
-    variant_slug = rules.resolve_variant(canonical, item)
+    variant_slug, variant_explicit = rules.resolve_variant_info(canonical, item)
     variant = cls["variants"][variant_slug]
     out["canonical_class"] = canonical
     out["variant"] = variant_slug
@@ -5932,6 +5946,44 @@ def grade_item(raw_text, rules):
         gated_groups,
         gated_meta,
     )
+    # 감사 10차(표본 180건 대조): 방어구 변형(힘/민첩/지능)은 베이스명·요구
+    # 능력치로 추정하는데, 둘 다 없거나 매핑에 없으면 첫 변형(힘)으로 떨어져
+    # 회피%/ES%/민첩·지능 같은 변형 전용 문구가 전부 미해석이 된다(표본
+    # 미해석 127줄 중 66줄). 미해석이 남으면 다른 변형으로 전체를 다시
+    # 매칭해 해석된 줄이 더 많은 변형을 채택한다. 줄 단위 폴백이 아니라
+    # 변형 전체를 바꾸므로 하이브리드(방어 flat+방어%) 이중 계산이 없다.
+    out["variant_fallback"] = None
+    if unmatched and not variant_explicit and len(cls.get("variants") or {}) > 1:
+        def _covered(ms):
+            return sum(len(m.get("lines") or []) for m in ms)
+
+        covered = _covered(matches)
+        best = None
+        for slug in cls["variants"]:
+            if slug == variant_slug:
+                continue
+            m2, u2 = match_mod_lines(
+                rules, canonical, slug, gated_lines, gated_groups, gated_meta
+            )
+            cov2 = _covered(m2)
+            if cov2 <= covered:
+                continue
+            if best is None or cov2 > best[0] or (
+                cov2 == best[0] and len(u2) < len(best[3])
+            ):
+                best = (cov2, slug, m2, u2)
+        if best is not None:
+            cov2, slug, matches, unmatched = best
+            out["variant_fallback"] = {
+                "from": variant_slug,
+                "to": slug,
+                "covered_before": covered,
+                "covered_after": cov2,
+            }
+            variant_slug = slug
+            variant = cls["variants"][variant_slug]
+            out["variant"] = variant_slug
+            out["ilvl_cut"] = variant.get("ilvl_cut")
     provisional = set(gate.get("provisional_families") or [])
     if provisional:
         for m in matches:
