@@ -7089,7 +7089,20 @@ def grade_item(raw_text, rules):
         def _covered(ms):
             return sum(len(m.get("lines") or []) for m in ms)
 
+        # 감사 30차: 해석 줄 수가 동률이어도 매칭 품질이 다를 수 있다.
+        # ES 투구에 힘 잡옵션이 붙으면 힘 변형(생명력+힘)과 지능 변형
+        # (생명력+ES%)이 2줄씩 해석해 동률이라 폴백이 막히고 ES% T1이
+        # 미해석으로 버려져 C가 됐다. 티어 점수 합이 더 높은 변형을
+        # 동률 타이브레이크로 채택한다.
+        _tier_pts = {1: 30, 2: 22, 3: 15, 4: 10, 5: 6, 6: 4, 7: 2, 8: 1}
+
+        def _quality(ms):
+            return sum(
+                _tier_pts.get(int(m.get("tier") or 99), 0) for m in ms
+            )
+
         covered = _covered(matches)
+        quality = _quality(matches)
         best = None
         for slug in cls["variants"]:
             if slug == variant_slug:
@@ -7098,14 +7111,15 @@ def grade_item(raw_text, rules):
                 rules, canonical, slug, gated_lines, gated_groups, gated_meta
             )
             cov2 = _covered(m2)
-            if cov2 <= covered:
+            qual2 = _quality(m2)
+            if cov2 < covered or (cov2 == covered and qual2 <= quality):
                 continue
-            if best is None or cov2 > best[0] or (
-                cov2 == best[0] and len(u2) < len(best[3])
+            if best is None or (cov2, qual2) > (best[0], best[4]) or (
+                (cov2, qual2) == (best[0], best[4]) and len(u2) < len(best[3])
             ):
-                best = (cov2, slug, m2, u2)
+                best = (cov2, slug, m2, u2, qual2)
         if best is not None:
-            cov2, slug, matches, unmatched = best
+            cov2, slug, matches, unmatched = best[0], best[1], best[2], best[3]
             out["variant_fallback"] = {
                 "from": variant_slug,
                 "to": slug,

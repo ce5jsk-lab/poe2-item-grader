@@ -6952,9 +6952,9 @@ class DocumentationConsistencyAudit19Tests(unittest.TestCase):
     def test_readme_overlay_and_test_count_current(self):
         readme = Path(ROOT, "README.md").read_text(encoding="utf-8")
         self.assertIn("`Ctrl+D` 고급 복사 트리거", readme)
-        self.assertIn("전체 테스트 387개", readme)
+        self.assertIn("전체 테스트 394개", readme)
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 387개", doc)
+        self.assertIn("현재 전체 394개", doc)
 
 
 class IntegrationEdgeAuditTests(GraderTestBase):
@@ -7106,6 +7106,55 @@ class Audit29FracturedFloorTests(GraderTestBase):
             rarity="매직")
         self.assertEqual(tablet["grade"], "C")
         self.assertIsNone(tablet.get("fractured_floor"))
+
+
+class Audit30VariantFallbackTieTests(GraderTestBase):
+    """감사 30차: 변형 폴백 해석 줄 수 동률에서 방어% T1이 버려졌다.
+
+    방어구 변형(힘/민첩/지능) 폴백(감사 10차)은 해석된 줄이 더
+    많은 변형만 채택했는데, ES 투구에 힘 잡옵션이 붙으면 힘 변형
+    (생명력+힘)과 지능 변형(생명력+ES%)이 2줄씩 해석해 동률이라
+    ES% T1이 미해석으로 남아 C(버림)였다. 동률에서는 매칭 티어
+    점수 합이 높은 변형을 채택한다. 표본 180건 재채점 등급 분포
+    (C98/B73/A9)는 불변이다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, mods):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s\n"
+            % (item_class, base, "\n".join(mods)),
+            self.rules,
+        )
+
+    def test_cross_attribute_junk_does_not_block_defence_percent(self):
+        res = self._grade(
+            "투구", "위엄의 왕관",
+            ["생명력 최대치 +150", "에너지 보호막 120% 증가", "힘 +5"])
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["variant"], "Helmets_int")
+        self.assertNotIn("에너지 보호막 120% 증가", res["unmatched_mods"])
+
+    def test_evasion_helmet_with_intelligence_junk(self):
+        res = self._grade(
+            "장갑", "가죽 장갑",
+            ["생명력 최대치 +150", "회피 120% 증가", "지능 +5"])
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["variant"], "Gloves_dex")
+        self.assertNotIn("회피 120% 증가", res["unmatched_mods"])
+
+    def test_matching_variant_still_wins(self):
+        # 힘 변형이 실제로 맞는 아이템은 그대로 힘 변형으로 남는다.
+        res = self._grade(
+            "투구", "판금 투구",
+            ["생명력 최대치 +150", "방어도 120% 증가", "지능 +5"])
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["variant"], "Helmets_str")
+        self.assertEqual(res["unmatched_mods"], [])
 
 
 if __name__ == "__main__":
