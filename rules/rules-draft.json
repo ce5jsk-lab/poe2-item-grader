@@ -23807,14 +23807,6 @@
               "properties": []
             },
             {
-              "slug": "DNT-UNUSED_Unused_Staff",
-              "name_kr": "[DNT-UNUSED] Unused Staff",
-              "name_en": "DNT-UNUSED Unused Staff",
-              "req_level": 65,
-              "implicit": "스킬 부여: 화염 화살",
-              "properties": []
-            },
-            {
               "slug": "Perching_Staff",
               "name_kr": "홰 지팡이",
               "name_en": "Perching Staff",
@@ -23899,10 +23891,6 @@
             "Permafrost Staff": {
               "slug": "Permafrost_Staff",
               "name_en": "Permafrost Staff"
-            },
-            "DNT-UNUSED Unused Staff": {
-              "slug": "DNT-UNUSED_Unused_Staff",
-              "name_en": "DNT-UNUSED Unused Staff"
             },
             "Reflecting Staff": {
               "slug": "Reflecting_Staff",
@@ -32755,20 +32743,6 @@
                 "회피: 97",
                 "Base Movement Speed: -0.015"
               ]
-            },
-            {
-              "slug": "DNT-UNUSED_Venerable_Defender",
-              "name_kr": "[DNT-UNUSED] Venerable Defender",
-              "name_en": "DNT-UNUSED Venerable Defender",
-              "req_level": 62,
-              "implicit": "스킬 부여: 흘려보내기",
-              "properties": [
-                "막기 확률: 25%",
-                "방어도: 107",
-                "회피: 97",
-                "Base Movement Speed: -0.015",
-                "룬 수호: 51"
-              ]
             }
           ],
           "base_names": {
@@ -32903,10 +32877,6 @@
             "Runeforged Grand Targe": {
               "slug": "Runeforged_Grand_Targe",
               "name_en": "Runeforged Grand Targe"
-            },
-            "DNT-UNUSED Venerable Defender": {
-              "slug": "DNT-UNUSED_Venerable_Defender",
-              "name_en": "DNT-UNUSED Venerable Defender"
             },
             "Runeforged Polished Targe": {
               "slug": "Runeforged_Polished_Targe",

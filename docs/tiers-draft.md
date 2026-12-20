@@ -884,7 +884,6 @@
 |---|---|---|---|
 | 만년설 지팡이 | Permafrost Staff | 75 | 스킬 부여: 얼음의 심장 |
 | 투영하는 지팡이 | Reflecting Staff | 70 | 스킬 부여: 굴절의 거울 |
-| [DNT-UNUSED] Unused Staff | DNT-UNUSED Unused Staff | 65 | 스킬 부여: 화염 화살 |
 | 홰 지팡이 | Perching Staff | 65 | 스킬 부여: 고조되는 음모 |
 | 굶주린 지팡이 | Ravenous Staff | 65 | 스킬 부여: 육체의 연회 |
 | 썩은 나무 노 | Rotwood Oar | 65 | 스킬 부여: 심연의 맹약 |
@@ -1238,7 +1237,6 @@
 | 바로크 타지 | Baroque Targe | 70 | 막기 확률: 25%; 방어도: 123; 회피: 112; Base Movement Speed: -0.015 / 스킬 부여: 흘려보내기 |
 | 매머드 타지 | Mammoth Targe | 65 | 막기 확률: 25%; 방어도: 112; 회피: 102; Base Movement Speed: -0.015 / 스킬 부여: 흘려보내기 |
 | 새의 타지 | Avian Targe | 62 | 막기 확률: 25%; 방어도: 107; 회피: 97; Base Movement Speed: -0.015 / 스킬 부여: 흘려보내기 |
-| [DNT-UNUSED] Venerable Defender | DNT-UNUSED Venerable Defender | 62 | 막기 확률: 25%; 방어도: 107; 회피: 97; Base Movement Speed: -0.015; 룬 수호: 51 / 스킬 부여: 흘려보내기 |
 
 **코어 유효 옵션 조합**
 

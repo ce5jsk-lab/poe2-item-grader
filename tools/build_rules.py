@@ -915,8 +915,24 @@ def load_classes():
     return out
 
 
+_JUNK_BASE_TAGS = ("DNT", "UNUSED", "TEST", "DEBUG", "PLACEHOLDER", "DUMMY")
+
+
+def _is_junk_base(base):
+    """poe2db 원본에 섞인 미사용(DNT-UNUSED 등) 베이스는 룰셋에 넣지 않는다.
+
+    감사 26차: Staves/Targes 상위 베이스에 DNT-UNUSED 베이스가 들어가
+    필터 생성기만 따로 걸러내고 있었다. 생성 단계에서 제외해
+    rules-draft/rules-scoring/tiers-draft가 같은 목록을 보게 한다.
+    """
+    text = " ".join(
+        str(base.get(k) or "") for k in ("slug", "name", "name_en")
+    ).upper()
+    return any(tag in text for tag in _JUNK_BASE_TAGS)
+
+
 def top_bases_for(canonical, slug, rec):
-    bases = rec["bases"]
+    bases = [b for b in rec["bases"] if not _is_junk_base(b)]
     by_slug = {b["slug"]: b for b in bases}
     if canonical in TOP_BASE_OVERRIDES:
         out = []
@@ -1223,6 +1239,8 @@ def main():
             bases = top_bases_for(canonical, slug, rec)
             base_map = {}
             for b in rec["bases"]:
+                if _is_junk_base(b):
+                    continue
                 if b.get("name_kr"):
                     base_map[b["name_kr"]] = {"slug": b["slug"], "name_en": b.get("name_en")}
                 if b.get("name_en"):

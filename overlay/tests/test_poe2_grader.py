@@ -6867,6 +6867,247 @@ class RulesetIntegrityAudit17Tests(unittest.TestCase):
         self.assertEqual([f for f in refs if f not in universe], [])
 
 
+class RulesetIntegrityReauditTests(unittest.TestCase):
+    """감사 26차: 룰셋 데이터 무결성 재점검.
+
+    감사 17차가 별칭·역할 겹침·티어 연속성을 고정했다면, 여기서는
+    draft↔scoring 공유 구조 동기화, class_index/top_bases 정합,
+    미사용(DNT-UNUSED) 베이스 유입, 채점 설정의 깊은 참조,
+    에센스 제안·조합·단독 S 참조, 한/영 구간 수치 대응을 고정한다.
+    """
+
+    JUNK_TAGS = ("DNT", "UNUSED", "TEST", "DEBUG", "PLACEHOLDER", "DUMMY")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files = {}
+        for name in ("rules-draft.json", "rules-scoring.json"):
+            with open(os.path.join(ROOT, "rules", name), encoding="utf-8") as f:
+                cls.files[name] = json.load(f)
+
+    def test_no_junk_bases_in_rules(self):
+        # poe2db 원본의 DNT-UNUSED 베이스가 상위 베이스에 섞이면
+        # 필터 생성기만 따로 걸러내는 어긋남이 생긴다(감사 26차 수정).
+        for name, data in self.files.items():
+            for canonical, cls in data["classes"].items():
+                for slug, variant in cls["variants"].items():
+                    for base_en in variant["base_names"]:
+                        self.assertFalse(
+                            any(t in base_en.upper() for t in self.JUNK_TAGS),
+                            (name, canonical, slug, base_en))
+                    for base in variant["top_bases"]:
+                        self.assertFalse(
+                            any(t in base["name_en"].upper()
+                                for t in self.JUNK_TAGS),
+                            (name, canonical, slug, base))
+
+    def test_class_index_and_top_bases_sync(self):
+        for name, data in self.files.items():
+            self.assertEqual(set(data["classes"]), set(data["class_index"]), name)
+            for canonical, cls in data["classes"].items():
+                idx = data["class_index"][canonical]
+                self.assertEqual(idx["name_kr"], cls["name_kr"], (name, canonical))
+                self.assertEqual(idx["category"], cls["category"], (name, canonical))
+                self.assertEqual(idx["variants"], list(cls["variants"]),
+                                 (name, canonical))
+                for slug, variant in cls["variants"].items():
+                    cut = variant["ilvl_cut"]
+                    self.assertEqual(set(cut), {"core_t1", "core_t2", "any_t1_min"},
+                                     (name, canonical, slug))
+                    self.assertTrue(1 <= cut["core_t2"] <= cut["core_t1"] <= 100,
+                                    (name, canonical, slug, cut))
+                    self.assertTrue(1 <= cut["any_t1_min"] <= 100,
+                                    (name, canonical, slug, cut))
+                    seen_slugs = set()
+                    for base in variant["top_bases"]:
+                        self.assertNotIn(base["slug"], seen_slugs,
+                                         (name, canonical, slug, base))
+                        seen_slugs.add(base["slug"])
+                        info = variant["base_names"].get(base["name_en"])
+                        self.assertIsNotNone(info, (name, canonical, slug, base))
+                        self.assertEqual(info["slug"], base["slug"],
+                                         (name, canonical, slug, base))
+                        if base["req_level"] is not None:
+                            self.assertTrue(1 <= base["req_level"] <= 100,
+                                            (name, canonical, slug, base))
+                    for base_en, info in variant["base_names"].items():
+                        self.assertEqual(info["name_en"], base_en,
+                                         (name, canonical, slug, info))
+
+    def test_draft_scoring_shared_structure_identical(self):
+        # scoring 파일은 draft에 채점 표를 얹은 것이므로, 알려진 추가분을
+        # 걷어내면 나머지가 완전히 같아야 한다. 한쪽만 고치는 드리프트 방지.
+        draft = json.loads(json.dumps(self.files["rules-draft.json"]))
+        scoring = json.loads(json.dumps(self.files["rules-scoring.json"]))
+        scoring["meta"].pop("guide_valid_options", None)
+        scoring["grading"].pop("scoring", None)
+        for cls in scoring["classes"].values():
+            cls.pop("archetypes", None)
+        for data in (draft, scoring):
+            engine = data["grading"]["global_rules"]["score_engine_v0_2"]
+            for key in ("defence_cap", "defence_decay", "defence_families",
+                        "resistance_stack_bonus", "explanation"):
+                engine.pop(key, None)
+        self.assertEqual(draft, scoring)
+
+    def test_scoring_deep_references(self):
+        data = self.files["rules-scoring.json"]
+        scoring = data["grading"]["scoring"]
+        universe = set()
+        class_universe = {}
+        for canonical, cls in data["classes"].items():
+            fams = set()
+            for variant in cls["variants"].values():
+                fams |= set(variant["families"])
+            class_universe[canonical] = fams
+            universe |= fams
+        # 슬롯 표는 전 클래스와 1:1
+        self.assertEqual(set(scoring["slot_cuts"]), set(data["classes"]))
+        self.assertEqual(set(scoring["slot_family_weights"]), set(data["classes"]))
+        for canonical in scoring["armour_foundation"]["classes"]:
+            self.assertIn(canonical, data["classes"])
+        # 짝 게이트: 키·짝 후보 모두 실재 패밀리, 수치는 양수
+        for family, gate in scoring["paired_core_gates"].items():
+            self.assertIn(family, universe)
+            self.assertGreaterEqual(gate["apply_from_tier"], 1)
+            self.assertGreater(gate["min_score"], 0)
+            for req in gate["requires_any"]:
+                self.assertIn(req, universe, (family, req))
+        # 단독 B 허용 티어가 실제로 존재하는 티어인지
+        for family, max_tier in scoring["single_core_b_allowlist"].items():
+            tiers = {t["tier"] for cls in data["classes"].values()
+                     for variant in cls["variants"].values()
+                     if family in variant["families"]
+                     for t in variant["families"][family]["tiers"]}
+            self.assertIn(max_tier, tiers, family)
+        for family, role in scoring["role_demotions"].items():
+            self.assertIn(family, universe)
+            self.assertIn(role, ("core", "support", "dead"))
+        for family, weight in scoring["family_weights"].items():
+            self.assertIn(family, universe)
+            self.assertTrue(0 < weight <= 1, (family, weight))
+        # 슬롯 가중치는 해당 클래스에서 굴릴 수 있는 패밀리만 가리켜야 한다.
+        # 방패 4종은 공통 템플릿을 공유해 서로의 전용 패밀리가 죽은 참조로
+        # 남는 것만 예외로 고정한다(새 죽은 참조가 생기면 여기서 걸린다).
+        dead = {(slot, family)
+                for slot, weights in scoring["slot_family_weights"].items()
+                for family, weight in weights.items()
+                if family not in class_universe[slot]
+                or not (0 < weight <= 1)}
+        self.assertEqual(dead, {
+            ("Tower Shields", "ReducedExtraDamageFromCrits"),
+            ("Tower Shields", "AllResistances"),
+            ("Tower Shields", "EvasionAppliesToDeflection"),
+            ("Tower Shields", "EnergyShieldRegeneration"),
+            ("Targes", "ReducedPhysicalDamageTaken"),
+            ("Targes", "AllResistances"),
+            ("Targes", "EnergyShieldRegeneration"),
+            ("Bucklers", "ReducedPhysicalDamageTaken"),
+            ("Bucklers", "ReducedExtraDamageFromCrits"),
+            ("Bucklers", "AllResistances"),
+            ("Bucklers", "ArmourAppliesToElementalDamage"),
+            ("Bucklers", "EnergyShieldRegeneration"),
+            ("Crest Shields", "ReducedPhysicalDamageTaken"),
+            ("Crest Shields", "ReducedExtraDamageFromCrits"),
+            ("Crest Shields", "EvasionAppliesToDeflection"),
+        })
+        # 저항 스택 보너스는 단계가 오를수록 기준·보상이 함께 커야 한다
+        tiers = sorted(scoring["resistance_stack_bonus"]["tiers"],
+                       key=lambda t: t["tier"])
+        for prev, cur in zip(tiers, tiers[1:]):
+            self.assertLess(prev["min_total"], cur["min_total"])
+            self.assertLess(prev["min_single"], cur["min_single"])
+            self.assertLess(prev["bonus"], cur["bonus"])
+        # 전역 규칙 사본과 채점 설정이 어긋나지 않아야 한다
+        engine = data["grading"]["global_rules"]["score_engine_v0_2"]
+        for key in ("cuts", "resistance_cap", "resistance_families",
+                    "resistance_cap_families", "single_core_b_allowlist",
+                    "paired_core_gates", "defence_decay", "defence_cap",
+                    "defence_families", "resistance_stack_bonus"):
+            self.assertEqual(engine[key], scoring[key], key)
+
+    def test_essence_combo_standalone_references(self):
+        for name, data in self.files.items():
+            essences = {e["slug"]: e for e in data["essences"]}
+            self.assertEqual(len(essences), len(data["essences"]), name)
+            for canonical, cls in data["classes"].items():
+                universe = set()
+                for variant in cls["variants"].values():
+                    universe |= set(variant["families"])
+                for offer in cls["essence_offers"]:
+                    self.assertIn(offer["slug"], essences, (name, canonical, offer))
+                    self.assertEqual(offer["name_kr"],
+                                     essences[offer["slug"]]["name_kr"],
+                                     (name, canonical, offer))
+                    self.assertTrue(
+                        set(offer["mods"]) <= set(essences[offer["slug"]]["mods"]),
+                        (name, canonical, offer))
+                    self.assertIn(offer["family"], universe, (name, canonical, offer))
+                for combo in cls["combos"]:
+                    flat = []
+                    for req in combo["families"]:
+                        flat += req if isinstance(req, list) else [req]
+                    self.assertEqual(len(flat), len(set(flat)),
+                                     (name, canonical, combo))
+                    for family in flat:
+                        self.assertIn(family, universe, (name, canonical, combo))
+                for entry in cls["standalone_s"]:
+                    self.assertIn(entry["family"], universe, (name, canonical, entry))
+                    tiers = {t["tier"] for variant in cls["variants"].values()
+                             if entry["family"] in variant["families"]
+                             for t in variant["families"][entry["family"]]["tiers"]}
+                    self.assertIn(entry["tier"], tiers, (name, canonical, entry))
+
+    def test_kr_en_ranges_match_and_no_duplicate_json_keys(self):
+        range_re = r"\((-?\d+(?:\.\d+)?)[—~](-?\d+(?:\.\d+)?)\)"
+        for name, data in self.files.items():
+            for canonical, cls in data["classes"].items():
+                for slug, variant in cls["variants"].items():
+                    for family, fr in variant["families"].items():
+                        for tier in fr["tiers"]:
+                            self.assertEqual(re.findall(range_re, tier["kr"]),
+                                             re.findall(range_re, tier["en"]),
+                                             (name, canonical, slug, family, tier))
+            # json.load가 조용히 덮어쓰는 중복 키가 원본에 없는지
+            dups = []
+
+            def hook(pairs):
+                keys = [k for k, _ in pairs]
+                dups.extend(k for k in set(keys) if keys.count(k) > 1)
+                return dict(pairs)
+
+            with open(os.path.join(ROOT, "rules", name), encoding="utf-8") as f:
+                json.load(f, object_pairs_hook=hook)
+            self.assertEqual(dups, [], name)
+
+    def test_known_collisions_are_only_documented_ones(self):
+        # 같은 문구 템플릿을 두 패밀리가 공유하면 매처가 헷갈릴 수 있다.
+        # 아이템 희귀도 접두/접미 쌍만 실재하는 충돌로 고정한다.
+        for name, data in self.files.items():
+            collisions = set()
+            base_owner = {}
+            multi_class_bases = set()
+            for canonical, cls in data["classes"].items():
+                for slug, variant in cls["variants"].items():
+                    templates = {}
+                    for family, fr in variant["families"].items():
+                        for tier in fr["tiers"]:
+                            tmpl = re.sub(r"-?\d+(?:\.\d+)?", "#", tier["kr"])
+                            templates.setdefault(tmpl, set()).add(family)
+                    for families in templates.values():
+                        if len(families) > 1:
+                            collisions.add(tuple(sorted(families)))
+                    for base_en in variant["base_names"]:
+                        if base_en in base_owner and base_owner[base_en] != canonical:
+                            multi_class_bases.add(base_en)
+                        base_owner[base_en] = canonical
+            self.assertEqual(
+                collisions,
+                {("ItemFoundRarityIncrease", "ItemFoundRarityIncreasePrefix")},
+                name)
+            self.assertEqual(multi_class_bases, {"Energy Blade"}, name)
+
+
 class Audit27PairedGateIndependentTests(GraderTestBase):
     """감사 27차: 짝 조건 게이트 독립 통과 기준 55→30.
 
