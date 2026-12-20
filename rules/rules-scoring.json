@@ -1104,8 +1104,7 @@
       "aliases": [
         "Bow",
         "활",
-        "Bows",
-        "활"
+        "Bows"
       ]
     },
     "Crossbows": {
@@ -1117,8 +1116,7 @@
       "aliases": [
         "Crossbow",
         "쇠뇌",
-        "Crossbows",
-        "쇠뇌"
+        "Crossbows"
       ]
     },
     "Spears": {
@@ -1130,8 +1128,7 @@
       "aliases": [
         "Spear",
         "창",
-        "Spears",
-        "창"
+        "Spears"
       ]
     },
     "Quarterstaves": {
@@ -1143,8 +1140,7 @@
       "aliases": [
         "Quarterstaff",
         "육척봉",
-        "Quarterstaves",
-        "육척봉"
+        "Quarterstaves"
       ]
     },
     "One Hand Swords": {
@@ -1156,8 +1152,7 @@
       "aliases": [
         "One Hand Sword",
         "한손 검",
-        "One Hand Swords",
-        "한손 검"
+        "One Hand Swords"
       ]
     },
     "Two Hand Swords": {
@@ -1169,8 +1164,7 @@
       "aliases": [
         "Two Hand Sword",
         "양손 검",
-        "Two Hand Swords",
-        "양손 검"
+        "Two Hand Swords"
       ]
     },
     "One Hand Axes": {
@@ -1182,8 +1176,7 @@
       "aliases": [
         "One Hand Axe",
         "한손 도끼",
-        "One Hand Axes",
-        "한손 도끼"
+        "One Hand Axes"
       ]
     },
     "Two Hand Axes": {
@@ -1195,8 +1188,7 @@
       "aliases": [
         "Two Hand Axe",
         "양손 도끼",
-        "Two Hand Axes",
-        "양손 도끼"
+        "Two Hand Axes"
       ]
     },
     "One Hand Maces": {
@@ -1208,8 +1200,7 @@
       "aliases": [
         "One Hand Mace",
         "한손 철퇴",
-        "One Hand Maces",
-        "한손 철퇴"
+        "One Hand Maces"
       ]
     },
     "Two Hand Maces": {
@@ -1221,8 +1212,7 @@
       "aliases": [
         "Two Hand Mace",
         "양손 철퇴",
-        "Two Hand Maces",
-        "양손 철퇴"
+        "Two Hand Maces"
       ]
     },
     "Claws": {
@@ -1234,8 +1224,7 @@
       "aliases": [
         "Claw",
         "클로",
-        "Claws",
-        "클로"
+        "Claws"
       ]
     },
     "Daggers": {
@@ -1247,8 +1236,7 @@
       "aliases": [
         "Dagger",
         "단검",
-        "Daggers",
-        "단검"
+        "Daggers"
       ]
     },
     "Flails": {
@@ -1260,8 +1248,7 @@
       "aliases": [
         "Flail",
         "도리깨",
-        "Flails",
-        "도리깨"
+        "Flails"
       ]
     },
     "Wands": {
@@ -1273,8 +1260,7 @@
       "aliases": [
         "Wand",
         "마법봉",
-        "Wands",
-        "마법봉"
+        "Wands"
       ]
     },
     "Staves": {
@@ -1286,8 +1272,7 @@
       "aliases": [
         "Staff",
         "지팡이",
-        "Staves",
-        "지팡이"
+        "Staves"
       ]
     },
     "Sceptres": {
@@ -1299,8 +1284,7 @@
       "aliases": [
         "Sceptre",
         "셉터",
-        "Sceptres",
-        "셉터"
+        "Sceptres"
       ]
     },
     "Traps": {
@@ -1327,8 +1311,7 @@
       "aliases": [
         "Talisman",
         "부적",
-        "Talismans",
-        "부적"
+        "Talismans"
       ]
     },
     "Quivers": {
@@ -1340,8 +1323,7 @@
       "aliases": [
         "Quiver",
         "화살통",
-        "Quivers",
-        "화살통"
+        "Quivers"
       ]
     },
     "Tower Shields": {
@@ -1353,8 +1335,7 @@
       "aliases": [
         "Tower Shield",
         "거대 방패",
-        "Tower Shields",
-        "거대 방패"
+        "Tower Shields"
       ]
     },
     "Targes": {
@@ -1366,8 +1347,7 @@
       "aliases": [
         "Targe",
         "타지",
-        "Targes",
-        "타지"
+        "Targes"
       ]
     },
     "Bucklers": {
@@ -1379,8 +1359,7 @@
       "aliases": [
         "Buckler",
         "버클러",
-        "Bucklers",
-        "버클러"
+        "Bucklers"
       ]
     },
     "Crest Shields": {
@@ -1392,8 +1371,7 @@
       "aliases": [
         "Crest Shield",
         "문양 방패",
-        "Crest Shields",
-        "문양 방패"
+        "Crest Shields"
       ]
     },
     "Foci": {
@@ -1405,8 +1383,7 @@
       "aliases": [
         "Focus",
         "집중구",
-        "Foci",
-        "집중구"
+        "Foci"
       ]
     },
     "Gloves": {
@@ -1423,8 +1400,7 @@
       "aliases": [
         "Glove",
         "장갑",
-        "Gloves",
-        "장갑"
+        "Gloves"
       ]
     },
     "Boots": {
@@ -1441,8 +1417,7 @@
       "aliases": [
         "Boot",
         "장화",
-        "Boots",
-        "장화"
+        "Boots"
       ]
     },
     "Body Armours": {
@@ -1460,8 +1435,7 @@
       "aliases": [
         "Body Armour",
         "갑옷",
-        "Body Armours",
-        "갑옷"
+        "Body Armours"
       ]
     },
     "Helmets": {
@@ -1478,8 +1452,7 @@
       "aliases": [
         "Helmet",
         "투구",
-        "Helmets",
-        "투구"
+        "Helmets"
       ]
     },
     "Amulets": {
@@ -1491,8 +1464,7 @@
       "aliases": [
         "Amulet",
         "목걸이",
-        "Amulets",
-        "목걸이"
+        "Amulets"
       ]
     },
     "Rings": {
@@ -1504,8 +1476,7 @@
       "aliases": [
         "Ring",
         "반지",
-        "Rings",
-        "반지"
+        "Rings"
       ]
     },
     "Belts": {
@@ -1517,8 +1488,7 @@
       "aliases": [
         "Belt",
         "허리띠",
-        "Belts",
-        "허리띠"
+        "Belts"
       ]
     }
   },
@@ -1529,7 +1499,7 @@
       "aliases": [
         "Bow",
         "활",
-        "활"
+        "Bows"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -3267,7 +3237,7 @@
       "aliases": [
         "Crossbow",
         "쇠뇌",
-        "쇠뇌"
+        "Crossbows"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -5077,7 +5047,7 @@
       "aliases": [
         "Spear",
         "창",
-        "창"
+        "Spears"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -6948,7 +6918,7 @@
       "aliases": [
         "Quarterstaff",
         "육척봉",
-        "육척봉"
+        "Quarterstaves"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -8751,7 +8721,7 @@
       "aliases": [
         "One Hand Sword",
         "한손 검",
-        "한손 검"
+        "One Hand Swords"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -10597,7 +10567,7 @@
       "aliases": [
         "Two Hand Sword",
         "양손 검",
-        "양손 검"
+        "Two Hand Swords"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -12466,7 +12436,7 @@
       "aliases": [
         "One Hand Axe",
         "한손 도끼",
-        "한손 도끼"
+        "One Hand Axes"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -14094,7 +14064,7 @@
       "aliases": [
         "Two Hand Axe",
         "양손 도끼",
-        "양손 도끼"
+        "Two Hand Axes"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -15722,7 +15692,7 @@
       "aliases": [
         "One Hand Mace",
         "한손 철퇴",
-        "한손 철퇴"
+        "One Hand Maces"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -17570,7 +17540,7 @@
       "aliases": [
         "Two Hand Mace",
         "양손 철퇴",
-        "양손 철퇴"
+        "Two Hand Maces"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -19433,7 +19403,7 @@
       "aliases": [
         "Claw",
         "클로",
-        "클로"
+        "Claws"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -21061,7 +21031,7 @@
       "aliases": [
         "Dagger",
         "단검",
-        "단검"
+        "Daggers"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -22855,7 +22825,7 @@
       "aliases": [
         "Flail",
         "도리깨",
-        "도리깨"
+        "Flails"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -24548,7 +24518,7 @@
       "aliases": [
         "Wand",
         "마법봉",
-        "마법봉"
+        "Wands"
       ],
       "core_families": [
         "WeaponCasterDamagePrefix",
@@ -26204,7 +26174,7 @@
       "aliases": [
         "Staff",
         "지팡이",
-        "지팡이"
+        "Staves"
       ],
       "core_families": [
         "WeaponCasterDamagePrefix",
@@ -27908,7 +27878,7 @@
       "aliases": [
         "Sceptre",
         "셉터",
-        "셉터"
+        "Sceptres"
       ],
       "core_families": [
         "LocalIncreasedSpiritPercent",
@@ -29479,6 +29449,7 @@
         "TrapTool",
         "Trap Tool",
         "함정",
+        "Traps",
         "덫"
       ],
       "core_families": [
@@ -31172,7 +31143,7 @@
       "aliases": [
         "Talisman",
         "부적",
-        "부적"
+        "Talismans"
       ],
       "core_families": [
         "LocalPhysicalDamagePercent",
@@ -32987,7 +32958,7 @@
       "aliases": [
         "Quiver",
         "화살통",
-        "화살통"
+        "Quivers"
       ],
       "core_families": [
         "DamageWithWeaponTypeSkill",
@@ -34152,7 +34123,7 @@
       "aliases": [
         "Tower Shield",
         "거대 방패",
-        "거대 방패"
+        "Tower Shields"
       ],
       "core_families": [
         "IncreasedLife",
@@ -34231,8 +34202,7 @@
         }
       ],
       "dead_families": [
-        "Thorns",
-        "StunThreshold"
+        "Thorns"
       ],
       "variants": {
         "Tower_Shields": {
@@ -35775,7 +35745,7 @@
       "aliases": [
         "Targe",
         "타지",
-        "타지"
+        "Targes"
       ],
       "core_families": [
         "IncreasedLife",
@@ -35849,8 +35819,7 @@
         }
       ],
       "dead_families": [
-        "Thorns",
-        "StunThreshold"
+        "Thorns"
       ],
       "variants": {
         "Targes": {
@@ -37445,7 +37414,7 @@
       "aliases": [
         "Buckler",
         "버클러",
-        "버클러"
+        "Bucklers"
       ],
       "core_families": [
         "IncreasedLife",
@@ -37516,8 +37485,7 @@
         }
       ],
       "dead_families": [
-        "Thorns",
-        "StunThreshold"
+        "Thorns"
       ],
       "variants": {
         "Bucklers": {
@@ -38977,7 +38945,7 @@
       "aliases": [
         "Crest Shield",
         "문양 방패",
-        "문양 방패"
+        "Crest Shields"
       ],
       "core_families": [
         "IncreasedLife",
@@ -39052,8 +39020,7 @@
         }
       ],
       "dead_families": [
-        "Thorns",
-        "StunThreshold"
+        "Thorns"
       ],
       "variants": {
         "Crest_Shields": {
@@ -40640,7 +40607,7 @@
       "aliases": [
         "Focus",
         "집중구",
-        "집중구"
+        "Foci"
       ],
       "core_families": [
         "DefencesPercent",
@@ -42040,7 +42007,7 @@
       "aliases": [
         "Glove",
         "장갑",
-        "장갑"
+        "Gloves"
       ],
       "core_families": [
         "IncreasedLife",
@@ -52696,7 +52663,7 @@
       "aliases": [
         "Boot",
         "장화",
-        "장화"
+        "Boots"
       ],
       "core_families": [
         "MovementVelocity",
@@ -52774,8 +52741,7 @@
         }
       ],
       "dead_families": [
-        "ItemFoundRarityIncrease",
-        "LifeRegeneration"
+        "ItemFoundRarityIncrease"
       ],
       "variants": {
         "Boots_str": {
@@ -60657,7 +60623,7 @@
       "aliases": [
         "Body Armour",
         "갑옷",
-        "갑옷"
+        "Body Armours"
       ],
       "core_families": [
         "IncreasedLife",
@@ -60745,10 +60711,7 @@
           "note": "정신력 +57~61 (T1, ilvl78) — 갑옷 정신력은 1.0에서 고가"
         }
       ],
-      "dead_families": [
-        "Thorns",
-        "ReducedAilmentDuration"
-      ],
+      "dead_families": [],
       "variants": {
         "Body_Armours_str": {
           "name_kr": "갑옷(힘)",
@@ -71695,7 +71658,7 @@
       "aliases": [
         "Helmet",
         "투구",
-        "투구"
+        "Helmets"
       ],
       "core_families": [
         "IncreasedLife",
@@ -80295,7 +80258,7 @@
       "aliases": [
         "Amulet",
         "목걸이",
-        "목걸이"
+        "Amulets"
       ],
       "core_families": [
         "IncreaseSocketedGemLevel",
@@ -82531,7 +82494,7 @@
       "aliases": [
         "Ring",
         "반지",
-        "반지"
+        "Rings"
       ],
       "core_families": [
         "IncreasedLife",
@@ -84776,7 +84739,7 @@
       "aliases": [
         "Belt",
         "허리띠",
-        "허리띠"
+        "Belts"
       ],
       "core_families": [
         "IncreasedLife",
@@ -84862,9 +84825,7 @@
           "note": "플라스크가 1초마다 충전 (0.57~0.62) (T1, ilvl75, weight 1) — 초저확률 단독 S급"
         }
       ],
-      "dead_families": [
-        "Thorns"
-      ],
+      "dead_families": [],
       "variants": {
         "Belts": {
           "name_kr": "허리띠",

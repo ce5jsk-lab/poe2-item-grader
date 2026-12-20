@@ -18,7 +18,7 @@ COMMON_CORE = [
     "MaximumFireResist", "MaximumColdResist", "MaximumLightningResistance",
     "IncreasedShieldBlockPercentage", "ReducedPhysicalDamageTaken",
     "ArmourAppliesToElementalDamage", "EvasionAppliesToDeflection",
-    "EnergyShieldRegeneration", "BaseSpirit",
+    "EnergyShieldRegeneration", "BaseSpirit", "IncreaseSocketedGemLevel",
 ]
 
 COMMON_SUPPORT = [
@@ -45,7 +45,7 @@ ATTACK_CORE = [
     "LocalPhysicalDamagePercent", "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
     "PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage",
     "IncreasedWeaponElementalDamagePercent", "IncreasedAttackSpeed",
-    "CriticalStrikeChanceIncrease", "CriticalStrikeMultiplier", "IncreaseSocketedGemLevel",
+    "CriticalStrikeChanceIncrease", "CriticalStrikeMultiplier",
     "DamageWithWeaponTypeSkill", "AdditionalArrows", "ChanceToPierce",
     "AdditionalAmmo", "AdditionalShadeLimit", "AftershockChance",
     "WarcriesExertAnAdditionalAttack",
@@ -64,7 +64,7 @@ ATTACK_SUPPORT = [
 SPELL_CORE = [
     "WeaponCasterDamagePrefix", "SpellDamage", "SpellDamageAndMana",
     "IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease",
-    "CriticalStrikeMultiplier", "IncreaseSocketedGemLevel", "IncreasedChaosDamage",
+    "CriticalStrikeMultiplier", "IncreasedChaosDamage",
     "FireDamagePercentage", "ColdDamagePercentage", "LightningDamagePercentage",
     "SpellsFire2AdditionalProjectileChance", "IncreasedDecay", "WitheredEffect",
 ]
@@ -76,7 +76,7 @@ SPELL_SUPPORT = [
 
 MINION_CORE = [
     "MinionLife", "AllDamage", "LocalIncreasedSpiritPercent",
-    "LocalIncreasedSpiritAndMana", "IncreaseSocketedGemLevel",
+    "LocalIncreasedSpiritAndMana",
     "PresenceRadius", "IncreasedCastSpeed",
 ]
 
@@ -133,6 +133,12 @@ def build_archetypes() -> dict:
 def main() -> None:
     data = json.loads(RULES_PATH.read_text(encoding="utf-8"))
     scoring = data.setdefault("grading", {}).setdefault("scoring", {})
+    # 재생성 시 기존 rules-scoring.json에만 있는 채점 표(가중치·슬롯 컷 등)를
+    # 잃지 않는다(감사 17차). 이 도구가 직접 쓰는 키는 아래에서 덮어쓴다.
+    if SCORING_RULES_PATH.exists():
+        prev = json.loads(SCORING_RULES_PATH.read_text(encoding="utf-8"))
+        for key, value in ((prev.get("grading") or {}).get("scoring") or {}).items():
+            scoring.setdefault(key, value)
     scoring["enabled"] = True
     scoring["cuts"] = {"S": 70, "A": 55, "B": 30}
     scoring["resistance_cap"] = 30
@@ -175,7 +181,10 @@ def main() -> None:
     scoring["paired_core_gates"] = {
         "MovementVelocity": {
             "apply_from_tier": 2,
-            "requires_any": ["IncreasedLife", "FireResistance", "ColdResistance", "LightningResistance", "ChaosResistance", "AllResistances"],
+            "requires_any": ["IncreasedLife", "FireResistance", "ColdResistance", "LightningResistance",
+                             "ChaosResistance", "AllResistances", "BaseLocalDefences", "DefencesPercent",
+                             "BaseLocalDefencesAndLife", "BaseLocalDefencesAndDefencePercent",
+                             "IncreasedEnergyShield", "EnergyShieldPercent"],
             "min_score": 30,
         },
         "LocalPhysicalDamagePercent": {

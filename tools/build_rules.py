@@ -466,7 +466,7 @@ SCORING = {
         "standalone_s": [
             {"family": "MaximumResistances", "tier": 1, "note": "모든 원소 저항 최대치 +2% (T1, ilvl81) — 단독 S급"},
         ],
-        "dead_families": ["Thorns", "StunThreshold"],
+        "dead_families": ["Thorns"],  # StunThreshold는 support(가중치 0.4) — dead와 겹치면 무효 목록이 무시됨(감사 17차)
     },
     "focus": {
         "core_families": [
@@ -581,7 +581,7 @@ SCORING = {
         "standalone_s": [
             {"family": "BaseSpirit", "tier": 1, "note": "정신력 +57~61 (T1, ilvl78) — 갑옷 정신력은 1.0에서 고가"},
         ],
-        "dead_families": ["Thorns", "ReducedAilmentDuration"],
+        "dead_families": [],  # Thorns·ReducedAilmentDuration은 support — dead 중복 제거(감사 17차)
     },
     "armour_gloves": {
         "core_families": [
@@ -660,7 +660,7 @@ SCORING = {
         "standalone_s": [
             {"family": "MovementVelocity", "tier": 1, "note": "이동 속도 35% 증가 (T1, ilvl82) — 단독 S급"},
         ],
-        "dead_families": ["ItemFoundRarityIncrease", "LifeRegeneration"],
+        "dead_families": ["ItemFoundRarityIncrease"],  # LifeRegeneration은 core(서포트 강등) — dead 중복 제거(감사 17차)
     },
     "amulet": {
         "core_families": [
@@ -808,7 +808,7 @@ SCORING = {
         "standalone_s": [
             {"family": "FlaskChargeGeneration", "tier": 1, "note": "플라스크가 1초마다 충전 (0.57~0.62) (T1, ilvl75, weight 1) — 초저확률 단독 S급"},
         ],
-        "dead_families": ["Thorns"],
+        "dead_families": [],  # Thorns는 support — dead 중복 제거(감사 17차)
     },
 }
 
@@ -1169,11 +1169,14 @@ def main():
 
     for canonical, (kr, category, variant_slugs, aliases) in CLASS_DEFS.items():
         scoring = dict(SCORING[category])
+        # 별칭은 순서 유지 중복 제거 — CLASS_DEFS 별칭에 이미 kr이 있어
+        # 그대로 붙이면 한국어 별칭이 두 번 들어간다(감사 17차).
+        alias_list = list(dict.fromkeys(aliases + [canonical, kr]))
         rules["class_index"][canonical] = {
             "name_kr": kr,
             "category": category,
             "variants": variant_slugs,
-            "aliases": aliases + [canonical, kr],
+            "aliases": alias_list,
         }
         # 변형 전체의 패밀리 합집합으로 이 클래스에 실제로 존재하는 패밀리만 남긴다.
         union = set()
@@ -1205,7 +1208,7 @@ def main():
         cls = {
             "name_kr": kr,
             "category": category,
-            "aliases": aliases + [kr],
+            "aliases": list(alias_list),
             "core_families": core_fams,
             "support_families": support_fams,
             "combos": combos,

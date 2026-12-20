@@ -6554,6 +6554,111 @@ class Audit26WaystoneTabletSectionTests(GraderTestBase):
                 self.assertEqual(res["total_score"], 17)
                 self.assertEqual(res["score"]["reward_points"], 20)
 
+class RulesetIntegrityAudit17Tests(unittest.TestCase):
+    """감사 17차: 룰셋 데이터 무결성(중복 패밀리·잘못된 티어 구간) 전수 고정."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files = {}
+        for name in ("rules-draft.json", "rules-scoring.json"):
+            with open(os.path.join(ROOT, "rules", name), encoding="utf-8") as f:
+                cls.files[name] = json.load(f)
+
+    def test_aliases_deduped_synced_and_unique_across_classes(self):
+        for name, data in self.files.items():
+            owner = {}
+            for canonical, cls in data["classes"].items():
+                aliases = cls["aliases"]
+                self.assertEqual(len(aliases), len(set(aliases)), (name, canonical))
+                self.assertEqual(aliases, data["class_index"][canonical]["aliases"],
+                                 (name, canonical))
+                for alias in aliases:
+                    self.assertNotIn(alias, owner, (name, alias))
+                    owner[alias] = canonical
+
+    def test_class_role_lists_disjoint(self):
+        # 코어>서포트>무효 우선순위라 겹치면 무효 목록이 조용히 무시된다.
+        for name, data in self.files.items():
+            for canonical, cls in data["classes"].items():
+                lists = {k: cls.get(k) or [] for k in
+                         ("core_families", "support_families", "dead_families")}
+                for key, lst in lists.items():
+                    self.assertEqual(len(lst), len(set(lst)), (name, canonical, key))
+                keys = list(lists)
+                for i, a in enumerate(keys):
+                    for b in keys[i + 1:]:
+                        self.assertFalse(set(lists[a]) & set(lists[b]),
+                                         (name, canonical, a, b))
+
+    def test_merged_archetype_roles_disjoint(self):
+        data = self.files["rules-scoring.json"]
+        rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+        common = G.merge_scoring_config(rules)["archetype_common"]
+        for canonical, cls in data["classes"].items():
+            for variant_slug, variant in cls["variants"].items():
+                archs, _ = G.resolve_archetypes(cls, variant, common)
+                for arch in archs:
+                    core = arch["core_families"]
+                    sup = arch["support_families"]
+                    dead = arch["dead_families"]
+                    self.assertFalse(core & sup, (canonical, variant_slug, arch["name"]))
+                    self.assertFalse(core & dead, (canonical, variant_slug, arch["name"]))
+                    self.assertFalse(sup & dead, (canonical, variant_slug, arch["name"]))
+
+    def test_tier_tables_contiguous_and_ilvl_monotonic(self):
+        # 같은 티어 번호에 변형 문구 여럿(젬 종류·상태 이상 종류)은 정상이라
+        # 티어 집합의 연속성과 문구 템플릿별 ilvl 단조성만 고정한다.
+        for name, data in self.files.items():
+            for canonical, cls in data["classes"].items():
+                for variant_slug, variant in cls["variants"].items():
+                    for family, fr in variant["families"].items():
+                        tiers = fr["tiers"]
+                        self.assertTrue(tiers, (name, canonical, variant_slug, family))
+                        tier_set = sorted({t["tier"] for t in tiers})
+                        self.assertEqual(tier_set, list(range(1, tier_set[-1] + 1)),
+                                         (name, canonical, variant_slug, family))
+                        by_template = {}
+                        for t in tiers:
+                            self.assertTrue(1 <= t["ilvl"] <= 100,
+                                            (name, canonical, family, t))
+                            self.assertTrue(t["kr"] and t["en"],
+                                            (name, canonical, family, t))
+                            self.assertEqual(len(t["kr"].split(" / ")),
+                                             len(t["en"].split(" / ")),
+                                             (name, canonical, family, t))
+                            template = re.sub(r"-?\d+(?:\.\d+)?", "#", t["kr"])
+                            by_template.setdefault(template, []).append(t)
+                        for template, group in by_template.items():
+                            group.sort(key=lambda t: t["tier"])
+                            for prev, cur in zip(group, group[1:]):
+                                self.assertLessEqual(
+                                    cur["ilvl"], prev["ilvl"],
+                                    (name, canonical, variant_slug, family, template))
+
+    def test_scoring_references_exist_in_family_universe(self):
+        data = self.files["rules-scoring.json"]
+        universe = set()
+        for cls in data["classes"].values():
+            for variant in cls["variants"].values():
+                universe |= set(variant["families"])
+        scoring = data["grading"]["scoring"]
+        refs = []
+        for key in ("core_families", "support_families", "dead_families"):
+            refs += scoring["archetype_common"][key]
+        refs += list(scoring["family_weights"])
+        refs += list(scoring["role_demotions"])
+        refs += scoring["resistance_families"] + scoring["resistance_cap_families"]
+        refs += scoring["defence_families"]
+        refs += list(scoring["single_core_b_allowlist"])
+        for slot, weights in scoring["slot_family_weights"].items():
+            self.assertIn(slot, data["classes"])
+            refs += list(weights)
+        for slot, cuts in scoring["slot_cuts"].items():
+            self.assertIn(slot, data["classes"])
+            self.assertGreater(cuts["S"], cuts["A"])
+            self.assertGreater(cuts["A"], cuts["B"])
+        self.assertEqual([f for f in refs if f not in universe], [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
