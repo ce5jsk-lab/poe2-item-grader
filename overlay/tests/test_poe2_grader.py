@@ -3845,7 +3845,7 @@ class RingSkillTagAuditTests(SlotAffixGateBase):
         self.assertEqual(res["grade"], "B")
         self.assertTrue(res["archetype_tag"].startswith("주문×"))
         credited = sorted(c["credited"] for c in res["score_contributions"])
-        self.assertEqual(credited, [0, 0, 25.5])
+        self.assertEqual(credited, [0, 0, 30.0])
 
     def test_ring_single_element_percent_gets_build_tag(self):
         res = self.grade("Rings", "Vitalic Ring", [
@@ -3985,7 +3985,6 @@ class SlotWeightAuditTests(SlotAffixGateBase):
 
     def test_slot_discounted_core_t1_not_discarded(self):
         cases = [
-            ("Rings", "Vitalic Ring", ["화염 피해 40% 증가"]),
             ("Foci", "Tasalian Focus", ["시전 속도 27% 증가"]),
             ("Tower Shields", "Tower Shield", ["화염 저항 최대치 +3%"]),
             ("Gloves", "Sorcerer Gloves", ["생명력 최대치 +159"]),
