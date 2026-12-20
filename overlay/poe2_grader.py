@@ -20,6 +20,7 @@
 """
 import argparse
 import datetime
+import functools
 import json
 import math
 import os
@@ -119,13 +120,17 @@ RARITY_KO = {
 }
 
 
+_DASH_TRANSLATE = str.maketrans({"–": "~", "—": "~", "−": "~"})
+_TILDE_WS_RE = re.compile(r"\s*~\s*")
+_WS_RUN_RE = re.compile(r"\s+")
+
+
 def normalize_text_ws(s):
     """공백·물결표 주변을 정규화한다(poe2db 문구와 클립보드 문구 비교용)."""
     s = unicodedata.normalize("NFC", s or "")
-    s = s.replace("–", "~").replace("—", "~").replace("−", "~")
-    s = re.sub(r"\s*~\s*", "~", s)
-    s = re.sub(r"\s+", " ", s).strip()
-    return s
+    s = s.translate(_DASH_TRANSLATE)
+    s = _TILDE_WS_RE.sub("~", s)
+    return _WS_RUN_RE.sub(" ", s).strip()
 
 
 def strip_annotation(line):
@@ -1305,9 +1310,14 @@ def compute_total_resistances(item, include_runes=True):
     out["total"] = clean_num(sum(totals.values()))
     return out
 
+# 실제 아이템 복사는 수 KB 수준이다. 이보다 긴 텍스트는 클립보드 잡음/붙여넣기
+# 사고로 보고 앞부분만 판정해 오버레이가 수 초씩 멈추는 것을 막는다(감사 15차).
+MAX_ITEM_TEXT_CHARS = 20000
+
+
 def looks_like_item_text(text):
     """클립보드 텍스트가 PoE2 아이템 텍스트인지 대략 판별."""
-    if not text or len(text) < 40 or len(text) > 20000:
+    if not text or len(text) < 40 or len(text) > MAX_ITEM_TEXT_CHARS:
         return False
     t = text.replace("\r\n", "\n")
     has_class = bool(re.search(r"^\s*(?:Item Class|아이템\s*종류)\s*:", t, re.M | re.I))
@@ -1444,6 +1454,7 @@ class Rules:
                 if a:
                     self._alias[self._norm(a)] = canonical
         self._matcher_cache = {}
+        self._matcher_index_cache = {}
 
     @staticmethod
     def _norm(s):
@@ -1530,13 +1541,14 @@ class Rules:
                 segs = []
                 for i, kseg in enumerate(kr_segs):
                     se = en_segs[i] if i < len(en_segs) else None
+                    aliases = _kr_alias_variants(kseg)
                     segs.append(
                         {
                             "kr": _compile_segment(kseg),
-                            "kr_alts": [_compile_segment(v) for v in _kr_alias_variants(kseg)],
+                            "kr_alts": [_compile_segment(v) for v in aliases],
                             "en": _compile_segment(se) if se else None,
                             "text_kr": kseg,
-                            "texts": [kseg] + _kr_alias_variants(kseg),
+                            "texts": [kseg] + aliases,
                             "text_en": se,
                         }
                     )
@@ -1582,12 +1594,60 @@ class Rules:
         self._matcher_cache[key] = matchers
         return matchers
 
+    def get_matcher_indexes(self, canonical, variant_slug):
+        """첫 세그먼트 문구 서명 → 매처 후보 인덱스(줄마다 전 매처 정규식 방지).
+
+        서명은 숫자를 지운 문구라 실제 매칭 줄은 반드시 같은 서명을 갖는다.
+        후보를 좁힐 뿐 최종 판정은 기존 정규식이 그대로 한다(감사 15차).
+        """
+        key = (canonical, variant_slug)
+        cached = self._matcher_index_cache.get(key)
+        if cached is not None:
+            return cached
+        indexes = {"all": {}, "singles": {}, "hybrid": {}}
+        for mt in self.get_matchers(canonical, variant_slug):
+            seg = mt["segments"][0]
+            compiled = [seg.get("kr"), seg.get("en")] + list(seg.get("kr_alts") or [])
+            sigs = {
+                _segment_signature(c["text"]) for c in compiled if c is not None
+            }
+            bucket = "singles" if len(mt["segments"]) == 1 else "hybrid"
+            for sig in sigs:
+                indexes["all"].setdefault(sig, []).append(mt)
+                indexes[bucket].setdefault(sig, []).append(mt)
+        self._matcher_index_cache[key] = indexes
+        return indexes
+
 
 _RANGE_PAREN_RE = re.compile(r"\(\s*([0-9]+(?:\.[0-9]+)?)\s*[~—–\-]\s*([0-9]+(?:\.[0-9]+)?)\s*\)")
 _SINGLE_PAREN_RE = re.compile(r"\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)")
 _NUMCAP = r"([0-9]+(?:\.[0-9]+)?)(?:~([0-9]+(?:\.[0-9]+)?))?"
+_SIGNATURE_STRIP_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?|[()~—–−]")
 
 
+def _segment_signature(text):
+    """매칭 후보를 좁히는 문구 서명: 숫자와 범위 표기를 지우고 소문자화한다.
+
+    룰셋 문구의 `(lo—hi)`와 클립보드의 굴림값은 양쪽 다 사라지고, 고정
+    숫자(`1초마다`, `+4`)도 양쪽 다 사라지므로 매칭되는 줄은 서명이 같다.
+    """
+    return _WS_RUN_RE.sub(
+        " ", _SIGNATURE_STRIP_RE.sub("", normalize_text_ws(text).lower())
+    ).strip()
+
+
+_SEGMENT_RANGE_RE = re.compile(
+    r"\(\s*([0-9]+(?:\.[0-9]+)?)\s*~\s*([0-9]+(?:\.[0-9]+)?)\s*\)"
+    r"|\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)"
+)
+_SEGMENT_ABOVE_RE = re.compile(
+    r"\(\s*([0-9]+(?:\.[0-9]+)?)\s*~\s*([0-9]+(?:\.[0-9]+)?)\s*\)"
+    r"|\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)"
+    r"|([0-9]+(?:\.[0-9]+)?)"
+)
+
+
+@functools.lru_cache(maxsize=8192)
 def _compile_segment(text):
     """poe2db 티어 문구 → (정규식, 숫자밴드 리스트).
 
@@ -1601,8 +1661,7 @@ def _compile_segment(text):
     parts = []
     ranges = []
     pos = 0
-    pattern = re.compile(r"\(\s*([0-9]+(?:\.[0-9]+)?)\s*~\s*([0-9]+(?:\.[0-9]+)?)\s*\)|\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)")
-    for m in pattern.finditer(norm):
+    for m in _SEGMENT_RANGE_RE.finditer(norm):
         lit = norm[pos : m.start()]
         parts.append(re.escape(lit))
         if m.group(1) is not None:
@@ -1622,12 +1681,7 @@ def _compile_segment(text):
     above_parts = []
     above_ranges = []
     pos = 0
-    above_pattern = re.compile(
-        r"\(\s*([0-9]+(?:\.[0-9]+)?)\s*~\s*([0-9]+(?:\.[0-9]+)?)\s*\)"
-        r"|\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)"
-        r"|([0-9]+(?:\.[0-9]+)?)"
-    )
-    for m in above_pattern.finditer(norm):
+    for m in _SEGMENT_ABOVE_RE.finditer(norm):
         above_parts.append(re.escape(norm[pos : m.start()]))
         if m.group(1) is not None:
             lo = float(m.group(1))
@@ -1725,12 +1779,14 @@ def _match_record(mt, lines, hybrid):
     }
 
 
-def _group_candidates(matchers, group_norm, allow_above_t1=False):
+def _group_candidates(matchers, group_norm, allow_above_t1=False, index=None):
     """Ctrl+Alt+C 한 블록(헤더 1개 + 하위 1~N줄)에 문구·밴드가 모두 맞는 매처 후보.
 
     블록 줄 수 == 매처 세그먼트 수인 패밀리만 후보로 본다(하이브리드는 묶음 전체가 한 패밀리).
     """
     n = len(group_norm)
+    if index is not None:
+        matchers = index.get(_segment_signature(group_norm[0]), [])
     cands = []
     for mt in matchers:
         if allow_above_t1 and mt.get("tier") != 1:
@@ -1753,17 +1809,23 @@ def _group_candidates(matchers, group_norm, allow_above_t1=False):
 _ADDED_DAMAGE_FAMILIES = {"PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage", "ChaosDamage"}
 
 
-def _added_damage_band_crossing(singles, line_norm):
+def _added_damage_matchers_by_family(singles):
+    by_family = {}
+    for mt in singles:
+        if mt["family"] in _ADDED_DAMAGE_FAMILIES:
+            by_family.setdefault(mt["family"], []).append(mt)
+    return by_family
+
+
+def _added_damage_band_crossing(singles, line_norm, by_family=None):
     """추가피해 `A~B` 에서 A·B 가 서로 다른 티어 밴드에 걸친 경우의 보수적 매칭.
 
     거래소 표기 수치가 룰셋 티어 밴드 경계를 넘나들면(예: 냉기 9~13 — 하한은 T4,
     상한은 T5 밴드) 어느 티어에도 정확히 안 들어가 미해석이 됐다. 하한·상한이 각각
     같은 패밀리의 어느 티어 밴드엔 들어갈 때만, 더 나쁜(큰) 티어 번호로 채택한다.
     """
-    by_family = {}
-    for mt in singles:
-        if mt["family"] in _ADDED_DAMAGE_FAMILIES:
-            by_family.setdefault(mt["family"], []).append(mt)
+    if by_family is None:
+        by_family = _added_damage_matchers_by_family(singles)
     for fam, mts in by_family.items():
         lo_tiers = []
         hi_tiers = []
@@ -1773,8 +1835,10 @@ def _added_damage_band_crossing(singles, line_norm):
             ranges = seg["kr"]["ranges"] if seg.get("kr") else []
             if len(ranges) != 2:
                 continue
-            for text in seg.get("texts") or [seg.get("text_kr")]:
-                compiled = _compile_segment(text)
+            # texts[0]은 seg["kr"], 나머지는 kr_alts와 1:1 대응하는 이미 컴파일된
+            # 세그먼트다. 줄마다 다시 컴파일하면 반복 판정의 최대 병목이 된다.
+            compiled_segs = [seg.get("kr")] + list(seg.get("kr_alts") or [])
+            for compiled in compiled_segs:
                 if compiled is None:
                     continue
                 m = compiled["regex"].match(line_norm)
@@ -1972,6 +2036,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
       보수적(큰 티어 번호 = 낮은 품질) 티어를 채택하고 `uncertain=True` + `alternatives` 를 남긴다.
     """
     matchers = rules.get_matchers(canonical, variant_slug)
+    indexes = rules.get_matcher_indexes(canonical, variant_slug)
     norm_lines = [normalize_text_ws(clean_mod_line(ln)) for ln in mod_lines]
     used = [False] * len(norm_lines)
     results = []
@@ -2003,10 +2068,10 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         i = _find_group_start(group_norm)
         if i is None:
             continue
-        cands = _group_candidates(matchers, group_norm)
+        cands = _group_candidates(matchers, group_norm, index=indexes["all"])
         hdr_tier = grp.get("tier")
         if not cands and hdr_tier in (None, 1):
-            cands = _group_candidates(matchers, group_norm, allow_above_t1=True)
+            cands = _group_candidates(matchers, group_norm, allow_above_t1=True, index=indexes["all"])
         if not cands:
             continue
         grp_affix = grp.get("affix")
@@ -2060,13 +2125,30 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         rec["crafted"] = bool(rec.get("crafted") or grp.get("crafted"))
         results.append(rec)
 
+    singles = [m for m in matchers if len(m["segments"]) == 1]
+    added_damage_by_family = _added_damage_matchers_by_family(singles)
+    _exact_single_cache = {}
+
+    def _has_exact_single(line_norm):
+        cached = _exact_single_cache.get(line_norm)
+        if cached is None:
+            cached = any(
+                _segment_matches(mt["segments"][0], line_norm)
+                for mt in indexes["singles"].get(_segment_signature(line_norm), [])
+            )
+            _exact_single_cache[line_norm] = cached
+        return cached
+
     # 1) 하이브리드(문구가 ' / ' 로 2줄 이상인 패밀리): 연속된 줄을 함께 매칭(헤더 없는 Ctrl+C 등)
     hybrid = [m for m in matchers if len(m["segments"]) >= 2]
     for i in range(len(norm_lines)):
         if used[i]:
             continue
+        hybrid_cands = indexes["hybrid"].get(
+            _segment_signature(norm_lines[i]), []
+        )
         cands = []
-        for mt in hybrid:
+        for mt in hybrid_cands:
             nseg = len(mt["segments"])
             if i + nseg > len(norm_lines):
                 continue
@@ -2083,15 +2165,7 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         if not cands:
             # 하이브리드도 T1 고정값/범위 초과(desecrated·축성)를 T1 이상으로 인정한다.
             # 단, 각 줄이 단일 옵션으로 정확히 해석되면 별도 접두/접미를 하이브리드로 삼키지 않는다.
-            singles_for_guard = [m for m in matchers if len(m["segments"]) == 1]
-
-            def _has_exact_single(line_norm):
-                return any(
-                    _segment_matches(mt["segments"][0], line_norm)
-                    for mt in singles_for_guard
-                )
-
-            for mt in hybrid:
+            for mt in hybrid_cands:
                 if mt.get("tier") != 1:
                     continue
                 nseg = len(mt["segments"])
@@ -2132,25 +2206,27 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         results.append(rec)
 
     # 2) 단일 문구 패밀리
-    singles = [m for m in matchers if len(m["segments"]) == 1]
     for i, line_norm in enumerate(norm_lines):
         if used[i]:
             continue
+        single_cands = indexes["singles"].get(
+            _segment_signature(line_norm), []
+        )
         cands = []
-        for mt in singles:
+        for mt in single_cands:
             seg = mt["segments"][0]
             if _segment_matches(seg, line_norm):
                 cands.append(mt)
         if not cands:
             # T1 상한 초과 수치(예: 생명력 +181 > T1 140~159)는 T1 이상으로 처리
-            for mt in singles:
+            for mt in single_cands:
                 if mt["tier"] != 1:
                     continue
                 seg = mt["segments"][0]
                 if _segment_matches(seg, line_norm, allow_above_max=True):
                     cands.append(mt)
         if not cands:
-            crossing = _added_damage_band_crossing(singles, line_norm)
+            crossing = _added_damage_band_crossing(singles, line_norm, added_damage_by_family)
             if crossing is not None:
                 cands = [crossing]
         if not cands:
@@ -6568,6 +6644,9 @@ def _grade_waystone_tablet(item, out, raw_text):
 
 def grade_item(raw_text, rules):
     """PoE2 아이템 텍스트 → 판정 결과 dict."""
+    truncated = bool(raw_text) and len(raw_text) > MAX_ITEM_TEXT_CHARS
+    if truncated:
+        raw_text = raw_text[:MAX_ITEM_TEXT_CHARS]
     item = parse_item_text(raw_text)
     out = {
         "grade": "?",
@@ -6632,6 +6711,11 @@ def grade_item(raw_text, rules):
             "provisional_families": [],
         },
     }
+    out["truncated"] = truncated
+    if truncated:
+        out["reasons"].append(
+            "텍스트가 %d자를 넘어 앞부분만 판정했습니다" % MAX_ITEM_TEXT_CHARS
+        )
     if not item.get("item_class") or not item.get("rarity"):
         out["craft_badges"] = _state_badges(item)
         out["grade_label"] = _label_with_badges(out["grade_label"], out["craft_badges"])

@@ -6408,6 +6408,51 @@ class Audit25HighValueBroadConceptTests(GraderTestBase):
         self.assertEqual(res["grade"], "C")
         self.assertIsNone(res["implicit_floor"])
 
+class PerformanceAudit15Tests(GraderTestBase):
+    """감사 15차: 반복 판정·큰 텍스트 병목 회귀 방지."""
+
+    def test_compile_segment_cached(self):
+        a = G._compile_segment("생명력 +(90—110)")
+        b = G._compile_segment("생명력 +(90—110)")
+        self.assertIs(a, b)
+
+    def test_segment_signature_matches_realized_lines(self):
+        pairs = [
+            ("냉기 피해 (72—81)~(110—123) 추가", "냉기 피해 72~110 추가"),
+            ("Adds (72—81) to (110—123) Cold Damage",
+             "Adds 72 to 110 Cold Damage"),
+            ("모든 투사체 스킬 레벨 +4", "모든 투사체 스킬 레벨 +2"),
+            ("물리 공격 피해의 (9—9.9)%를 생명력으로 흡수",
+             "물리 공격 피해의 9.5%를 생명력으로 흡수"),
+        ]
+        for seg_text, line in pairs:
+            with self.subTest(seg=seg_text):
+                self.assertEqual(
+                    G._segment_signature(seg_text), G._segment_signature(line))
+
+    def test_matcher_index_contains_realized_matchers(self):
+        # 전 클래스·변형에서 실현한 첫 세그먼트 줄이 인덱스로 자기 매처를 찾아야 한다.
+        for canonical, meta in self.rules.classes.items():
+            for variant in meta["variants"]:
+                index = self.rules.get_matcher_indexes(canonical, variant)["all"]
+                for mt in self.rules.get_matchers(canonical, variant):
+                    seg = mt["segments"][0]
+                    for text in (seg.get("text_kr"), seg.get("text_en")):
+                        if not text:
+                            continue
+                        line = realize(text, "lo")
+                        line = G.normalize_text_ws(G.clean_mod_line(line))
+                        cands = index.get(G._segment_signature(line), [])
+                        self.assertIn(mt, cands, (canonical, variant, line))
+
+    def test_oversized_text_truncated_not_slow_path(self):
+        item = self.build_item(
+            "Bows", "Rare", "Fanatic Bow", 82,
+            ["172% increased Physical Damage"])
+        res = G.grade_item(item + "\n" + "잡줄\n" * 20000, self.rules)
+        self.assertTrue(res["truncated"])
+        self.assertNotEqual(res["grade"], "?")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
