@@ -501,6 +501,22 @@ _VALUABLE_UNKNOWN_KEYWORDS = (
     "maximum lightning resistance", "maximum chaos resistance",
     "damage with bow skills",
     "flask life recovery", "flask mana recovery",
+    # 감사 36차: 영문 클립보드는 한국어 키워드만으로는 같은 개념이
+    # 미해석 C(버림)가 됐다. 전 패밀리 T1 영문 원문을 다른 슬롯에
+    # 붙여 전수 확인한 결과, 스킬 레벨(`+4 to Level of all
+    # Projectile Skills`)·정신력(`+61 to Spirit`)·관통(Pierce)·
+    # 막기 확률(Block chance)·최대 원소 저항(Maximum Elemental
+    # Resistances 복수형)·이동 속도(Movement Speed)·동료(Presence)·
+    # 저주 강도(Curse Magnitudes)·원소 주입(Infusions)·충전
+    # (Charge)·투사체(Projectile) 개념에 영문 키워드가 없었다.
+    # 한국어 표기는 이미 전부 B 하한이라 영문만 맞춘다. 방어
+    # flat·정확도·희귀도·가시처럼 한국어에서도 제외한 넓은 개념은
+    # 영문에서도 넣지 않는다.
+    "level of all", "spirit", "pierce", "block chance",
+    "maximum elemental resistances", "movement speed", "presence",
+    "curse", "infusion", "charge", "projectile", "magnitude",
+    "enemies take", "additional physical damage reduction",
+    "charm charges", "flask charges",
 )
 
 
@@ -530,7 +546,7 @@ def _is_beneficial_reduction(line, low):
             "받는 피해", "받는 원소 피해", "받는 카오스 피해",
             "받는 물리 피해", "받는 치명타 피해",
             "재사용 대기시간", "스킬 비용", "생명력 비용", "마나 소모",
-            "충전 소모량", "상태 이상 지속시간",
+            "충전 소모량", "충전 소모", "상태 이상 지속시간",
             "적의", "예약",
             "명중의 치명타 피해 보너스", "이동 속도 페널티",
         )
@@ -548,10 +564,10 @@ def _is_beneficial_reduction(line, low):
         k in low
         for k in (
             "reduced cooldown", "reduced mana cost",
-            "reduced cost", "reduced charges per use",
+            "reduced cost", "reduced charges per use", "charges used",
             "reduced ailment duration", "reduced duration of ailments",
             "enemy resistance", "enemies have", "reduced reservation",
-            "duration on you", "hits against you",
+            "duration on you", "on you", "hits against you",
             "movement speed penalty",
         )
     )
@@ -831,6 +847,14 @@ def _strong_implicit_lines(lines):
             or re.search(r"level of all .*skills?\s*\+", low)
             or re.search(r"\+\d+\s+to level of all", low)
             or re.search(r"maximum .*resistance\s*\+", low)
+            # 감사 36차: 영문 최대 저항은 `+2% to all Maximum
+            # Elemental Resistances`처럼 수치가 앞에 오고 복수형이라
+            # 위 정규식에 안 걸렸고, 적 디버프·받는 피해 감소 영문
+            # 표기도 강한 고정 속성에서 빠져 있었다(한국어는 22차).
+            or re.search(r"maximum .*resistances?", low)
+            or re.search(r"enemies take .*increased damage", low)
+            or re.search(r"reduced .*damage taken", low)
+            or re.search(r"damage taken.*reduced", low)
             or _is_high_value_broad_line(s)
             or s in _max_charm_slot_lines([s])
         ):
@@ -5741,8 +5765,8 @@ def _is_penalty_mod_line(line):
         return True
     if any(k in low for k in ("감소", "reduced", "less ", "페널티", "penalty")):
         # 좋은 감소: 충전 소모량, 받는 피해, 요구사항, 지속시간(상태 이상) 등
-        if any(k in low for k in ("소모량", "받는", "taken", "요구", "requirement",
-                                   "charges per use", "상태 이상 지속", "ailment duration")):
+        if any(k in low for k in ("소모량", "충전 소모", "받는", "taken", "요구", "requirement",
+                                   "charges per use", "charges used", "상태 이상 지속", "ailment duration", "on you")):
             return False
         return True
     return False

@@ -7631,5 +7631,64 @@ class PerformanceMemoryAuditTests(GraderTestBase):
 
 
 
+class Audit36EnglishKeywordParityTests(GraderTestBase):
+    """감사 36차: 영문 미해석 핵심 옵션이 한국어와 달리 C였다.
+
+    전 패밀리 T1 영문 원문을 다른 슬롯에 붙여 전수 확인한 결과,
+    스킬 레벨·정신력·관통·막기 확률·최대 원소 저항·이동 속도·
+    동료·저주 강도·원소 주입·충전·투사체 개념에 영문 가치
+    키워드가 없어 특수 출처로 붙으면 미해석 0점 C(버림)였다.
+    한국어 표기는 이미 전부 B 하한이라 영문만 맞춘다. 방어
+    flat·정확도·희귀도처럼 한국어에서도 제외한 넓은 개념은
+    영문에서도 제외를 유지한다.
+    """
+
+    def _grade_en(self, mod):
+        return G.grade_item(
+            "Item Class: Gloves\nRarity: Rare\nTest Item\nPlate Gloves\n"
+            "--------\nItem Level: 82\n--------\n%s\n+5 to Strength\n" % mod,
+            self.rules,
+        )
+
+    def test_english_core_concepts_not_discarded(self):
+        for mod in (
+            "+4 to Level of all Projectile Skills",
+            "+61 to Spirit",
+            "+26% Surpassing chance to Pierce a target",
+            "30% increased Block chance",
+            "+2% to all Maximum Elemental Resistances",
+            "35% increased Movement Speed",
+            "Allies in your Presence deal 119% increased Damage",
+            "25% increased Curse Magnitudes",
+            "+2 to maximum number of Elemental Infusions",
+            "50% chance when you gain a Frenzy Charge to gain an additional Frenzy Charge",
+            "Bow Attacks have +200% Surpassing chance to fire an additional Projectile",
+            "23% reduced Flask Charges used",
+            "56% reduced Duration of Bleeding on You",
+        ):
+            res = self._grade_en(mod)
+            self.assertEqual(res["grade"], "B", mod)
+            self.assertIn(mod, res["unmatched_mods"], mod)
+
+    def test_english_broad_concepts_still_c(self):
+        # 한국어에서도 제외한 넓은 개념(희귀도 등)은 영문도 제외 유지.
+        res = self._grade_en("18% increased Rarity of Items found")
+        self.assertEqual(res["grade"], "C")
+
+    def test_english_strong_implicit(self):
+        for line in (
+            "+2% to all Maximum Elemental Resistances",
+            "+3% to maximum Fire Resistance",
+            "Enemies take 10% increased Damage",
+            "10% reduced Damage taken",
+        ):
+            self.assertEqual(G._strong_implicit_lines([line]), [line], line)
+
+    def test_beneficial_reduction_wording(self):
+        self.assertTrue(G._valuable_unknown_lines(["충전 소모 30% 감소"]))
+        self.assertFalse(G._valuable_unknown_lines(["이동 속도 10% 감소"]))
+        self.assertFalse(G._valuable_unknown_lines(["10% reduced Movement Speed"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
