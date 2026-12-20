@@ -8087,5 +8087,85 @@ class Audit38BeyondBaseImplicitTests(GraderTestBase):
             self.assertEqual(G._strong_implicit_lines([line]), [], line)
 
 
+class Audit39EnglishCommonImplicitTests(GraderTestBase):
+    """감사 39차: 영문 일반 고정 속성 하한이 한국어와 달랐다.
+
+    강한 고정 속성과 미해석 키워드는 영문을 맞췄지만(20·36~38차),
+    베이스 범위 안 수치에 명시 총점 15점 조건을 거는 일반 고정
+    속성 하한은 한국어 키워드만 봐서, 영문 생명력 +40·공격 속도
+    10%·정신력 +15·이동 속도 5%·막기 확률 +18% 고정 속성은
+    명시 코어 T2(22점)와 붙어도 C(버림)였다. 같은 개념·같은
+    15점 조건으로 맞추고, 호신부 슬롯 1~2개와 생명력 flat
+    +29 이하 제외는 유지한다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, implicit, mods):
+        lines = [
+            "Item Class: %s" % item_class, "Rarity: Rare", "Test Item", base,
+            "--------", "%s (implicit)" % implicit, "--------",
+            "Item Level: 82", "--------",
+        ] + mods
+        return G.grade_item("\n".join(lines), self.rules)
+
+    def test_english_common_implicit_floor(self):
+        for item_class, base, implicit, mods in (
+            ("Belts", "Rawhide Belt", "+40 to maximum Life",
+             ["+40% to Fire Resistance", "+5 to Strength"]),
+            ("Quivers", "Test Quiver", "10% increased Attack Speed",
+             ["12% increased Attack Speed"]),
+            ("Quivers", "Test Quiver", "30% increased Critical Hit Chance",
+             ["12% increased Attack Speed"]),
+            ("Amulets", "Solar Amulet", "+15 to Spirit",
+             ["+40% to Fire Resistance"]),
+            ("Body Armours", "Corsair Coat", "5% increased Movement Speed",
+             ["+40% to Fire Resistance"]),
+            ("Quarterstaves", "Test Quarterstaff", "+18% to Block chance",
+             ["165% increased Physical Damage"]),
+            ("Rings", "Test Ring", "+25% to Fire Resistance",
+             ["+40% to Cold Resistance"]),
+        ):
+            res = self._grade(item_class, base, implicit, mods)
+            self.assertEqual(res["grade"], "B", implicit)
+            self.assertIsNotNone(res["score"]["implicit_floor"], implicit)
+
+    def test_english_common_implicit_exclusions_still_c(self):
+        # 생명력 flat 하위 롤과 호신부 슬롯 2개는 한국어와 같은 제외.
+        for item_class, base, implicit, mods in (
+            ("Belts", "Rawhide Belt", "+29 to maximum Life",
+             ["+40% to Fire Resistance", "+5 to Strength"]),
+            ("Belts", "Test Belt", "Has 2 Charm Slots",
+             ["+40% to Fire Resistance", "+5 to Strength"]),
+        ):
+            res = self._grade(item_class, base, implicit, mods)
+            self.assertEqual(res["grade"], "C", implicit)
+
+    def test_english_common_implicit_weak_explicit_still_c(self):
+        # 명시 총점 15점 조건 유지 — 고정 속성만으로 후보 폭증 방지.
+        res = self._grade(
+            "Quivers", "Test Quiver", "10% increased Attack Speed",
+            ["+5 to Strength"])
+        self.assertEqual(res["grade"], "C")
+
+    def test_english_common_implicit_concepts(self):
+        for line in (
+            "Grants Skill: Spear Throw",
+            "+1 to maximum number of Prefix Modifiers",
+            "Can be Enchanted with a Ring Enchantment",
+            "Minions deal 50% increased Damage",
+            "25% increased Cooldown Recovery Rate",
+            "+12 to all Attributes",
+            "20% increased Mana Regeneration Rate",
+            "Enemies can have +1 additional instance of your Poison",
+        ):
+            self.assertEqual(
+                G._valuable_common_implicit_lines([line]), [line], line)
+        self.assertEqual(
+            G._valuable_common_implicit_lines(["Has 2 Charm Slots"]), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1007,6 +1007,76 @@ def _strong_implicit_lines(lines):
     return out
 
 
+_COMMON_IMPLICIT_KO_KEYWORDS = (
+    "추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력",
+    "모든 원소 저항", "카오스 저항", "막기 확률", "투사체 개수",
+    "확률로 연쇄", "중독 효과 개수", "힘줄 절단", "중독의 강도",
+    "공격 속도", "시전 속도", "스킬 속도", "볼트 속도", "화살 속도",
+    "치명타", "재사용 대기시간", "어둠 최대치", "모든 능력치",
+    "이동 속도", "최대 생명력", "정확도", "관통", "마나 재생",
+    "스킬 부여", "속성 부여의 최대 개수", "속성 부여 가능",
+    "최대 퀄리티", "격노", "소환수", "스킬 제한", "주입 수치",
+    "추가 파생", "투사체 2배", "여진", "방어구 파괴", "호신부 효과",
+    "재충전", "상태 이상 한계치", "기절 축적", "근접 타격 범위",
+    "함성", "보석 박힘", "룬 수호", "매복",
+)
+# 감사 39차: 위 한국어 일반 고정 속성 목록의 영문 대응 개념이다.
+# 강한 고정 속성(20·37·38차)과 미해석 키워드(36차)는 영문을 맞췄지만,
+# 베이스 범위 안 수치에 명시 총점 15점 조건을 거는 일반 고정 속성
+# 하한은 한국어 키워드만 봐서, 영문 생명력 +40·공격 속도 10%·
+# 정신력 +15·이동 속도 5%·막기 확률 +18% 고정 속성은 명시 코어
+# T2(22점)와 붙어도 C(버림)였다. 개념만 영문으로 맞추고 15점
+# 조건과 제외(호신부 슬롯 1~2개·생명력 flat +29 이하)는 유지한다.
+_COMMON_IMPLICIT_EN_RE = re.compile(
+    r"additional projectiles?|skill slots?|has 3 charm slots?|\bspirit\b|"
+    r"all elemental resistances|chaos resistance|block chance|"
+    r"number of projectiles|chance to chain|"
+    r"additional instance of your poison|\bmaim\b|magnitude of poison|"
+    r"attack speed|cast speed|skill speed|bolt speed|arrow speed|"
+    r"projectile speed|\bcritical\b|cooldown|maximum darkness|"
+    r"all attributes|movement speed|increased maximum life|"
+    r"\baccuracy\b|pierc(?:e|ing)|mana regeneration|grants skill|"
+    r"maximum number of (?:prefix|suffix) modifiers|"
+    r"can be enchanted|ring enchantment|maximum quality|\brage\b|"
+    r"\bminions?\b|skill limit|infusion|\bfissures?\b|"
+    r"projectiles to double|double projectiles|aftershock|"
+    r"(?:armour|armor) destruction|destroy (?:armour|armor)|"
+    r"effect of charms|\brecharge\b|ailment threshold|stun buildup|"
+    r"melee strike range|\bwarcries?\b|socketed gem|runic ward|\bambush\b",
+    re.I,
+)
+_LIFE_IMPLICIT_KO_RE = re.compile(r"생명력 최대치 \+(\d+)")
+_LIFE_IMPLICIT_EN_RE = re.compile(r"\+(\d+) to maximum life\b", re.I)
+
+
+def _valuable_common_implicit_lines(lines, implicit_res_total=0):
+    """명시 총점 15점 조건으로 B 하한 대상인 일반 고정 속성 줄.
+
+    강한 고정 속성(_strong_implicit_lines)은 호출부에서 15점 조건을
+    면제하므로 여기서도 함께 반환한다. 단일 저항은 고정 속성 저항
+    총합 20% 이상일 때만, 생명력 flat은 상위 롤(+30 이상)만 인정한다
+    (감사 8·33차). 영문 표기도 같은 개념·같은 조건으로 본다(감사 39차).
+    """
+    lines = [str(ln) for ln in (lines or [])]
+    strong = set(_strong_implicit_lines(lines))
+    out = []
+    for ln in lines:
+        low = ln.lower()
+        life = _LIFE_IMPLICIT_KO_RE.search(ln) or _LIFE_IMPLICIT_EN_RE.search(ln)
+        if (
+            any(k in ln for k in _COMMON_IMPLICIT_KO_KEYWORDS)
+            or _COMMON_IMPLICIT_EN_RE.search(ln)
+            or ln in strong
+            or (
+                ("저항" in ln or "resistance" in low)
+                and float(implicit_res_total or 0) >= 20
+            )
+            or (life and int(life.group(1)) >= 30)
+        ):
+            out.append(ln)
+    return out
+
+
 def _valuable_rune_lines(lines):
     """소켓에 박힌 영혼 핵(결속) 룬 줄만 반환한다.
 
@@ -8162,44 +8232,12 @@ def grade_item(raw_text, rules):
             )["total"]
             strong_implicit = _strong_implicit_lines(
                 item.get("implicit_lines") or [])
-            # 감사 33차: 생명력 고정 속성(생가죽 허리띠 최대 +40 등)은
-            # 가치 키워드에 없어 명시 코어 T2가 있어도 C였다. 상위 롤
-            # (+30 이상)만 기존 15점 조건 하한 대상으로 인정한다.
-            def _life_implicit(ln):
-                m = re.search(r"생명력 최대치 \+(\d+)", ln)
-                return bool(m) and int(m.group(1)) >= 30
-
-            # 감사 34차: 고정 속성 하한 목록이 좁아, 상위 베이스 고정
-            # 속성(화살통 공격 속도/치명타/화살 속도·쇠뇌 재사용
-            # 대기시간 회복·단검 어둠 최대치·육척봉 정신력% 등)이
-            # 명시 코어 T2(22점)와 붙어도 C(버림)였다. 같은 개념이
-            # 미해석 명시 옵션으로 붙으면 가치 키워드 하한으로 B가
-            # 되는데, 베이스에 고정된 가치가 그보다 못할 이유가
-            # 없다. 단, 가치 키워드를 통째로 재사용하면 호신부 슬롯
-            # 1~2개(감사 19차에서 흔해 제외)까지 걸려 표본 11건이
-            # C→B로 뒤집히므로, 상위 베이스 고정 속성으로 실재하는
-            # 개념만 좁혀 인정하고 기존 명시 총점 15점 조건은
-            # 유지한다. 표본 180건 재채점은 화살 속도 고정 속성
-            # 화살통(10엑잘, 25점) 1건만 C→B로 분포
-            # C98/B72/A10 → C97/B73/A10이다.
-            # 감사 35차: 감사 34차 목록에도 룰셋 top_bases 고정 속성
-            # 개념이 남아 있었다. 스킬 부여·접두/접미 개수·반지 속성
-            # 부여 가능·최대 퀄리티(균열 반지)·격노 최대치·소환수
-            # 피해/제한·원소 주입 수치·균열 추가 파생·투사체 2배·
-            # 여진·방어구 파괴 등은 같은 개념이 미해석 명시 옵션으로
-            # 붙으면 가치 키워드 하한으로 B가 되는데, 베이스 고정
-            # 속성으로 붙으면 명시 코어 T2(22점)와 함께 있어도
-            # C(버림)였다. 상위 베이스 고정 속성으로 실재하는 개념만
-            # 좁혀 같은 15점 조건 하한 대상으로 인정한다. 호신부
-            # 슬롯 1~2개는 "슬롯" 일반 키워드를 쓰지 않아 제외 유지.
-            valuable_implicit = [
-                ln for ln in (item.get("implicit_lines") or [])
-                if any(k in ln for k in ("추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력", "모든 원소 저항", "카오스 저항", "막기 확률", "투사체 개수", "확률로 연쇄", "중독 효과 개수", "힘줄 절단", "중독의 강도", "공격 속도", "시전 속도", "스킬 속도", "볼트 속도", "화살 속도", "치명타", "재사용 대기시간", "어둠 최대치", "모든 능력치", "이동 속도", "최대 생명력", "정확도", "관통", "마나 재생", "스킬 부여", "속성 부여의 최대 개수", "속성 부여 가능", "최대 퀄리티", "격노", "소환수", "스킬 제한", "주입 수치", "추가 파생", "투사체 2배", "여진", "방어구 파괴", "호신부 효과", "재충전", "상태 이상 한계치", "기절 축적", "근접 타격 범위", "함성", "보석 박힘", "룬 수호", "매복"))
-                or any(k in ln.lower() for k in ("grants skill", "maximum quality", "maximum rage", "minions deal", "skill limit", "infusion", "aftershock"))
-                or ln in strong_implicit
-                or ("저항" in ln and implicit_res_total >= 20)
-                or _life_implicit(ln)
-            ]
+            # 감사 33~35차: 생명력 상위 롤과 상위 베이스 고정 속성
+            # 개념은 _valuable_common_implicit_lines에 모아 기존 명시
+            # 총점 15점 조건 하한 대상으로 인정한다. 감사 39차에서
+            # 같은 개념의 영문 표기도 같은 조건으로 맞췄다.
+            valuable_implicit = _valuable_common_implicit_lines(
+                item.get("implicit_lines") or [], implicit_res_total)
             # 감사 19차: 호신부 슬롯 3개(최대 롤)는 명시 옵션 총점과
             # 무관하게 제작 베이스 가치가 남으므로 15점 조건을 면제한다.
             # 감사 20차: 추가 저주·스킬 레벨·최대 저항 등 강한 고정
