@@ -3580,5 +3580,36 @@ class RepresentativeCaseSpecTests(SlotAffixGateBase):
         self.assertTrue(all(c["credited"] == 0 for c in excluded.values()))
 
 
+class FalseNegativeAuditTests(SlotAffixGateBase):
+    """감사: 짝 게이트가 독립 가치 있는 아이템을 C로 버리지 않고,
+    미해석·고정 속성 가치는 B 하한으로 검색 후보에 남긴다."""
+
+    def test_paired_gate_does_not_nuke_independently_valuable_bow(self):
+        res = self.grade("Bows", "Fanatic Bow", [
+            "물리 피해 169% 증가", "화염 피해 101~154 추가",
+            "냉기 피해 81~123 추가", "번개 피해 10~180 추가",
+        ])
+        self.assertGreaterEqual(res["total_score"], 70)
+        self.assertNotEqual(res["grade"], "C")
+        self.assertIsNone(res["score"]["paired_gate_block"])
+
+
+    def test_boots_move30_with_es_is_pair(self):
+        res = self.grade("Boots", "Sandals", ["이동 속도 30% 증가", "에너지 보호막 최대치 +190"])
+        self.assertEqual(res["grade"], "B")
+
+    def test_unmatched_mod_rare_not_discarded_as_c(self):
+        res = self.grade("Rings", "Gold Ring", ["생명력 최대치 +119", "모든 스킬 레벨 +1"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("미해석 옵션 하한", G.format_result(res))
+
+    def test_valuable_implicit_not_discarded_as_c(self):
+        text = self.make_item("Bows", "Gemini Bow", ["물리 피해 24~42 추가"])
+        text = text.replace("Item Level: 82", "활 공격 시 추가 투사체를 발사할 초과 확률 +50% (implicit)\n--------\nItem Level: 82")
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("고정 속성 하한", G.format_result(res))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

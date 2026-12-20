@@ -1595,6 +1595,12 @@ DEFAULT_SCORING = {
                 "LightningResistance",
                 "ChaosResistance",
                 "AllResistances",
+                "BaseLocalDefences",
+                "DefencesPercent",
+                "BaseLocalDefencesAndLife",
+                "BaseLocalDefencesAndDefencePercent",
+                "IncreasedEnergyShield",
+                "EnergyShieldPercent",
             ],
             "min_score": 30,
         },
@@ -2295,7 +2301,12 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
                 and r["credited"] > 0
                 and (not req or r["family"] in req)
             ]
-            passed = bool(pairs) and total_exact >= min_score
+            # 게이트 취지는 약한 단독 코어의 B 승격 방지다. 게이트 대상을 빼고도
+            # 나머지 코어만으로 B컷(30)에 닿는 아이템은 독립 가치가 있으므로
+            # 짝 목록에 없다는 이유만으로 A/S 점수를 C로 버리지 않는다.
+            other_core = sum(r["credited"] for r in core_recs if r is not rec)
+            independent = other_core >= 55
+            passed = (bool(pairs) and total_exact >= min_score) or independent
             state = {
                 "family": fam,
                 "tier": rec["tier"],
@@ -2303,6 +2314,8 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
                 "requires_any": req,
                 "pairs": [p["family"] for p in pairs],
                 "pair_credited": round(sum(p["credited"] for p in pairs), 4),
+                "other_core_credited": round(other_core, 4),
+                "independent_pass": independent,
                 "min_score": min_score,
                 "total": int(round(total_exact)),
                 "passed": passed,
@@ -3379,6 +3392,27 @@ def grade_item(raw_text, rules):
                 "max_tier": int(standalone_hit.get("tier", 1)),
                 "note": standalone_hit.get("note"),
             }
+        # 거짓 음성 안전장치(감사): 미해석 옵션·가치 있는 고정 속성은 점수에
+        # 들어가지 않는다. C는 버림 판정이라, 파서가 못 읽은 옵션(신규/모독 등)이나
+        # 추가 투사체·스킬 슬롯·호신부 3슬롯 같은 베이스 고정 가치가 있으면
+        # 점수는 그대로 두고 B(시세 검색 후보) 하한만 적용한다.
+        score_state["unmatched_floor"] = None
+        score_state["implicit_floor"] = None
+        valuable_unmatched = [
+            ln for ln in (unmatched or [])
+            if any(k in ln for k in ("스킬 레벨", "충전", "투사체", "정신력"))
+        ]
+        if grade == "C" and rarity == "rare" and valuable_unmatched:
+            grade = "B"
+            score_state["unmatched_floor"] = valuable_unmatched
+        if grade == "C" and rarity in ("rare", "magic"):
+            valuable_implicit = [
+                ln for ln in (item.get("implicit_lines") or [])
+                if any(k in ln for k in ("추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력 +", "모든 원소 저항", "카오스 저항"))
+            ]
+            if valuable_implicit and sb["total"] >= 15:
+                grade = "B"
+                score_state["implicit_floor"] = valuable_implicit
         tagtxt = (" (%s)" % sb["tag"]) if sb.get("tag") else ""
         reasons = [
             "점수제 총점 %d점%s — 코어 %s + 서포트 인정 %s (서포트 합 %s, 상한 코어×%s) · 컷 S%d/A%d/B%d"
@@ -3411,6 +3445,16 @@ def grade_item(raw_text, rules):
             reasons.append(
                 "단독 핵심 옵션 하한 적용: %s T%d — 총점 %d점이지만 C(버림) 금지, B(시세 검색 후보)로 올림"
                 % (family_display_name(sf.get("family")), int(sf.get("tier", 0)), sb["total"])
+            )
+        if score_state.get("unmatched_floor"):
+            reasons.append(
+                "미해석 옵션 하한 적용: %s — 점수에 안 들어간 옵션이 있어 C(버림) 금지, B(시세 검색 후보)로 올림"
+                % " | ".join(score_state["unmatched_floor"])
+            )
+        if score_state.get("implicit_floor"):
+            reasons.append(
+                "고정 속성 하한 적용: %s — 베이스 고정 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+                % " | ".join(score_state["implicit_floor"])
             )
         if sb.get("paired_gate_block"):
             gb = sb["paired_gate_block"]

@@ -96,7 +96,13 @@
               "ColdResistance",
               "LightningResistance",
               "ChaosResistance",
-              "AllResistances"
+              "AllResistances",
+              "BaseLocalDefences",
+              "DefencesPercent",
+              "BaseLocalDefencesAndLife",
+              "BaseLocalDefencesAndDefencePercent",
+              "IncreasedEnergyShield",
+              "EnergyShieldPercent"
             ],
             "min_score": 30
           },
