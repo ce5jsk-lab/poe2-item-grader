@@ -5213,5 +5213,55 @@ class Audit11ImplicitCleanupTests(GraderTestBase):
         self.assertEqual(res["unmatched_mods"], [])
 
 
+class Audit12SupportNearMissTests(GraderTestBase):
+    """감사 12차: 서포트 단독 B 돌파 금지의 절벽 거짓 음성 완화.
+
+    표본 180건 대조에서 코어 29.5+총점 36 장갑이 C(버림)였다. 코어가
+    B컷 5점 이내이고 총점이 B컷+5 이상이면 B 후보로 남기되, 총점이
+    경계에 붙은 경우(코어 29+총점 32 장화)는 기존대로 C다. 최저가
+    구간 후보 비율은 6/46(13%)으로 불변임을 표본으로 확인했다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def item(self, item_class, name, mods):
+        return self.build_item(item_class, "Rare", "알 수 없는 베이스", 82,
+                               mods, requires="Level 76", name=name)
+
+    def test_near_miss_core_total_well_above_b_cut_stays_b(self):
+        # 표본 침울한 발(10엑잘 장갑): 생명력 T1(슬롯 가중치로 24점)+
+        # 냉기 저항+번개 플랫 코어 29.5, 마나 흡수 서포트 포함 총점 36.
+        res = G.grade_item(
+            self.item("Gloves", "침울한 발",
+                      ["공격 시 번개 피해 1~16 추가", "생명력 최대치 +143",
+                       "냉기 저항 +23%",
+                       "물리 공격 피해의 7.75%를 마나로 흡수"]),
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["score"]["support_near_miss_b"])
+        self.assertNotIn("support_no_breakthrough_b",
+                         [c["code"] for c in res["score"]["caps"]])
+        self.assertTrue(any("서포트 근접 예외" in r for r in res["reasons"]))
+
+    def test_total_just_above_b_cut_still_c(self):
+        # 표본 마음의 몰이 막대(10엑잘 장화): 코어 29로 근접하지만
+        # 총점 32(B컷+5 미만)라 서포트 거품으로 보고 기존대로 C다.
+        res = G.grade_item(
+            self.item("Boots", "마음의 몰이 막대",
+                      ["이동 속도 30% 증가", "생명력 최대치 +72",
+                       "마나 최대치 +57", "번개 저항 +20%",
+                       "기절 한계치 +131",
+                       "플레이어에게 적용되는 감전 지속시간 59% 감소"]),
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "C")
+        self.assertFalse(res["score"]["support_near_miss_b"])
+        self.assertIn("support_no_breakthrough_b",
+                      [c["code"] for c in res["score"]["caps"]])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

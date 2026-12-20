@@ -3946,6 +3946,7 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
         "paired_gate_block": best.get("paired_gate_block"),
         "allowlist_promoted": bool(state.get("allowlist_promoted")),
         "standalone_floor": state.get("standalone_floor"),
+        "support_near_miss_b": bool(state.get("support_near_miss_b")),
         "slot_weight_floor": state.get("slot_weight_floor"),
         "unmatched_floor": state.get("unmatched_floor"),
         "implicit_floor": state.get("implicit_floor"),
@@ -6351,7 +6352,21 @@ def grade_item(raw_text, rules):
         stack_info = sb.get("resistance_stack_bonus") or {}
         stack_bonus = float(stack_info.get("bonus") or 0.0)
         core_side_pts = core_pts + stack_bonus
-        if core_side_pts < b_cut and not score_state.get("allowlist_promoted") and score_state["base_grade"] in ("S", "A", "B"):
+        # 감사 12차(표본 180건·후보 비율 대조): B 경계만 절벽이 거짓 음성을
+        # 만든다. 코어 29.5+서포트 총점 36(장갑 생명력 T1·저항·마나 흡수)이
+        # C(버림)인데 코어 30 단독은 B다. 서포트 인정은 이미 코어×0.6 상한에
+        # 묶여 있어 이중 처벌이다. 코어가 B컷 5점 이내로 근접하고 총점이
+        # B컷+5 이상이면 B 후보로 남긴다(A/S 경계는 후보로 남으므로 유지).
+        # 표본에서 이 예외로 상한이 풀리는 건 7/180건(C→B 5건), 최저가 구간은 0건이라
+        # 후보 비율(최저가 B+ 6/46=13%)은 늘지 않는다.
+        support_near_miss_b = (
+            core_side_pts >= b_cut - 5
+            and float(sb.get("total") or 0) >= b_cut + 5
+        )
+        score_state["support_near_miss_b"] = bool(
+            support_near_miss_b and core_side_pts < b_cut
+        )
+        if core_side_pts < b_cut and not support_near_miss_b and not score_state.get("allowlist_promoted") and score_state["base_grade"] in ("S", "A", "B"):
             score_state["caps"].append({"code": "support_no_breakthrough_b", "max_grade": "C", "label": "서포트 단독 B 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_side_pts), int(b_cut))})
         elif core_side_pts < a_cut and score_state["base_grade"] in ("S", "A"):
             score_state["caps"].append({"code": "support_no_breakthrough_a", "max_grade": "B", "label": "서포트 단독 A 돌파 금지 (코어 %s < %d)" % (_fmt_pts(core_side_pts), int(a_cut))})
@@ -6526,6 +6541,11 @@ def grade_item(raw_text, rules):
             reasons.append(
                 "슬롯 가중치 하한 적용: %s T1 (가중치 ×%s) — 총점 %d점이지만 슬롯 할인만으로 C(버림) 금지, B(시세 검색 후보)로 올림"
                 % (family_display_name(sf.get("family")), "%g" % float(sf.get("weight") or 1.0), sb["total"])
+            )
+        if score_state.get("support_near_miss_b"):
+            reasons.append(
+                "서포트 근접 예외: 코어 %s(B컷 %d의 5점 이내)+총점 %d점(B컷+5 이상) — 서포트 단독 돌파 금지로 C(버림) 처리하지 않고 B(시세 검색 후보) 유지"
+                % (_fmt_pts(sb["core"]), int(cuts.get("B", 30)), sb["total"])
             )
         if score_state.get("unmatched_floor"):
             reasons.append(
