@@ -1,6 +1,6 @@
-# 점수제 예외·상한·누락 패밀리 기준표 (v0.5 — 카오스 저항 상한 분리 반영)
+# 점수제 예외·상한·누락 패밀리 기준표 (v0.6 — 슬롯 컷·전용 판정 반영)
 
-정본: **연속식 60% 점수제 단일 기준** (`S 70+ / A 55+ / B 30+ / 미만 C`)
+정본: **연속식 60% 점수제** (기본 컷 `S 70+ / A 55+ / B 30+ / 미만 C`, 단 슬롯별 컷이 우선한다 — 무기 S80/A60, 보조·목걸이 S75/A55, 투구·갑옷·장갑 S70/A55, 장화·허리띠·반지 S65/A55, B컷 공통 30. 주얼·플라스크·호신부·경로석·서판은 전용 판정 컷 S80/A60/B35)
 
 ## 1. 원소 저항 합산 상한 (`resistance_cap: 30`) — 카오스 분리 (2026-12-19 주인님 승인)
 - 대상(`resistance_cap_families`): `FireResistance`, `ColdResistance`, `LightningResistance`, `AllResistances` (원소만)
@@ -76,7 +76,7 @@
 - `overlay/poe2_grader.py` `compute_score` / `grade_with_allowlist`: `rules-scoring.json` 의 `grading.scoring.single_core_b_allowlist` 와 `paired_core_gates` 를 그대로 읽는다. 단독 예외는 코어 기여 레코드가 정확히 1개이고 허용 티어 이하면 C→B 승격, 짝 조건 게이트는 `apply_from_tier` 이상 티어의 패밀리가 코어일 때 `requires_any` 중 하나가 짝으로 기여(`credited>0`)하고 합산이 `min_score`(30) 이상일 때만 통과한다. 미통과는 `paired_gate_block` 으로 남기고 등급을 C로 막는다.
 - 원소 저항 상한·방어군 감쇠/상한·코어 저티어 상한·서포트 인정점 배분은 최대잔여법으로 정수 배분해 **기여점수 표시 합이 `score.total`·`resistance_cap.total`·`defence_cap.total` 과 정확히 일치**한다(저항 스택 보너스는 총점에 따로 가산).
 - 서포트 단독 경계 돌파 금지(`support_no_breakthrough_*`)는 `코어 + 저항 스택 보너스`를 코어 측 점수로 비교한다. 추가로 1-A의 `resistance_stack_s_gate`(보너스 제외 코어 < A컷 → 최대 A) 상한을 씌운다.
-- 실측 픽스처 전/후(`overlay/tests/test_poe2_grader.py`, 총 98개 통과):
+- 실측 픽스처 전/후(`overlay/tests/test_poe2_grader.py`, 당시 총 98개 통과 — 현재 전체 269개):
 
 | 픽스처 | 전(af33ba2) | 후 | 비고 |
 | --- | --- | --- | --- |
@@ -122,12 +122,12 @@
 | 집중구 `Foci` | `모든 주문 스킬 레벨 +1` (상한 +1), 아마나무(모독) `모든 소환수 스킬 레벨 +1` (상한 +1) | 개별 속성(화염·냉기·번개·카오스·물리) 주문 스킬 레벨은 슬롯상 붙지 않아 그 줄만 제외(`slot_incompatible`). +2 이상은 상한 초과 제외(`slot_cap_exceeded`) |
 | 마법봉 `Wands` | `모든 주문 스킬 레벨` 상한 +3 / 특정 속성 주문 스킬 레벨 상한 +4 | 상한 초과만 제외, 이하(+1·+2·+3·+4)는 정상 티어·채점 |
 | 지팡이 `Staves` | `모든 주문 스킬 레벨` 상한 +4 / 특정 속성 주문 스킬 레벨 상한 +5 | 상한 초과만 제외, 이하는 정상 티어·채점 |
-| 화살통 `Quivers` | `모든 투사체 스킬 레벨` 상한 +1 | +2 이상만 제외. 추가 화살 계열(`AdditionalArrows`·`AdditionalArrowFlat`)은 옵션 자체는 인식(매칭 유지)하되 확정 고득점에서 제외 — 코어/서포트 채점과 `standalone_s` 단독 승격에서 뺀다(`role: other`, 기여 0, 새 가중치 숫자 없음) |
+| 화살통 `Quivers` | `모든 투사체 스킬 레벨` 상한 +1 | +2 이상만 제외. 추가 화살 계열(`AdditionalArrows`·`AdditionalArrowFlat`)은 옵션 자체는 인식(매칭 유지)하되 확정 고득점에서 제외 — 코어/서포트 채점과 `standalone_s` 단독 승격에서 뺀다(`role: other`, 기여 0). 단 T1이면 B 하한, T2는 다른 점수 15점 이상일 때만 B 하한(`provisional_floor`, 감사 8차) |
 
 - 집중구의 아마나무 `모든 소환수 스킬 레벨 +1` 은 룰셋 JSON(`rules-scoring.json`)에
   명시돼 있고, 코드 쪽 매처 보완은 제거됐다(`ddadaa8`).
 - 추가 화살 계열 제외의 여파: 경매장 샘플 `명예의 바늘`(맹독성 화살통)은 `활 공격 시 화살 1개 추가 발사` 가
-  확정 고득점에서 빠져 **S80 → B50** 이 된다(옵션은 매칭에 남고 나머지 옵션으로 B).
+  확정 고득점에서 빠져 **S80 → B50** 이 됐고, 이후 화살통 슬롯 가중치 반영으로 현재는 **B43**이다(옵션은 매칭에 남고 나머지 옵션으로 B).
 
 ### 대표 케이스 6건 — 전부 실제 assertion으로 검증 (2026-12-20 `10fa3df` 이후)
 | # | 케이스 | 구분 | 상태 |
