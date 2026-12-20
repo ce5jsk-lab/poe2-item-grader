@@ -1171,6 +1171,25 @@ def _weapon_dps_floor_value(weapon_dps, category):
     return total if total >= 400 else None
 
 
+def _defence_floor_value(defence_ratio, canonical, armour_classes):
+    """방어 헤더 하한 대상이면 상위 베이스 대비 비율을, 아니면 None.
+
+    감사 45차(거짓 음성): 헤더 방어 수치는 낮은 베이스 상한
+    (비율 0.4/0.65)에만 쓰이고 하한으로는 안 쓰여, 방어 옵션 자체는
+    점수표에서 서포트·감쇠로 약하게 잡히는 고방어 장비는 방어도
+    2000 갑옷(상위 베이스 496의 4배)·ES 900 갑옷(153의 5.9배)도
+    0점 C(버림)였다. 무기 DPS 하한(감사 40차)과 같은 이유로,
+    방어 부위 헤더 수치가 상위 베이스 최대치의 2.5배 이상이면
+    방어 구간 자체가 가격 축이라 B 하한으로 남긴다. 2.5배 미만
+    (방어% 한 줄 수준)은 흔해서 기존대로 제외한다.
+    """
+    if canonical not in (armour_classes or []):
+        return None
+    if not _is_finite_number(defence_ratio):
+        return None
+    return float(defence_ratio) if float(defence_ratio) >= 2.5 else None
+
+
 def _fractured_floor_lines(item, contributions):
     """분열로 고정된 코어/서포트 T1~T2 옵션 줄만 반환한다.
 
@@ -7911,6 +7930,7 @@ def grade_item(raw_text, rules):
         "quality_floor": None,
         "implicit_floor": None,
         "weapon_dps_floor": None,
+        "defence_floor": None,
         "base_floor": None,
         "item": {
             "item_class": item.get("item_class"),
@@ -9071,6 +9091,22 @@ def grade_item(raw_text, rules):
         actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
     if isinstance(out.get("score"), dict):
         out["score"]["weapon_dps_floor"] = out["weapon_dps_floor"]
+    # 감사 45차(거짓 음성): 방어 헤더 수치가 상위 베이스의 2.5배
+    # 이상이면 방어 구간 가치가 옵션 점수에 없어 C(버림)로 내리지
+    # 않는다(_defence_floor_value 참조). 타락 등 제작 잠김 상태에서도
+    # 판매 가치는 남으므로 하한을 적용한다.
+    defence_floor = _defence_floor_value(
+        defence_ratio, canonical, armour_classes)
+    out["defence_floor"] = defence_floor if grade == "C" else None
+    if out["defence_floor"]:
+        grade = "B"
+        reasons.append(
+            "방어 수치 하한 적용: 헤더 방어 수치가 상위 베이스의 %s배 — 방어 구간 가치가 옵션 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % _fmt_pts(defence_floor)
+        )
+        actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    if isinstance(out.get("score"), dict):
+        out["score"]["defence_floor"] = out["defence_floor"]
     # 최종 하한으로 C→B가 된 경우 핵심 옵션을 최종 등급 기준으로 다시 뽑는다.
     # (C일 때는 희귀도 감사 예외만 표시하므로 그대로 두면 B인데 핵심이 비거나
     # 희귀도만 남아 오버레이·판정 사유가 실제 판정과 어긋난다.)
@@ -9111,6 +9147,7 @@ def grade_item(raw_text, rules):
     if out.get("implicit_floor"): _why.append("고정 속성 하한")
     if out.get("fractured_floor"): _why.append("분열 하한")
     if out.get("weapon_dps_floor"): _why.append("무기 DPS 하한")
+    if out.get("defence_floor"): _why.append("방어 수치 하한")
     _profile = out.get("evaluation_profile") or {}
     if _profile.get("group") and _profile.get("group") != "기본":
         _why.append("평가 프로필 %s 최고점" % _profile["group"])

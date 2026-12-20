@@ -8505,7 +8505,9 @@ class Audit41CraftBaseJunkSlotTests(GraderTestBase):
         # 지능 변형 장갑의 힘 +5는 미해석 잡옵션, 희귀도는 무효 옵션.
         for junk in ("힘 +5", "발견하는 아이템 희귀도 18% 증가"):
             res = self._gloves(core + [junk])
-            self.assertEqual(res["grade"], "C", junk)
+            # 감사 45차: ES 220 헤더(상위 베이스 54의 4배)라 방어
+            # 수치 하한으로 B다. 제작 베이스 표시는 그대로 유지.
+            self.assertEqual(res["grade"], "B", junk)
             self.assertIsNotNone(res["craft_base"], junk)
             self.assertEqual(res["craft_base"]["core_count"], 2, junk)
             self.assertEqual(res["craft_base"]["occupied_slots"], 3, junk)
@@ -8519,9 +8521,11 @@ class Audit41CraftBaseJunkSlotTests(GraderTestBase):
             "에너지 보호막 100% 증가", "에너지 보호막 최대치 +60",
             "힘 +5", "힘 +6", "힘 +7", "힘 +8",
         ])
-        self.assertEqual(res["grade"], "C")
+        # 제작 베이스는 아니지만 ES 220 헤더 방어 수치 하한(45차)으로
+        # 버림이 아니라 B 후보다.
+        self.assertEqual(res["grade"], "B")
         self.assertIsNone(res["craft_base"])
-        self.assertTrue(any("버림/상점행" in a for a in res["actions"]))
+        self.assertFalse(any(a.startswith("패스") for a in res["actions"]))
 
     def test_valuable_unknown_still_excluded_but_floored_b(self):
         # 가치 있는 미해석 옵션은 핵심일 수 있어 제작 베이스에서 빼되,
@@ -8681,6 +8685,65 @@ class Audit44PureEnergyShieldFoundationTests(GraderTestBase):
         self.assertEqual(res["grade"], "C")
         self.assertIn(
             "armour_foundation_sparse", res["score"]["applied_caps"])
+
+
+class Audit45DefenceHeaderFloorTests(GraderTestBase):
+    """감사 45차(거짓 음성): 헤더 방어 수치는 낮은 베이스 상한에만
+    쓰이고 하한으로는 안 쓰여, 방어도 2000 갑옷·ES 900 갑옷도
+    명시 옵션이 약하면 0점 C(버림)였다. 상위 베이스 최대치의
+    2.5배 이상이면 방어 구간 가치로 B 하한을 적용한다."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _armour(self, base, header, requires, mods, extra=""):
+        lines = [
+            "아이템 종류: 갑옷", "희귀도: 희귀", "시험 갑옷", base,
+            "--------", header, "--------",
+            "요구 사항: %s" % requires, "--------",
+            "아이템 레벨: 82", "--------", mods,
+        ]
+        if extra:
+            lines += ["--------", extra]
+        return G.grade_item("\n".join(lines), self.rules)
+
+    def test_high_defence_header_floor_b(self):
+        res = self._armour(
+            "전쟁군주 흉갑", "방어도: 2000 (augmented)",
+            "레벨 80, 180 힘", "힘 +10")
+        self.assertEqual(res["grade"], "B")
+        self.assertGreaterEqual(res["defence_floor"], 2.5)
+        self.assertEqual(res["score"]["defence_floor"], res["defence_floor"])
+        self.assertIn("방어 수치 하한", res["verdict_reason"])
+        # ES 갑옷도 같은 하한.
+        res = self._armour(
+            "깃털 의복", "에너지 보호막: 900 (augmented)",
+            "레벨 80, 180 지능", "힘 +10")
+        self.assertEqual(res["grade"], "B")
+        self.assertGreaterEqual(res["defence_floor"], 2.5)
+
+    def test_below_threshold_still_c(self):
+        # 방어도 1000(상위 베이스의 약 1.8배)은 방어% 한 줄 수준이라 제외.
+        res = self._armour(
+            "전쟁군주 흉갑", "방어도: 1000 (augmented)",
+            "레벨 80, 180 힘", "힘 +10")
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["defence_floor"])
+
+    def test_corrupted_and_already_above_b(self):
+        res = self._armour(
+            "전쟁군주 흉갑", "방어도: 2000 (augmented)",
+            "레벨 80, 180 힘", "힘 +10", extra="타락됨")
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(any("판매/경매장 가치만 확인" in a
+                            for a in res["actions"]))
+        # 이미 A인 갑옷은 하한 기록 없이 그대로.
+        res = self._armour(
+            "전쟁군주 흉갑", "방어도: 2000 (augmented)",
+            "레벨 80, 180 힘", "생명력 최대치 +250\n화염 저항 +45%")
+        self.assertEqual(res["grade"], "A")
+        self.assertIsNone(res["defence_floor"])
 
 
 if __name__ == "__main__":
