@@ -1514,10 +1514,12 @@ SLOT_FAMILY_WEIGHTS = {
         "CriticalStrikeChanceIncrease": 0.75, "CriticalStrikeMultiplier": 0.75,
     },
     "Quivers": {
-        "DamageWithWeaponTypeSkill": 0.95, "AdditionalArrows": 1.0,
-        "IncreasedAttackSpeed": 1.0, "CriticalStrikeChanceIncrease": 1.0,
-        "CriticalStrikeMultiplier": 1.0, "PhysicalDamage": 1.0,
-        "FireDamage": 1.0, "ColdDamage": 1.0, "LightningDamage": 1.0,
+        # 화살통 부풀림 방지: 물리 플랫·공속만 풀점수, 원소 플랫·활 피해%·치명타는
+        # 겹겹이 쌓여 총점을 부풀리므로 슬롯 가중치로 낮춘다(2026-12-20 표본).
+        "DamageWithWeaponTypeSkill": 0.85, "AdditionalArrows": 1.0,
+        "IncreasedAttackSpeed": 1.0, "CriticalStrikeChanceIncrease": 0.85,
+        "CriticalStrikeMultiplier": 0.85, "PhysicalDamage": 1.0,
+        "FireDamage": 0.75, "ColdDamage": 0.75, "LightningDamage": 0.75,
         "ChanceToPierce": 0.7, "ProjectileSpeed": 0.7,
     },
     **{c: dict(_SHIELD_SLOT_WEIGHTS) for c in ("Tower Shields", "Targes", "Bucklers", "Crest Shields")},

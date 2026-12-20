@@ -634,15 +634,15 @@
           "CriticalStrikeMultiplier": 0.75
         },
         "Quivers": {
-          "DamageWithWeaponTypeSkill": 0.95,
+          "DamageWithWeaponTypeSkill": 0.85,
           "AdditionalArrows": 1.0,
           "IncreasedAttackSpeed": 1.0,
-          "CriticalStrikeChanceIncrease": 1.0,
-          "CriticalStrikeMultiplier": 1.0,
+          "CriticalStrikeChanceIncrease": 0.85,
+          "CriticalStrikeMultiplier": 0.85,
           "PhysicalDamage": 1.0,
-          "FireDamage": 1.0,
-          "ColdDamage": 1.0,
-          "LightningDamage": 1.0,
+          "FireDamage": 0.75,
+          "ColdDamage": 0.75,
+          "LightningDamage": 0.75,
           "ChanceToPierce": 0.7,
           "ProjectileSpeed": 0.7
         },

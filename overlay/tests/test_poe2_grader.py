@@ -2949,7 +2949,7 @@ class TradeSampleRegressionTests(GraderTestBase):
         # 활 B35→B33(흡수 서포트 가중치), 갑옷 B66→B59(기절 한계치 서포트 강등·가중치 + 방어% 가중치).
         # 화살통은 슬롯 게이트 승인 조건("추가 화살 계열은 확정 고득점에서 제외") 반영으로
         # `활 공격 시 화살 1개 추가 발사`(AdditionalArrowFlat)가 코어 30점·단독 승격에서 빠져
-        # S80 → B50이 된다(옵션 자체는 matches에 남고 role "other"·기여 0).
+        # S80 → B50, 화살통 원소 플랫·치명타 슬롯 가중치 반영 후 B43이 된다(옵션 자체는 matches에 남고 role "other"·기여 0).
         cases = [
             ("Bows", "강풍의 연발 사격", "연발 사격 대궁", 67, "Level 58, 67 Dex",
              ["최대 퀄리티 +20%", "투사체 사거리 50% 감소", "물리 피해 21~31 추가",
@@ -2961,7 +2961,7 @@ class TradeSampleRegressionTests(GraderTestBase):
             ("Quivers", "명예의 바늘", "맹독성 화살통", 74, "Level 52",
              ["활 공격 시 화살 1개 추가 발사", "공격 속도 9% 증가",
               "명중 시 화염 피해 8~12 추가", "명중 시 냉기 피해 9~13 추가",
-              "명중 시 번개 피해 1~36 추가", "정확도 +234", "치명타 확률 20% 증가"], "B", 50),
+              "명중 시 번개 피해 1~36 추가", "정확도 +234", "치명타 확률 20% 증가"], "B", 43),
             ("Body Armours", "솔 장막", "그늘진 의복", 81, "Level 67, 67 Dex, 67 Int",
              ["지능과 동일한 정확도 획득", "회피 및 에너지 보호막 42% 증가",
               "생명력 최대치 +247", "화염 저항 +38%", "기절 한계치 +215",
@@ -4043,6 +4043,13 @@ class SlotWeightAuditTests(SlotAffixGateBase):
         )
         self.assertEqual(ring["total"], 30)
         self.assertEqual(life["total"], 0)
+
+
+class QuiverInflationTests(GraderTestBase):
+    def test_quiver_elemental_flat_discounted(self):
+        cfg = G.merge_scoring_config(self.rules)
+        self.assertEqual(cfg["slot_family_weights"]["Quivers"]["FireDamage"], 0.75)
+        self.assertEqual(cfg["slot_family_weights"]["Quivers"]["PhysicalDamage"], 1.0)
 
 
 if __name__ == "__main__":
