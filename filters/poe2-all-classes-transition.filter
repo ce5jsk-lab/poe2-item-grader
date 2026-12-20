@@ -216,7 +216,9 @@ Show
 	MinimapIcon 1 Blue Diamond
 	PlayAlertSound 2 300
 
-# Flasks / Charms: grader has dedicated scoring (magic) and ilvl 81+ craft-base value (normal)
+# Flasks / Charms: grader has dedicated scoring (magic) and ilvl 81+ craft-base
+# value only for Normal Ultimate flasks / Normal charms (lower flask bases at
+# ilvl 81+ are grader-C, so do not highlight them as craft bases).
 Show
 	Class == "Life Flasks" "Mana Flasks" "Charms"
 	Rarity Magic
@@ -227,7 +229,8 @@ Show
 	MinimapIcon 2 Green Diamond
 
 Show
-	Class == "Life Flasks" "Mana Flasks" "Charms"
+	Class == "Life Flasks" "Mana Flasks"
+	BaseType "Ultimate"
 	ItemLevel >= 81
 	SetFontSize 35
 	SetTextColor 200 240 220 255
@@ -235,7 +238,15 @@ Show
 	SetBackgroundColor 0 18 10 255
 
 Show
-	Class == "Relics" "Charms"
+	Class == "Charms"
+	ItemLevel >= 81
+	SetFontSize 35
+	SetTextColor 200 240 220 255
+	SetBorderColor 110 190 150
+	SetBackgroundColor 0 18 10 255
+
+Show
+	Class == "Relics"
 	SetFontSize 34
 	SetTextColor 200 220 255 255
 	SetBorderColor 120 150 200
@@ -309,6 +320,28 @@ Show
 	SetBackgroundColor 26 20 0 255
 	MinimapIcon 2 Yellow Square
 
+# Unidentified Magic / Rare below tier 3: grader holds these at B
+# (indeterminate) instead of discarding, so never dim them as low bases.
+Show
+	Rarity Magic Rare
+	Identified False
+	SetFontSize 36
+	SetTextColor 255 235 140 255
+	SetBorderColor 220 185 70
+	SetBackgroundColor 28 22 0 255
+	MinimapIcon 2 Yellow Triangle
+
+# 1 Socket on Normally Socketless Slots: grader B floor (separable value),
+# e.g. corrupted ring/amulet/belt/quiver with a socket.
+Show
+	Class == "Rings" "Amulets" "Belts" "Quivers"
+	Sockets >= 1
+	SetFontSize 38
+	SetTextColor 190 255 235 255
+	SetBorderColor 70 220 190
+	SetBackgroundColor 0 28 22 255
+	MinimapIcon 2 Green Circle
+
 # Magic / Normal High-ilvl Crafting Top Bases (ilvl >= 81)
 Show
 	Rarity Normal Magic
@@ -319,6 +352,66 @@ Show
 	SetBorderColor 120 210 255
 	SetBackgroundColor 10 20 35 255
 	MinimapIcon 2 Blue Triangle
+
+# Normal / Magic Top Bases at Grader Core-T2 ilvl Cut (65)
+Show
+	Rarity Normal Magic
+	ItemLevel >= 65
+	BaseType == "Broadhead Quiver" "Druidic Focus" "Hallowed Focus" "Leyline Focus" "Oracular Focus" "Penetrating Quiver" "Primed Quiver" "Sacred Focus" "Serrated Quiver" "Tasalian Focus" "Toxic Quiver" "Two-Point Quiver" "Visceral Quiver" "Volant Quiver"
+	SetFontSize 33
+	SetTextColor 220 235 255 255
+	SetBorderColor 100 180 235
+	SetBackgroundColor 8 16 30 255
+
+# Normal / Magic Top Bases at Grader Core-T2 ilvl Cut (70)
+Show
+	Rarity Normal Magic
+	ItemLevel >= 70
+	BaseType == "Critical Wand" "Dueling Wand" "Perching Staff" "Permafrost Staff" "Primordial Wand" "Ravenous Staff" "Reflecting Staff" "Rotwood Oar" "Runic Fork" "Torture Wand" "Twisted Wand"
+	SetFontSize 33
+	SetTextColor 220 235 255 255
+	SetBorderColor 100 180 235
+	SetBackgroundColor 8 16 30 255
+
+# Normal / Magic Top Bases at Grader Core-T2 ilvl Cut (71)
+Show
+	Rarity Normal Magic
+	ItemLevel >= 71
+	BaseType == "Adherent Cuffs" "Adorned Gloves" "Adorned Wraps" "Amethyst Ring" "Ancestral Tiara" "Ancient Cuffs" "Ancient Gauntlets" "Ancient Visor" "Archon Crown" "Avian Mask" "Barbed Bracers" "Biostatic Ring" "Blacksteel Gauntlets" "Bound Cuffs" "Breach Ring" "Brigand Mask" "Champion Helm" "Commander Gauntlets" "Cryptic Crown" "Cryptic Helm" "Cultist Gauntlets" "Death Mask" "Deerstalker Hood" "Desert Cap" "Destroyer Mitts" "Divine Crown" "Druidic Crown" "Elegant Wraps" "Emerald Ring" "Engraved Bracers" "Faridun Mask" "Feathered Mitts" "Freebooter Cap" "Gallant Helm" "Gladiatorial Helm" "Gleaming Cuffs" "Gold Gloves" "Golden Hoop" "Grand Bracers" "Grim Gloves" "Grinning Mask" "Guardian Greathelm" "Imperial Greathelm" "Jungle Tiara" "Kamasan Tiara" "Kinetic Ring" "Knightly Mitts" "Magus Tiara" "Masked Greathelm" "Massive Mitts" "Noble Greathelm" "Oneiric Ring" "Opulent Gloves" "Ornate Gauntlets" "Ornate Mitts" "Paragon Greathelm" "Pearl Ring" "Plumed Cap" "Polished Bracers" "Prismatic Ring" "Refined Breach Ring" "Saintly Crown" "Secured Wraps" "Signet Cuffs" "Sirenscale Gloves" "Skycrown Tiara" "Soaring Mask" "Sorcerous Tiara" "Spiked Bracers" "Stalking Bracers" "Steelmail Gauntlets" "Tenebrous Crown" "Tethering Bands" "Trapper Hood" "Two-Stone Ring" "Unset Ring" "Utility Wraps" "Vaal Gloves" "Vaal Mitts" "Vaal Wraps" "Vitalic Ring" "War Wraps" "Warded Helm" "Warmonger Greathelm" "Woven Cap"
+	SetFontSize 33
+	SetTextColor 220 235 255 255
+	SetBorderColor 100 180 235
+	SetBackgroundColor 8 16 30 255
+
+# Normal / Magic Top Bases at Grader Core-T2 ilvl Cut (72)
+Show
+	Rarity Normal Magic
+	ItemLevel >= 72
+	BaseType == "Ancient Leggings" "Apostle Leggings" "Bastion Sabatons" "Blacksteel Sabatons" "Bladed Shoes" "Bold Sabatons" "Bound Sandals" "Bulwark Greaves" "Carved Greaves" "Cavalry Boots" "Charmed Shoes" "Cinched Boots" "Cryptic Leggings" "Daggerfoot Shoes" "Dragonscale Boots" "Drakeskin Boots" "Dunerunner Sandals" "Elaborate Sandals" "Embroidered Boots" "Faithful Leggings" "Fortress Sabatons" "Luxurious Slippers" "Noble Sabatons" "Ornate Greaves" "Pious Leggings" "Quickslip Shoes" "Sandsworn Sandals" "Sekhema Sandals" "Serpentscale Boots" "Tasalian Greaves" "Totemic Greaves" "Treerunner Shoes" "Vaal Greaves" "Veteran Sabatons" "Wanderer Shoes" "Warlock Leggings"
+	SetFontSize 33
+	SetTextColor 220 235 255 255
+	SetBorderColor 100 180 235
+	SetBackgroundColor 8 16 30 255
+
+# Normal / Magic Top Bases at Grader Core-T2 ilvl Cut (74)
+Show
+	Rarity Normal Magic
+	ItemLevel >= 74
+	BaseType == "Double Belt" "Fine Belt" "Heavy Belt" "Loaded Belt" "Mail Belt" "Stalking Belt" "Utility Belt"
+	SetFontSize 33
+	SetTextColor 220 235 255 255
+	SetBorderColor 100 180 235
+	SetBackgroundColor 8 16 30 255
+
+# Normal / Magic Top Bases at Grader Core-T2 ilvl Cut (75)
+Show
+	Rarity Normal Magic
+	ItemLevel >= 75
+	BaseType == "Abyssal Cuirass" "Abyssal Flail" "Adorned Coat" "Aegis Buckler" "Aegis Quarterstaff" "Akoyan Club" "Akoyan Spear" "Alpha Talisman" "Ancestral Sword" "Ancient Buckler" "Ancient Mail" "Arcane Raiment" "Armoured Claw" "Aromatic Sceptre" "Array Buckler" "Arsonists Trap" "Assassin Garb" "Austere Garb" "Avian Targe" "Balanced Longsword" "Baroque Targe" "Battle Axe" "Belted Coat" "Blacksteel Crest Shield" "Blacksteel Tower Shield" "Bladeguard Buckler" "Bloodstone Amulet" "Boarding Hatchet" "Bolting Quarterstaff" "Ceremonial Halberd" "Chieftain Bow" "Chronal Sceptre" "Clasped Sceptre" "Conjurer Mantle" "Conqueror Plate" "Corsair Coat" "Corvus Mantle" "Crescent Dagger" "Crimson Amulet" "Crown Mace" "Dastard Armour" "Death Mail" "Death Mantle" "Deified Crest Shield" "Desert Buckler" "Desolate Crossbow" "Devotional Sceptre" "Dread Hatchet" "Dreaming Quarterstaff" "Dusk Amulet" "Elegant Crossbow" "Ember Greataxe" "Enlightened Robe" "Extravagant Crossbow" "Falconer's Jacket" "Fanatic Bow" "Fanatic Greathammer" "Fang Talisman" "Feathered Raiment" "Flowing Raiment" "Flying Spear" "Fortified Hammer" "Fortress Tower Shield" "Fungal Talisman" "Fury Cleaver" "Gemini Bow" "Gemini Crossbow" "Glacial Fortress" "Gloam Amulet" "Glowering Crest Shield" "Gold Amulet" "Golden Mantle" "Golden Targe" "Grand Regalia" "Grand Spear" "Grasping Mail" "Great Flail" "Guarded Flail" "Guardian Bow" "Gutspike Buckler" "Hallowed Sceptre" "Heavy Trap" "Holy Longsword" "Hook Trap" "Hooked Claw" "Icicle Flail" "Imperial Sword" "Infernal Crossbow" "Intricate Crest Shield" "Ironwood Greathammer" "Jade Talisman" "Jagged Greataxe" "Khanda" "Lunar Amulet" "Machete" "Maji Talisman" "Mammoth Targe" "Marauding Mace" "Massive Greathammer" "Masterwork Trap" "Mechanised Trap" "Messer" "Molten Hammer" "Molten Shortsword" "Monument Greataxe" "Obliterator Bow" "Ornate Knife" "Ornate Plate" "Overclad Armour" "Pearlescent Amulet" "Piercing Claw" "Pious Quarterstaff" "Plate Piercer" "Primal Markings" "Primordial Blade" "Profane Cleaver" "Rambler Jacket" "Razor Quarterstaff" "Razorglass Claw" "Reaver Glaive" "Ring Flail" "Ritual Dagger" "Royal Tower Shield" "Ruination Maul" "Sacramental Robe" "Sacred Maul" "Sacrificial Axe" "Sacrificial Regalia" "Seastorm Mantle" "Sekheman Crest Shield" "Sharktooth Claw" "Shrouded Mail" "Siege Crossbow" "Slipstrike Vest" "Soaring Targe" "Solar Amulet" "Soldier Cuirass" "Spectral Kris" "Spiked Spear" "Stalking Spear" "Stellar Amulet" "Storm Dagger" "Strife Pick" "Striking Quarterstaff" "Swiftstalker Coat" "Talon Claw" "Tawhoan Greatclub" "Tawhoan Tower Shield" "Tearing Flail" "Temple Spear" "Temporal Blade" "Thane Mail" "Thunder Talisman" "Tournament Mail" "Tyrant Blade" "Umbral Garb" "Utzaal Cuirass" "Vaal Crest Shield" "Vaal Tower Shield" "Vampiric Sword" "Veridical Chain" "Vile Greataxe" "Vile Robe" "Voltaic Trap" "Warlord Cuirass" "Warmonger Bow" "Wrath Sceptre" "Wyrmscale Coat" "Zenith Vestments"
+	SetFontSize 33
+	SetTextColor 220 235 255 255
+	SetBorderColor 100 180 235
+	SetBackgroundColor 8 16 30 255
 
 # Magic / Normal Top Accessories (Rings / Amulets / Belts)
 Show

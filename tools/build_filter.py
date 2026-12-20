@@ -11,6 +11,16 @@ RULES_PATH = ROOT / "rules" / "rules-draft.json"
 FILTERS_DIR = ROOT / "filters"
 
 
+def _valid_base_name(base: dict) -> str | None:
+    name_en = base.get("name_en", "").strip()
+    if not name_en or not name_en.isascii():
+        return None
+    upper = name_en.upper()
+    if any(tag in upper for tag in ("DNT", "UNUSED", "TEST", "DEBUG", "PLACEHOLDER", "DUMMY")):
+        return None
+    return name_en
+
+
 def load_top_bases() -> tuple[list[str], list[str]]:
     """Return (weapon_armor_top_bases, accessory_top_bases) as sorted unique ASCII names."""
     data = json.loads(RULES_PATH.read_text(encoding="utf-8"))
@@ -22,11 +32,8 @@ def load_top_bases() -> tuple[list[str], list[str]]:
     for cname, cdata in classes.items():
         for vdata in cdata.get("variants", {}).values():
             for base in vdata.get("top_bases", []):
-                name_en = base.get("name_en", "").strip()
-                if not name_en or not name_en.isascii():
-                    continue
-                upper = name_en.upper()
-                if any(tag in upper for tag in ("DNT", "UNUSED", "TEST", "DEBUG", "PLACEHOLDER", "DUMMY")):
+                name_en = _valid_base_name(base)
+                if name_en is None:
                     continue
                 if cname in acc_classes:
                     acc_bases.add(name_en)
@@ -36,11 +43,39 @@ def load_top_bases() -> tuple[list[str], list[str]]:
     return sorted(gear_bases), sorted(acc_bases)
 
 
+def load_top_bases_by_cut() -> dict[int, list[str]]:
+    """Top bases grouped by the grader's core-T2 ilvl cut (variant ilvl_cut).
+
+    Audit: the grader keeps a Normal top base as B (crafting base) once
+    ilvl reaches the variant's core_t2 cut (65-75 depending on class), but
+    the filter only highlighted Normal/Magic top gear at ilvl 81+, dimming
+    grader-B bases at ilvl 65-80. Grouping by cut lets the filter highlight
+    exactly the ilvl range the grader keeps.
+    """
+    data = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+    groups: dict[int, set[str]] = {}
+    for cdata in data["classes"].values():
+        for vdata in cdata.get("variants", {}).values():
+            cut = (vdata.get("ilvl_cut") or {}).get("core_t2")
+            if not isinstance(cut, int):
+                continue
+            for base in vdata.get("top_bases", []):
+                name_en = _valid_base_name(base)
+                if name_en is not None:
+                    groups.setdefault(cut, set()).add(name_en)
+    return {cut: sorted(names) for cut, names in sorted(groups.items())}
+
+
 def quote_list(names: list[str]) -> str:
     return " ".join(f'"{n}"' for n in names)
 
 
-def build_filter(mode: str, gear_bases: list[str], acc_bases: list[str]) -> str:
+def build_filter(
+    mode: str,
+    gear_bases: list[str],
+    acc_bases: list[str],
+    cut_groups: dict[int, list[str]] | None = None,
+) -> str:
     is_endgame = mode == "endgame"
     title = (
         "PoE2 1.0 ALL-CLASSES ENDGAME FILTER (v0.1)"
@@ -59,6 +94,25 @@ def build_filter(mode: str, gear_bases: list[str], acc_bases: list[str]) -> str:
 
     gear_str = quote_list(gear_bases)
     acc_str = quote_list(acc_bases)
+    if cut_groups is None:
+        cut_groups = load_top_bases_by_cut()
+    # Normal/Magic top bases at/above the grader's core-T2 ilvl cut are
+    # grader-B crafting bases; highlight per cut group (ilvl 81+ block
+    # above in the template stays the stronger tier).
+    cut_blocks = "".join(
+        "# Normal / Magic Top Bases at Grader Core-T2 ilvl Cut (%d)\n"
+        "Show\n"
+        "\tRarity Normal Magic\n"
+        "\tItemLevel >= %d\n"
+        "\tBaseType == %s\n"
+        "\tSetFontSize 33\n"
+        "\tSetTextColor 220 235 255 255\n"
+        "\tSetBorderColor 100 180 235\n"
+        "\tSetBackgroundColor 8 16 30 255\n"
+        "\n" % (cut, cut, quote_list(names))
+        for cut, names in sorted(cut_groups.items())
+        if names
+    )
 
     return f"""# =====================================================================================================
 #  {title}
@@ -278,7 +332,9 @@ Show
 \tMinimapIcon 1 Blue Diamond
 \tPlayAlertSound 2 300
 
-# Flasks / Charms: grader has dedicated scoring (magic) and ilvl 81+ craft-base value (normal)
+# Flasks / Charms: grader has dedicated scoring (magic) and ilvl 81+ craft-base
+# value only for Normal Ultimate flasks / Normal charms (lower flask bases at
+# ilvl 81+ are grader-C, so do not highlight them as craft bases).
 Show
 \tClass == "Life Flasks" "Mana Flasks" "Charms"
 \tRarity Magic
@@ -289,7 +345,8 @@ Show
 \tMinimapIcon 2 Green Diamond
 
 Show
-\tClass == "Life Flasks" "Mana Flasks" "Charms"
+\tClass == "Life Flasks" "Mana Flasks"
+\tBaseType "Ultimate"
 \tItemLevel >= 81
 \tSetFontSize 35
 \tSetTextColor 200 240 220 255
@@ -297,7 +354,15 @@ Show
 \tSetBackgroundColor 0 18 10 255
 
 Show
-\tClass == "Relics" "Charms"
+\tClass == "Charms"
+\tItemLevel >= 81
+\tSetFontSize 35
+\tSetTextColor 200 240 220 255
+\tSetBorderColor 110 190 150
+\tSetBackgroundColor 0 18 10 255
+
+Show
+\tClass == "Relics"
 \tSetFontSize 34
 \tSetTextColor 200 220 255 255
 \tSetBorderColor 120 150 200
@@ -371,6 +436,28 @@ Show
 \tSetBackgroundColor 26 20 0 255
 \tMinimapIcon 2 Yellow Square
 
+# Unidentified Magic / Rare below tier 3: grader holds these at B
+# (indeterminate) instead of discarding, so never dim them as low bases.
+Show
+\tRarity Magic Rare
+\tIdentified False
+\tSetFontSize 36
+\tSetTextColor 255 235 140 255
+\tSetBorderColor 220 185 70
+\tSetBackgroundColor 28 22 0 255
+\tMinimapIcon 2 Yellow Triangle
+
+# 1 Socket on Normally Socketless Slots: grader B floor (separable value),
+# e.g. corrupted ring/amulet/belt/quiver with a socket.
+Show
+\tClass == "Rings" "Amulets" "Belts" "Quivers"
+\tSockets >= 1
+\tSetFontSize 38
+\tSetTextColor 190 255 235 255
+\tSetBorderColor 70 220 190
+\tSetBackgroundColor 0 28 22 255
+\tMinimapIcon 2 Green Circle
+
 # Magic / Normal High-ilvl Crafting Top Bases (ilvl >= 81)
 Show
 \tRarity Normal Magic
@@ -382,7 +469,7 @@ Show
 \tSetBackgroundColor 10 20 35 255
 \tMinimapIcon 2 Blue Triangle
 
-# Magic / Normal Top Accessories (Rings / Amulets / Belts)
+{cut_blocks}# Magic / Normal Top Accessories (Rings / Amulets / Belts)
 Show
 \tRarity Normal Magic
 \tBaseType == {acc_str}

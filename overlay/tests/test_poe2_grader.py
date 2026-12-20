@@ -6165,6 +6165,53 @@ class FilterConsistencyTests(unittest.TestCase):
             self.assertIn("WaystoneTier >= 16", text)
             self.assertIn("WaystoneTier >= 13", text)
 
+    def test_socketless_slot_one_socket_highlighted(self):
+        # 감사 28차 판정기 홈 하한: 반지·목걸이·허리띠·화살통 1홈은 B 하한인데
+        # 필터는 Sockets >= 2만 강조해 매직/일반 1홈이 흐려졌다.
+        for text in self.texts.values():
+            self.assertIn(
+                'Class == "Rings" "Amulets" "Belts" "Quivers"\n\tSockets >= 1',
+                text,
+            )
+
+    def test_unidentified_magic_rare_not_dimmed(self):
+        # 미식별 매직/희귀는 판정기 B(보류) 하한 — 티어 3 미만이어도
+        # 저베이스 폴백으로 흐려지면 안 된다.
+        for text in self.texts.values():
+            self.assertIn("Rarity Magic Rare\n\tIdentified False", text)
+
+    def test_normal_magic_top_bases_at_grader_ilvl_cut(self):
+        # 일반 상위 베이스는 ilvl이 핵심 T2 컷(클래스별 65~75) 이상이면
+        # 판정기 B(제작 베이스)인데 필터는 ilvl 81+만 강조했다.
+        root = Path(__file__).resolve().parents[2]
+        sys.path.insert(0, str(root / "tools"))
+        try:
+            import build_filter
+        finally:
+            sys.path.pop(0)
+        cut_groups = build_filter.load_top_bases_by_cut()
+        gear, acc = build_filter.load_top_bases()
+        grouped = set()
+        for names in cut_groups.values():
+            grouped.update(names)
+        self.assertEqual(grouped, set(gear) | set(acc))
+        for text in self.texts.values():
+            for cut, names in cut_groups.items():
+                self.assertIn("ItemLevel >= %d" % cut, text)
+                for name in names:
+                    self.assertIn('"%s"' % name, text)
+
+    def test_flask_craft_base_highlight_matches_grader(self):
+        # 일반 플라스크 제작 베이스 B는 궁극 베이스 ilvl 81+만 — 하위 베이스
+        # ilvl 81+와 일반 저레벨 호신부(성유물 블록 동승)를 강조하면 안 된다.
+        for text in self.texts.values():
+            self.assertIn('BaseType "Ultimate"', text)
+            self.assertNotIn(
+                'Class == "Life Flasks" "Mana Flasks" "Charms"\n\tItemLevel >= 81',
+                text,
+            )
+            self.assertNotIn('Class == "Relics" "Charms"', text)
+
     def test_filter_files_match_generator_output(self):
         root = Path(__file__).resolve().parents[2]
         sys.path.insert(0, str(root / "tools"))
