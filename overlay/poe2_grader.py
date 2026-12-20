@@ -143,10 +143,10 @@ def strip_annotation(line):
 
 
 _ANNOTATION_KIND = {
-    "rune": "rune", "각인": "rune",
-    "enchant": "enchant", "인챈트": "enchant",
-    "crafted": "crafted", "제작": "crafted",
-    "desecrated": "desecrated", "모독": "desecrated",
+    "rune": "rune", "각인": "rune", "각인됨": "rune",
+    "enchant": "enchant", "인챈트": "enchant", "인챈트됨": "enchant",
+    "crafted": "crafted", "제작": "crafted", "제작됨": "crafted",
+    "desecrated": "desecrated", "모독": "desecrated", "모독됨": "desecrated",
     "fractured": "fractured", "분열됨": "fractured",
     "implicit": "implicit", "고정": "implicit",
     "augmented": "augmented", "증폭됨": "augmented",
@@ -176,14 +176,18 @@ _INLINE_RANGE_RE = re.compile(
 # 분열 옵션은 `{ 분열된 접두어 속성 부여 "차디찬" (등급: 7) — 피해, 원소, 냉기, 공격 }` 처럼
 # `분열된 접두어/접미어` 헤더로 나온다 — 헤더 자체를 옵션명으로 쓰지 않고 fractured 플래그로 표시한다.
 _KO_MOD_HEADER_RE = re.compile(
-    r"^\{\s*(?:(?P<fractured>분열된)\s+)?(?P<affix_raw>접두어|접미어|고정|인챈트|타락|분열|각인)\s*(?:속성\s*부여)?\s*"
+    r"^\{\s*(?:(?P<fractured>분열된)|(?P<desecrated>모독된)|(?P<crafted>제작된))?\s*"
+    r"(?P<affix_raw>접두어|접미어|고정|인챈트|타락|분열|각인)\s*(?:속성\s*부여)?\s*"
     r"\"(?P<name>[^\"]*)\"\s*(?:\(\s*(?:등급|티어)\s*:\s*(?P<tier>\d+)\s*\))?"
     r"(?:\s*[—–−-]\s*(?P<tags>[^}]+?))?\s*\}\s*$"
 )
 # 영문 클라이언트 등가 포맷: `{ Prefix Modifier "Radiant" (Tier: 4) — Evasion, Energy Shield }`
 # `{ Fractured Prefix Modifier "Frigid" (Tier: 7) — Damage, Cold }`
+# 감사 17차: 모독(Desecrated)·제작(Crafted) 헤더도 같은 자리에서 온다.
+# 못 읽으면 하이브리드 묶음이 풀려 줄 단위 매칭으로 떨어진다.
 _EN_MOD_HEADER_RE = re.compile(
-    r"^\{\s*(?:(?P<fractured>Fractured)\s+)?(?P<affix_raw>Prefix|Suffix|Implicit|Enchant|Fractured|Corrupted|Rune)\s*(?:Modifier)?\s*"
+    r"^\{\s*(?:(?P<fractured>Fractured)|(?P<desecrated>Desecrated)|(?P<crafted>Crafted))?\s*"
+    r"(?P<affix_raw>Prefix|Suffix|Implicit|Enchant|Fractured|Corrupted|Rune)\s*(?:Modifier)?\s*"
     r"\"(?P<name>[^\"]*)\"\s*(?:\(\s*Tier\s*:\s*(?P<tier>\d+)\s*\))?"
     r"(?:\s*[—–−-]\s*(?P<tags>[^}]+?))?\s*\}\s*$",
     re.I,
@@ -236,6 +240,8 @@ def parse_mod_header(line):
         "tier": int(tier_raw) if tier_raw is not None else None,
         "tags": tags,
         "fractured": fractured_flag,
+        "desecrated": bool(gd.get("desecrated")),
+        "crafted": bool(gd.get("crafted")),
         "header": s,
     }
 
@@ -340,16 +346,60 @@ _VALUABLE_UNKNOWN_KEYWORDS = (
     # 징표 등 스킬 제한 +1, 원소 주입 수치 최대치는 룰셋 패밀리가 없어도
     # C(버림)로 묻으면 거짓 음성 비용이 크다.
     "속성 부여의 최대 개수", "스킬 제한", "주입 수치",
+    # 감사 17차: 모독·에센스·타락 등 특수 출처 옵션은 그 슬롯의 일반
+    # 패밀리 표에 없어 미해석으로 떨어진다. 가이드 유효 개념(소환수·
+    # 관통·최대 저항·흡수/회생·범위·쿨다운·주문/공격/시전 속도·모든
+    # 능력치·치명타·상태 이상)이면 점수를 못 매겨도 C(버림)로 묻지
+    # 않는다. 표본 180건 재대조에서 이 확장으로 새로 B가 되는 C는
+    # 없었다(해당 개념은 정상 슬롯에서는 이미 매칭된다).
+    "소환수", "관통", "최대 저항", "흡수", "회생", "효과 범위",
+    "재사용 대기시간", "주문 피해", "공격 속도", "시전 속도",
+    "모든 능력치", "치명타", "상태 이상", "원소 피해", "카오스 피해",
+    "근접 피해", "공격 피해", "받는 피해", "스킬 비용", "마나 소모",
+    "minion", "penetrat", "maximum resistance", "leech", "recoup",
+    "area of effect", "cooldown", "spell damage", "attack speed",
+    "cast speed", "all attributes", "critical", "ailment",
+    "elemental damage", "chaos damage", "melee damage",
+    "damage taken", "mana cost",
 )
 
 
+def _is_beneficial_reduction(line, low):
+    """감소형이지만 이로운 줄(받는 피해·쿨다운·비용 감소 등)인지.
+
+    감사 17차: 감소 줄을 일괄 페널티로 빼면 `받는 피해 10% 감소` 같은
+    핵심 방어 개념이 미해석 하한에서 빠진다. 이동 속도 감소 같은 진짜
+    페널티는 기존대로 제외한다.
+    """
+    if "감소" in line and any(
+        k in line
+        for k in (
+            "받는 피해", "재사용 대기시간", "스킬 비용", "마나 소모",
+            "충전 소모량", "상태 이상 지속시간",
+        )
+    ):
+        return True
+    return any(
+        k in low
+        for k in (
+            "reduced damage taken", "reduced cooldown", "reduced mana cost",
+            "reduced cost", "reduced charges per use",
+            "reduced ailment duration", "reduced duration of ailments",
+        )
+    )
+
+
 def _valuable_unknown_lines(lines):
-    """미해석 줄 중 가치 키워드가 있는 줄만 반환한다(감소·페널티 줄 제외)."""
+    """미해석 줄 중 가치 키워드가 있는 줄만 반환한다(페널티 줄 제외)."""
     out = []
     for ln in lines or []:
         low = str(ln).lower()
-        if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
+        # 받는 피해·비용 증가는 키워드가 있어도 페널티다.
+        if ("받는 피해" in ln and "증가" in ln) or "increased damage taken" in low:
             continue
+        if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
+            if not _is_beneficial_reduction(str(ln), low):
+                continue
         if any(k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS):
             out.append(ln)
     return out
@@ -376,7 +426,8 @@ def _valuable_enchant_lines(lines):
     for ln in lines:
         low = ln.lower()
         if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
-            continue
+            if not _is_beneficial_reduction(ln, low):
+                continue
         if display_only_kind(ln) == "enchant":
             continue
         is_resistance = "저항" in ln or "resistance" in low
@@ -527,7 +578,11 @@ def parse_item_text(text):
         if m and not item["requires_line"]:
             item["requires_line"] = m.group(1).strip()
             continue
-        m = re.match(r"^(?:퀄리티|Quality)\s*:\s*\+?(\d+(?:\.\d+)?)\s*%", s, re.I)
+        # 촉매 퀄리티는 `퀄리티 (생명력 속성): +20%`처럼 종류가 괄호로 붙는다.
+        m = re.match(
+            r"^(?:퀄리티|Quality)(?:\s*\([^)]*\))?\s*:\s*\+?(\d+(?:\.\d+)?)\s*%",
+            s, re.I,
+        )
         if m and item["quality"] is None:
             item["quality"] = float(m.group(1))
             continue
@@ -639,6 +694,8 @@ def parse_item_text(text):
         current_affix = None
         current_group_remaining = 0
         current_group_fractured = False
+        current_group_desecrated = False
+        current_group_crafted = False
         for ln in sec:
             s = ln.strip()
             if not s:
@@ -653,6 +710,8 @@ def parse_item_text(text):
             if hdr is not None:
                 current_affix = hdr.get("affix")
                 current_group_fractured = bool(hdr.get("fractured")) or hdr.get("affix") == "fractured"
+                current_group_desecrated = bool(hdr.get("desecrated"))
+                current_group_crafted = bool(hdr.get("crafted"))
                 current_group_remaining = 0
                 for idx, grp in enumerate(group_queue):
                     if grp.get("header") == hdr.get("header"):
@@ -663,6 +722,8 @@ def parse_item_text(text):
             if current_group_remaining == 0:
                 current_affix = None
                 current_group_fractured = False
+                current_group_desecrated = False
+                current_group_crafted = False
             kind = line_annotation_kind(s)
             effective_kind = kind or current_affix
             is_fractured = kind == "fractured" or effective_kind == "fractured" or current_group_fractured
@@ -719,8 +780,8 @@ def parse_item_text(text):
                     {
                         "annotation": kind,
                         "affix": current_affix,
-                        "crafted": kind == "crafted",
-                        "desecrated": kind == "desecrated",
+                        "crafted": kind == "crafted" or current_group_crafted,
+                        "desecrated": kind == "desecrated" or current_group_desecrated,
                         "fractured": is_fractured,
                     }
                 )
@@ -838,6 +899,9 @@ def _kr_alias_variants(text):
         variants.append("정신력 최대치 " + t[len("정신력 "):])
     if t.startswith("공격 치명타 명중 확률 "):
         variants.append("치명타 확률 " + t[len("공격 치명타 명중 확률 "):])
+    # 소환수: 룰셋 `소환수 최대 생명력 …` ↔ 인게임 `소환수의 최대 생명력 …`
+    if t.startswith("소환수 "):
+        variants.append("소환수의 " + t[len("소환수 "):])
     return variants
 
 
@@ -1550,6 +1614,10 @@ def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, 
         if tier_source != "ctrl_alt_c":
             rec["tier_mismatch"] = {"header": hdr_tier, "rules": chosen["tier"]}
         _attach_meta(rec, i, n)
+        # 헤더 플래그가 메타보다 우선한다(_attach_meta가 덮어쓰므로 뒤에서 OR).
+        rec["fractured"] = bool(rec.get("fractured") or grp.get("fractured"))
+        rec["desecrated"] = bool(rec.get("desecrated") or grp.get("desecrated"))
+        rec["crafted"] = bool(rec.get("crafted") or grp.get("crafted"))
         results.append(rec)
 
     # 1) 하이브리드(문구가 ' / ' 로 2줄 이상인 패밀리): 연속된 줄을 함께 매칭(헤더 없는 Ctrl+C 등)
@@ -6048,6 +6116,7 @@ def grade_item(raw_text, rules):
         "enchant_floor": None,
         "rune_floor": None,
         "socket_floor": None,
+        "quality_floor": None,
         "item": {
             "item_class": item.get("item_class"),
             "rarity": item.get("rarity"),
@@ -7053,6 +7122,23 @@ def grade_item(raw_text, rules):
     if isinstance(out.get("score"), dict):
         out["score"]["rune_floor"] = out["rune_floor"]
         out["score"]["socket_floor"] = out["socket_floor"]
+    # 감사 17차(거짓 음성): 퀄리티 20 초과는 일반 화폐로 만들 수 없는
+    # 분리 불가 가치다(최대 퀄리티 인챈트·축성 등). 명시 옵션이 약해도
+    # 베이스 자체 가치가 있어 C(버림)로 내리지 않는다. 퀄리티 20 이하는
+    # 흔해서 하한을 걸지 않는다(후보 폭증 방지).
+    quality = item.get("quality")
+    out["quality_floor"] = (
+        quality if grade == "C" and quality is not None and quality > 20 else None
+    )
+    if out["quality_floor"]:
+        grade = "B"
+        reasons.append(
+            "퀄리티 하한 적용: 퀄리티 +%s%% — 20 초과 퀄리티 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % _fmt_pts(quality)
+        )
+        actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    if isinstance(out.get("score"), dict):
+        out["score"]["quality_floor"] = out["quality_floor"]
     # 판정 사유 한 줄
     _core_txt = out.get("key_summary") or "핵심 없음"
     _why = []
@@ -7063,6 +7149,7 @@ def grade_item(raw_text, rules):
     if out.get("enchant_floor"): _why.append("인챈트 하한")
     if out.get("rune_floor"): _why.append("룬 하한")
     if out.get("socket_floor"): _why.append("홈 하한")
+    if out.get("quality_floor"): _why.append("퀄리티 하한")
     _profile = out.get("evaluation_profile") or {}
     if _profile.get("group") and _profile.get("group") != "기본":
         _why.append("평가 프로필 %s 최고점" % _profile["group"])

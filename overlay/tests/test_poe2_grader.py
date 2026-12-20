@@ -5552,5 +5552,100 @@ class Audit16BlockedIndeterminateFloorTests(GraderTestBase):
         self.assertTrue(res["blocked"])
 
 
+class Audit17SpecialSourceUnknownTests(SlotAffixGateBase):
+    """감사 17차: 모독·에센스 등 특수 출처 옵션은 슬롯 일반 패밀리 표에
+    없어 미해석으로 떨어진다. 가이드 유효 개념이면 점수를 못 매겨도
+    C(버림)로 묻지 않고 B 하한으로 남긴다. 퀄리티 20 초과도 같은 취급."""
+
+    def test_special_source_concepts_not_discarded_as_c(self):
+        cases = [
+            ("Gloves", "가죽 장갑", ["소환수 피해 25% 증가", "힘 +5"]),
+            ("Amulets", "태양의 목걸이", ["원소 저항 관통 15%", "힘 +5"]),
+            ("Rings", "루비 반지", ["공격 피해의 6%를 생명력으로 흡수", "힘 +5"]),
+            ("Rings", "루비 반지",
+             ["받는 피해의 12%를 4초에 걸쳐 생명력으로 회복", "힘 +5"]),
+            ("Belts", "생가죽 허리띠", ["재사용 대기시간 회복 속도 20% 증가", "힘 +5"]),
+            ("Tower Shields", "거대 방패", ["모든 최대 저항 +2%", "힘 +5"]),
+            ("Amulets", "태양의 목걸이", ["효과 범위 25% 증가", "힘 +5"]),
+        ]
+        for item_class, base, mods in cases:
+            res = self.grade(item_class, base, mods)
+            self.assertEqual(res["grade"], "B", mods)
+            self.assertTrue(res["indeterminate"], mods)
+            self.assertIn("미등록·미해석 옵션", res["indeterminate_reasons"], mods)
+
+    def test_minion_life_wording_alias_matched(self):
+        # 룰셋 `소환수 최대 생명력` ↔ 인게임 `소환수의 최대 생명력`
+        res = self.grade("Sceptres", "신성한 셉터", [
+            "정신력 42% 증가", "소환수의 최대 생명력 45% 증가",
+        ])
+        self.assertIn("MinionLife", self.matched_families(res))
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_beneficial_reduction_is_not_penalty(self):
+        res = self.grade(
+            "Body Armours", "판금 갑옷", ["받는 피해 10% 감소", "힘 +5"],
+            requires="Level 76, 163 Str",
+        )
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("받는 피해 10% 감소", res["unmatched_mods"])
+        # 받는 피해 증가는 키워드가 있어도 페널티라 하한이 없다.
+        bad = self.grade(
+            "Body Armours", "판금 갑옷", ["받는 피해 10% 증가", "힘 +5"],
+            requires="Level 76, 163 Str",
+        )
+        self.assertEqual(bad["grade"], "C")
+
+    def test_quality_above_20_floor_and_20_no_floor(self):
+        def with_quality(q):
+            text = self.make_item("Bows", "광신도 활", ["정확도 +10", "힘 +5"])
+            return text.replace(
+                "Item Level: 82", "퀄리티: +%d%% (증폭됨)\n--------\nItem Level: 82" % q
+            )
+        res = G.grade_item(with_quality(30), self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["quality_floor"], 30.0)
+        self.assertEqual(res["score"]["quality_floor"], 30.0)
+        self.assertIn("퀄리티 하한", res["verdict_reason"])
+        res20 = G.grade_item(with_quality(20), self.rules)
+        self.assertEqual(res20["grade"], "C")
+        self.assertIsNone(res20["quality_floor"])
+
+    def test_catalyst_quality_parsed(self):
+        text = self.make_item("Rings", "루비 반지", ["생명력 최대치 +40", "힘 +5"])
+        text = text.replace(
+            "Item Level: 82",
+            "퀄리티 (생명력 속성): +20% (증폭됨)\n--------\nItem Level: 82",
+        )
+        self.assertEqual(G.parse_item_text(text)["quality"], 20.0)
+        en = text.replace("퀄리티 (생명력 속성): +20% (증폭됨)",
+                          "Quality (Life Modifiers): +20% (augmented)")
+        self.assertEqual(G.parse_item_text(en)["quality"], 20.0)
+
+    def test_desecrated_and_crafted_headers(self):
+        res = self.grade("Rings", "루비 반지", [
+            '{ 모독된 접두어 속성 부여 "심연" (등급: 5) — 생명력 }',
+            "생명력 최대치 +40",
+            '{ 접미어 속성 부여 "힘" (등급: 8) — 힘 }',
+            "힘 +5",
+        ])
+        flags = {m["family"]: m.get("desecrated") for m in res["matches"]}
+        self.assertEqual(flags.get("IncreasedLife"), True)
+        self.assertEqual(flags.get("Strength"), False)
+        en = self.grade("Rings", "Ruby Ring", [
+            '{ Crafted Prefix Modifier "Artisan" (Tier: 5) — Life }',
+            "+40 to maximum Life",
+            '{ Suffix Modifier "Strength" (Tier: 8) — Strength }',
+            "+5 to Strength",
+        ])
+        flags_en = {m["family"]: m.get("crafted") for m in en["matches"]}
+        self.assertEqual(flags_en.get("IncreasedLife"), True)
+        self.assertEqual(flags_en.get("Strength"), False)
+        self.assertEqual(G.line_annotation_kind("소환수 피해 25% 증가 (모독됨)"),
+                         "desecrated")
+        self.assertEqual(G.line_annotation_kind("생명력 최대치 +40 (제작됨)"),
+                         "crafted")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
