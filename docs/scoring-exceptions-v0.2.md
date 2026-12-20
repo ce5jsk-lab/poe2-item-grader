@@ -77,6 +77,7 @@
 - 원소 저항 상한·방어군 감쇠/상한·코어 저티어 상한·서포트 인정점 배분은 최대잔여법으로 정수 배분해 **기여점수 표시 합이 `score.total`·`resistance_cap.total`·`defence_cap.total` 과 정확히 일치**한다(저항 스택 보너스는 총점에 따로 가산).
 - 서포트 단독 경계 돌파 금지(`support_no_breakthrough_*`)는 `코어 + 저항 스택 보너스`를 코어 측 점수로 비교한다. 추가로 1-A의 `resistance_stack_s_gate`(보너스 제외 코어 < A컷 → 최대 A) 상한을 씌운다.
 - 실측 픽스처 전/후(`overlay/tests/test_poe2_grader.py`, 당시 총 98개 통과 — 현재 전체 402개):
+- 실측 픽스처 전/후(`overlay/tests/test_poe2_grader.py`, 당시 총 98개 통과 — 현재 전체 395개):
 
 | 픽스처 | 전(af33ba2) | 후 | 비고 |
 | --- | --- | --- | --- |

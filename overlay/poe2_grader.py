@@ -898,6 +898,31 @@ def _label_with_badges(label, badges):
     return ("%s · %s" % (label, " / ".join(badges))) if badges else label
 
 
+def _join_display_parts(parts, sep=" · "):
+    """빈 조각을 빼고 표시 문구를 잇는다(끝에 구분자만 남는 표시 방지)."""
+    return sep.join(str(p) for p in (parts or []) if p not in (None, ""))
+
+
+def _item_display_name(res):
+    item = (res or {}).get("item") or {}
+    return item.get("base") or item.get("name") or "알 수 없음"
+
+
+def _item_display_class(res):
+    item = (res or {}).get("item") or {}
+    return (
+        class_display_name((res or {}).get("canonical_class"))
+        or item.get("item_class")
+        or "종류 미상"
+    )
+
+
+def _item_display_ilvl(res):
+    item = (res or {}).get("item") or {}
+    ilvl = item.get("item_level")
+    return ilvl if ilvl is not None else "?"
+
+
 def _dedicated_key_options(contributions, limit=2):
     """전용 판정 기여점수 상위 핵심 옵션(등급 확정 후 다시 뽑을 수 있게 분리)."""
     ranked = sorted(
@@ -5610,7 +5635,8 @@ def _grade_jewel(item, out, raw_text):
         if kind == "timeless":
             out["reasons"].append("무궁한 주얼: 범위 내 패시브를 정복하는 고유 전용 베이스 — 시세 확인 필수")
         out["actions"] = ["고유 창고 보관 / 시세 확인"]
-        out["verdict_reason"] = "고유 주얼 · %s" % " / ".join(badges)
+        out["verdict_reason"] = _join_display_parts(
+            ["고유 주얼", base_name] + badges[1:])
         return out
     if rarity not in ("normal", "magic", "rare"):
         out["grade"] = "-"
@@ -5620,6 +5646,8 @@ def _grade_jewel(item, out, raw_text):
         out["grade_label"] = _label_with_badges("판정 대상 아님", badges)
         out["craft_badges"] = badges
         out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
+        out["verdict_reason"] = "판정 대상 아님 · 희귀도 %s" % (
+            item.get("rarity_raw") or rarity)
         return out
 
     blocked = bool(item.get("corrupted") or item.get("sanctified") or item.get("mirrored"))
@@ -5806,6 +5834,7 @@ def _grade_jewel(item, out, raw_text):
     out["score_contributions"] = best["contributions"]
     out["score"] = {
         "applied": True,
+        "display": True,
         "engine": "jewel",
         "total": best["total"],
         "total_exact": best["total_exact"],
@@ -6094,7 +6123,8 @@ def _grade_flask_charm(item, out, raw_text):
         out["grade_label"] = "고유 아이템 · " + " / ".join(badges)
         out["reasons"] = ["고유 %s는 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인" % kind_ko]
         out["actions"] = ["고유 창고 보관 / 시세 확인"]
-        out["verdict_reason"] = "고유 %s · %s" % (kind_ko, base_label or item.get("base") or "")
+        out["verdict_reason"] = _join_display_parts(
+            ["고유 %s" % kind_ko, base_label or item.get("base")])
         return out
     if rarity not in ("normal", "magic", "rare"):
         out["grade"] = "-"
@@ -6104,6 +6134,8 @@ def _grade_flask_charm(item, out, raw_text):
         out["grade_label"] = _label_with_badges("판정 대상 아님", badges)
         out["craft_badges"] = badges
         out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
+        out["verdict_reason"] = "판정 대상 아님 · 희귀도 %s" % (
+            item.get("rarity_raw") or rarity)
         return out
 
     blocked = bool(item.get("corrupted") or item.get("sanctified") or item.get("mirrored"))
@@ -6144,9 +6176,12 @@ def _grade_flask_charm(item, out, raw_text):
         if base_cap:
             out["reasons"].append("베이스 게이트: %s는 최대 %s등급" % (base_label, base_cap))
         out["actions"] = ["제작 베이스 보관"] if craft_base else ["패스 — 버림/상점행"]
-        out["verdict_reason"] = "%s등급 · %s 베이스 %s" % (grade, kind_ko, base_label or item.get("base") or "")
+        out["verdict_reason"] = _join_display_parts(
+            ["%s등급" % grade, "%s 베이스" % kind_ko,
+             base_label or item.get("base")])
         out["score"] = {
-            "applied": True, "engine": "flask_charm", "total": out["total_score"],
+            "applied": True, "display": False, "engine": "flask_charm",
+            "total": out["total_score"],
             "quality_bonus": quality_bonus, "base_cap": base_cap,
             "cuts": dict(FLASK_CHARM_CUTS), "contributions": [],
         }
@@ -6256,6 +6291,7 @@ def _grade_flask_charm(item, out, raw_text):
     out["score_contributions"] = contributions
     out["score"] = {
         "applied": True,
+        "display": True,
         "engine": "flask_charm",
         "total": total,
         "total_exact": round(total_exact, 2),
@@ -6638,9 +6674,10 @@ def _grade_waystone_tablet(item, out, raw_text):
         out["grade"] = "고유"
         out["craft_badges"] = badges
         out["grade_label"] = "고유 아이템 · " + " / ".join(badges)
-        out["reasons"] = ["고유 %s는 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인" % kind_ko]
+        out["reasons"] = ["고유 %s은(는) 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인" % kind_ko]
         out["actions"] = ["고유 창고 보관 / 시세 확인"]
-        out["verdict_reason"] = "고유 %s · %s" % (kind_ko, item.get("base") or "")
+        out["verdict_reason"] = _join_display_parts(
+            ["고유 %s" % kind_ko, item.get("base")])
         return out
     if rarity not in ("normal", "magic", "rare"):
         out["grade"] = "-"
@@ -6650,6 +6687,8 @@ def _grade_waystone_tablet(item, out, raw_text):
         out["grade_label"] = _label_with_badges("판정 대상 아님", badges)
         out["craft_badges"] = badges
         out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
+        out["verdict_reason"] = "판정 대상 아님 · 희귀도 %s" % (
+            item.get("rarity_raw") or rarity)
         return out
 
     if rarity == "normal":
@@ -6682,7 +6721,7 @@ def _grade_waystone_tablet(item, out, raw_text):
         out["actions"] = ["제작 베이스 보관"] if grade in ("A", "B") else ["패스 — 버림/상점행"]
         out["verdict_reason"] = "%s등급 · %s %s" % (grade, kind_ko, gate_label)
         out["score"] = {
-            "applied": True, "engine": kind, "total": 0,
+            "applied": True, "display": False, "engine": kind, "total": 0,
             "tier": tier, "uses_remaining": uses, "gate_cap": gate_cap,
             "cuts": dict(WAYSTONE_TABLET_CUTS), "contributions": [],
         }
@@ -6826,6 +6865,7 @@ def _grade_waystone_tablet(item, out, raw_text):
     out["score_contributions"] = contributions
     out["score"] = {
         "applied": True,
+        "display": True,
         "engine": kind,
         "total": total,
         "total_exact": round(total_exact, 2),
@@ -7054,6 +7094,7 @@ def grade_item(raw_text, rules):
         out["craft_badges"] = _state_badges(item)
         out["grade_label"] = _label_with_badges(out["grade_label"], out["craft_badges"])
         out["reasons"].append("PoE2 아이템 텍스트가 아닙니다 (Item Class / Rarity 없음)")
+        out["verdict_reason"] = "판정 불가 · PoE2 아이템 텍스트가 아님"
         return out
 
     # 감사 13차(거짓 음성): 미식별 아이템은 명시 옵션이 클립보드에 아예
@@ -7104,6 +7145,8 @@ def grade_item(raw_text, rules):
         out["hold_class"] = item["item_class"]
         out["reasons"].append(HOLD_LABEL)
         out["actions"].append("임시 보관 — 기준표 추가 후 재판정 (시세는 별도 확인)")
+        out["verdict_reason"] = _join_display_parts(
+            [HOLD_LABEL, item.get("item_class")])
         return out
 
     # 주얼은 전용 판정(전용 컷·의사 티어·아키타입 분리·오래된 잠정·고유/무궁한 배지).
@@ -7128,16 +7171,22 @@ def grade_item(raw_text, rules):
     # (고유 주얼·플라스크가 '지원하지 않는 종류 ?'로 뭉개지면 고유 창고행 안내를 놓친다. 감사 9차)
     if item["rarity"] == "unique":
         out["grade"] = "고유"
+        out["canonical_class"] = rules.canonical_class(item["item_class"])
         out["craft_badges"] = _state_badges(item)
         out["grade_label"] = _label_with_badges("고유 아이템", out["craft_badges"])
         out["reasons"].append("고유 아이템은 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인")
         out["actions"].append("고유 창고 보관 / 시세 확인")
+        out["verdict_reason"] = _join_display_parts(
+            ["고유 아이템", item.get("base") or item.get("name")])
         return out
     if item["rarity"] not in ("normal", "magic", "rare"):
         out["grade"] = "-"
+        out["canonical_class"] = rules.canonical_class(item["item_class"])
         out["craft_badges"] = _state_badges(item)
         out["grade_label"] = _label_with_badges("판정 대상 아님", out["craft_badges"])
         out["reasons"].append("판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or item["rarity"]))
+        out["verdict_reason"] = "판정 대상 아님 · 희귀도 %s" % (
+            item.get("rarity_raw") or item["rarity"])
         return out
 
     canonical = rules.canonical_class(item["item_class"])
@@ -7146,6 +7195,7 @@ def grade_item(raw_text, rules):
         out["grade"] = "?"
         out["craft_badges"] = _state_badges(item)
         out["grade_label"] = _label_with_badges(out["grade_label"], out["craft_badges"])
+        out["verdict_reason"] = "판정 불가 · 지원하지 않는 종류 %s" % item["item_class"]
         return out
 
     cls = rules.classes[canonical]
@@ -8200,7 +8250,11 @@ def grade_item(raw_text, rules):
             "제작 베이스 후보(ilvl 컷 미달)"
             if out["craft_base"].get("ilvl_ok") is False else "제작 베이스"
         )
-    out["verdict_reason"] = "%s등급 · 총점 %s점 · %s%s" % (grade, out.get("total_score", "-"), _core_txt, (" · " + " / ".join(_why)) if _why else "")
+    _total_txt = ("총점 %s점" % out["total_score"]
+                  if out.get("total_score") is not None else "일반 베이스")
+    out["verdict_reason"] = "%s등급 · %s · %s%s" % (
+        grade, _total_txt, _core_txt,
+        (" · " + " / ".join(_why)) if _why else "")
     # --- 타락/분열 배지 분리 (X 등급 덮어쓰기 없음 — 등급은 아이템 자체 가치 유지) ---
     out["grade"] = grade
     _grading = rules.data.get("grading") if isinstance(rules.data, dict) else None
@@ -8529,7 +8583,7 @@ def start_ctrl_d_hotkey_listener():
 def _overlay_score_text(res):
     """오버레이 점수 줄 — 총점 구성(저항 스택·퀄리티·위험 감점)까지 맞춘다."""
     sc = (res or {}).get("score") or {}
-    if not sc:
+    if not sc or sc.get("display") is False:
         return ""
     tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
     prefix = "" if sc.get("applied", True) else "참고 "
@@ -8572,8 +8626,12 @@ def _overlay_score_text(res):
 
 def _overlay_reason_lines(res, limit=5):
     """오버레이 이유 줄 — 등급을 바꾼 하한·상한·판정 불가를 먼저 보여준다."""
-    reasons = list((res or {}).get("reasons") or [])
-    priority = ("하한", "상한 적용", "판정 불가", "게이트", "제작 베이스", "미해석")
+    reasons = []
+    for r in (res or {}).get("reasons") or []:
+        if r and r not in reasons:
+            reasons.append(r)
+    priority = ("제작 불가", "하한", "상한 적용", "판정 불가", "게이트",
+                "제작 베이스", "미해석")
     first = [r for r in reasons if any(k in r for k in priority)]
     rest = [r for r in reasons if r not in first]
     return (first + rest)[:limit]
@@ -8649,11 +8707,13 @@ class GraderOverlay:
         item = res.get("item") or {}
         sc = res.get("score") or {}
         score_badge = ""
-        if sc:
+        if sc and sc.get("display") is not False:
             tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
             score_badge = " · %s%d점%s" % (
                 "" if sc.get("applied", True) else "참고 ", sc.get("total", 0), tag)
-        sub = "%s · %s · iLvl %s%s" % (item.get("base") or item.get("name") or "?", class_display_name(res.get("canonical_class")) or "", item.get("item_level"), score_badge)
+        sub = "%s · %s · iLvl %s%s" % (
+            _item_display_name(res), _item_display_class(res),
+            _item_display_ilvl(res), score_badge)
         tk.Label(head, text="%s\n%s" % (title, sub), bg=bg, fg="#ffffff", justify="left", font=("Malgun Gothic", 14, "bold")).pack(side="left", padx=(12, 0))
         body = tk.Frame(outer, bg=bg)
         body.pack(fill="x", padx=14, pady=(4, 12))
@@ -8740,7 +8800,7 @@ class GraderOverlay:
 # ---------------------------------------------------------------------------
 def _format_score_lines(res):
     sc = res.get("score")
-    if not sc:
+    if not sc or sc.get("display") is False:
         return []
     lines = []
     tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
@@ -8918,7 +8978,13 @@ def _format_score_lines(res):
                     % (family_display_name(c["family"]), c["tier"], role, _fmt_pts(c["credited"]), capnote, hyb)
                 )
             else:
-                lines.append("  · %s T%d [%s] +0%s" % (family_display_name(c["family"]), c["tier"], role, hyb))
+                credited = float(c.get("credited") or 0)
+                role_txt = "위험" if c.get("wt_role") == "danger" else role
+                sign = "+" if credited >= 0 else ""
+                lines.append(
+                    "  · %s T%d [%s] %s%s%s" % (
+                        family_display_name(c["family"]), c["tier"], role_txt,
+                        sign, _fmt_pts(credited), hyb))
     caps = sc.get("caps") or []
     applied = set(sc.get("applied_caps") or [])
     shown = [c for c in caps if c.get("code") in applied] if applied else []
@@ -8957,7 +9023,12 @@ def format_result(res):
         )
     it = res.get("item", {})
     mode = "Ctrl+Alt+C 고급 복사" if res.get("copy_mode") == "ctrl_alt_c" else "Ctrl+C"
-    lines.append("아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s | 입력 %s" % (it.get("base") or it.get("name"), class_display_name(res.get("canonical_class")), it.get("item_level"), it.get("corrupted"), it.get("fractured"), mode))
+    lines.append(
+        "아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s | 입력 %s" % (
+            _item_display_name(res), _item_display_class(res),
+            _item_display_ilvl(res),
+            "예" if it.get("corrupted") else "아니오",
+            "예" if it.get("fractured") else "아니오", mode))
     dps = res.get("weapon_dps")
     if dps:
         lines.append("DPS: 총 %.1f | 물리 %.1f | 원소 %.1f | 카오스 %.1f (공속 %.2f)" % (dps["total"], dps["pdps"], dps["edps"], dps.get("cdps", 0.0), dps["aps"]))

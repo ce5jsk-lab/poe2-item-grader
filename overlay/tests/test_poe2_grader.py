@@ -6135,10 +6135,74 @@ class OverlayDisplayConsistencyTests(GraderTestBase):
     def test_overlay_reasons_prioritize_grade_changing_reasons(self):
         res = {"reasons": [
             "일반 이유 %d" % i for i in range(5)
-        ] + ["인챈트 하한 적용: 모든 스킬 젬 레벨 +1"]}
+        ] + ["인챈트 하한 적용: 모든 스킬 젬 레벨 +1", "인챈트 하한 적용: 모든 스킬 젬 레벨 +1"]}
         lines = G._overlay_reason_lines(res)
         self.assertEqual(len(lines), 5)
         self.assertIn("인챈트 하한", lines[0])
+        self.assertEqual(lines.count("인챈트 하한 적용: 모든 스킬 젬 레벨 +1"), 1)
+        blocked = {"reasons": ["일반 이유 %d" % i for i in range(5)] + [
+            "타락(제작 불가): 제작 화폐 적용 불가 — 판매/경매장 가치만 확인"]}
+        self.assertIn("제작 불가", G._overlay_reason_lines(blocked)[0])
+
+    def test_normal_and_early_paths_have_consistent_verdict_display(self):
+        cases = [
+            # 일반 장비는 점수제가 없어 총점 None으로 뜨면 안 된다.
+            ("아이템 종류: 활\n희귀도: 일반\n광신도 활\n--------\n아이템 레벨: 82",
+             "B등급 · 일반 베이스 · 핵심 없음"),
+            ("아이템 종류: 활\n희귀도: 고유\n시험 활\n광신도 활\n--------\n아이템 레벨: 82",
+             "고유 아이템 · 광신도 활"),
+            ("아이템 종류: 화폐\n희귀도: 화폐\n제왕의 오브\n--------\n아이템 레벨: 1",
+             "판정 대상 아님 · 희귀도 화폐"),
+            ("hello", "판정 불가 · PoE2 아이템 텍스트가 아님"),
+            ("아이템 종류: 주얼\n희귀도: 고유\n시험 주얼\n루비\n--------\n아이템 레벨: 82",
+             "고유 주얼 · 루비"),
+        ]
+        for text, verdict in cases:
+            with self.subTest(verdict=verdict):
+                res = G.grade_item(text, self.rules)
+                self.assertEqual(res["verdict_reason"], verdict)
+                formatted = G.format_result(res)
+                self.assertIn("판정 사유: " + verdict, formatted)
+                self.assertNotIn("None", formatted)
+                self.assertNotIn("False", formatted)
+                self.assertNotIn("총점 None점", formatted)
+
+    def test_normal_dedicated_score_metadata_hidden_from_display(self):
+        for text in (
+            "아이템 종류: 플라스크\n희귀도: 일반\n궁극 생명력 플라스크\n"
+            "--------\n퀄리티: +20%\n아이템 레벨: 82",
+            "아이템 종류: 경로석\n희귀도: 일반\n16등급 경로석\n"
+            "--------\n아이템 레벨: 82",
+        ):
+            with self.subTest(text=text.splitlines()[2]):
+                res = G.grade_item(text, self.rules)
+                self.assertIs(res["score"]["display"], False)
+                self.assertEqual(G._overlay_score_text(res), "")
+                self.assertNotIn("점수:", G.format_result(res))
+                self.assertNotIn("0점", res["verdict_reason"])
+                self.assertNotIn("10점", res["verdict_reason"])
+
+    def test_waystone_danger_contribution_shows_negative_points(self):
+        res = G.grade_item(
+            "아이템 종류: 경로석\n희귀도: 희귀\n시험 경로석\n16등급 경로석\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "몬스터 무리 규모 20% 증가\n몬스터 생명력 30% 증가",
+            self.rules,
+        )
+        self.assertIn("중위험 T3 [위험] -6", G.format_result(res))
+        self.assertNotIn("중위험 T3 [무효] +0", G.format_result(res))
+
+    def test_c_rarity_key_option_matches_verdict(self):
+        res = G.grade_item(
+            "아이템 종류: 투구\n희귀도: 희귀\n시험 투구\n제국 대투구\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "발견하는 아이템 희귀도 30% 증가",
+            self.rules,
+        )
+        self.assertEqual(res["grade"], "C")
+        self.assertEqual(res["key_summary"], "아이템 희귀도 +30%")
+        self.assertIn(res["key_summary"], res["verdict_reason"])
+        self.assertIn("핵심: " + res["key_summary"], G.format_result(res))
 
 
 class FilterConsistencyTests(unittest.TestCase):
@@ -6956,6 +7020,9 @@ class DocumentationConsistencyAudit19Tests(unittest.TestCase):
         self.assertIn("전체 테스트 402개", readme)
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
         self.assertIn("현재 전체 402개", doc)
+        self.assertIn("전체 테스트 395개", readme)
+        doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
+        self.assertIn("현재 전체 395개", doc)
 
 
 class IntegrationEdgeAuditTests(GraderTestBase):
