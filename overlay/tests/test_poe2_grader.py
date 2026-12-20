@@ -4008,6 +4008,53 @@ class CraftBaseTests(GraderTestBase):
         # 표시만 추가되고 등급/점수는 점수제 결과 그대로다
         self.assertEqual(res["total_score"], res["score"]["total"])
         self.assertIn(res["grade"], ("S", "A", "B", "C"))
+class EvaluationProfileCraftIlvlTests(GraderTestBase):
+    """4군 평가 프로필 최고점 표시 + 제작 베이스 ilvl 컷 분리."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.full_rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def bow(self, ilvl):
+        mods = [
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+            self.tier_text("Bows", "Bows", "PhysicalDamage", 1),
+        ]
+        text = self.build_item("Bows", "Rare", "Fanatic Bow", ilvl, mods)
+        return G.grade_item(text, self.full_rules)
+
+    def test_bow_profile_is_ranged_best_not_summed(self):
+        res = self.bow(82)
+        profile = res["evaluation_profile"]
+        self.assertEqual(profile["group"], "원거리")
+        self.assertEqual(profile["total"], res["total_score"])
+        groups = {a["group"]: a["total"] for a in profile["alternatives"]}
+        self.assertEqual(groups["원거리"], res["total_score"])
+        self.assertIn("마법", groups)
+        self.assertIn("소환수", groups)
+        self.assertLess(groups["마법"], groups["원거리"])
+        self.assertEqual(res["score"]["evaluation_profile"], profile)
+        self.assertIn("평가 프로필 원거리 최고점", res["verdict_reason"])
+        self.assertIn("평가 프로필: 원거리", G.format_result(res))
+
+    def test_craft_base_ilvl_cut_ready_vs_below(self):
+        ready = self.bow(82)
+        self.assertEqual(ready["craft_base"]["status"], "ready")
+        self.assertTrue(ready["craft_base"]["ilvl_ok"])
+        self.assertEqual(ready["craft_base"]["ilvl_cut"], 75)
+        self.assertIn("컷 충족", ready["craft_base"]["label"])
+
+        below = self.bow(70)
+        # 컷 미달이어도 표시를 지워 버림으로 단정하지 않고 후보로 분리한다.
+        self.assertIsNotNone(below["craft_base"])
+        self.assertEqual(below["craft_base"]["status"], "ilvl_below")
+        self.assertFalse(below["craft_base"]["ilvl_ok"])
+        self.assertIn("ilvl 70<75 컷 미달", below["craft_base"]["label"])
+        self.assertIn("제작 베이스 후보(ilvl 컷 미달)", below["verdict_reason"])
+        self.assertFalse(any(a.startswith("제작 베이스로 보관") for a in below["actions"]))
+
+
 class SlotWeightAuditTests(SlotAffixGateBase):
     """감사 6차: 슬롯 가중치 반영 후 거짓 음성/양성 경계."""
 

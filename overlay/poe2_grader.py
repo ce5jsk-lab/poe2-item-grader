@@ -3171,6 +3171,33 @@ def _rank_grade_after_caps(result, cfg, canonical, rarity, matches, unmatched, r
     return grade
 
 
+_RANGED_CLASSES = {"Bows", "Crossbows", "Quivers", "Traps"}
+
+
+def _evaluation_profile_group(canonical, archetype, tag=None, combo=None):
+    """아키타입 결과를 4군 평가 프로필(근접/원거리/마법/소환수)로 표시한다.
+
+    아이템을 한 군으로 분류하는 게 아니라, 각 프로필로 채점한 결과 중
+    최고점을 채택했다는 표시용 이름이다. 방어구·장신구처럼 공격 옵션이
+    근접/원거리 양쪽에 쓰이는 슬롯은 한쪽으로 단정하지 않고 공통으로 둔다.
+    """
+    name = str(archetype or "")
+    text = " ".join(str(x or "") for x in (tag, combo))
+    if name in ("spell", "주문") or text.startswith("주문"):
+        return "마법"
+    if name in ("minion", "소환", "소환수") or text.startswith("소환"):
+        return "소환수"
+    if name in ("attack", "공격"):
+        if any(k in text for k in ("투사체", "활", "석궁", "화살")) or canonical in _RANGED_CLASSES:
+            return "원거리"
+        if "근접" in text or canonical in _MELEE_CLASSES or canonical == "Talismans":
+            return "근접"
+        return "근접/원거리 공통"
+    if name == "공통" or text == "공통":
+        return "공통"
+    return name or "기본"
+
+
 def score_item_matches(
     cls, variant, matches, rules=None, cfg=None, resistance_totals=None, canonical=None,
     rarity=None, unmatched=None, resistance_total=None,
@@ -3232,6 +3259,9 @@ def score_item_matches(
             r["tag"] = combo["name"] or a["tag"] or a["name"]
             r["archetype_hint"] = combo.get("archetype_hint")
             r["combo"] = combo["name"]
+            r["profile_group"] = _evaluation_profile_group(
+                canonical, r["archetype"], r["tag"], r["combo"]
+            )
             r["badges"] = list(combo["badges"])
             r["slot_gate_excluded_families"] = sorted(seen)
             r["slot_gate_excluded_lines"] = sorted(
@@ -3275,10 +3305,12 @@ def score_item_matches(
         and not best.get("archetype_hint")
     ):
         best["tag"] = "공통"
+        best["profile_group"] = "공통"
     summary = [
         {
             "name": r["archetype"],
             "tag": r["tag"],
+            "profile_group": r.get("profile_group"),
             "combo": r.get("combo"),
             "badges": r.get("badges") or [],
             "slot_gate_excluded_families": r.get("slot_gate_excluded_families") or [],
@@ -3289,8 +3321,38 @@ def score_item_matches(
         }
         for r in results
     ]
+    # 4군 평가 프로필: 군마다 최고 결과 1개씩 남기고, 전체 최고점을 채택한다.
+    # (군별 점수를 합산하지 않는다. 공통 슬롯의 공격은 근접/원거리 공통으로 표시.)
+    _profile_best = {}
+    for r in results:
+        group = r.get("profile_group") or "기본"
+        if group not in _profile_best or _rank(r) > _rank(_profile_best[group]):
+            _profile_best[group] = r
+    _profile_order = {"근접": 0, "원거리": 1, "근접/원거리 공통": 2, "마법": 3, "소환수": 4, "공통": 5}
+    evaluation_profile = {
+        "group": best.get("profile_group") or "기본",
+        "archetype": best.get("archetype"),
+        "tag": best.get("tag"),
+        "total": best["total"],
+        "grade": best.get("base_grade"),
+        "rank_grade": best.get("rank_grade"),
+        "alternatives": [
+            {
+                "group": group,
+                "archetype": r.get("archetype"),
+                "tag": r.get("tag"),
+                "total": r["total"],
+                "grade": r.get("base_grade"),
+                "rank_grade": r.get("rank_grade"),
+            }
+            for group, r in sorted(
+                _profile_best.items(), key=lambda kv: _profile_order.get(kv[0], 99)
+            )
+        ],
+    }
     return {
         "best": best,
+        "evaluation_profile": evaluation_profile,
         "archetypes": summary,
         "explicit": explicit,
         "cuts": cuts_for_slot(cfg, canonical),
@@ -3652,6 +3714,8 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
         "base_grade": state.get("base_grade"),
         "archetype": best.get("archetype"),
         "archetype_tag": best.get("tag"),
+        "profile_group": best.get("profile_group"),
+        "evaluation_profile": state.get("evaluation_profile"),
         "archetype_explicit": bool(state.get("explicit")),
         "archetypes": state.get("archetypes") or [],
         "required_families": state.get("required_families") or [],
@@ -3831,13 +3895,19 @@ GRADE_LABELS_UI = {
 }
 
 
-def detect_craft_base(rarity, item, matches, unmatched, contributions=None, core_families=None):
+def detect_craft_base(
+    rarity, item, matches, unmatched, contributions=None, core_families=None, ilvl_cut=None
+):
     """제작 베이스 별도 표시 판정(등급·점수에는 영향 없음).
 
     핵심 유효 옵션(채택 아키타입 코어, T3 이하)이 1~3개뿐인데 빈 옵션 칸이
     많으면(희귀 6칸 중 3칸 이상, 매직 2칸 중 1칸 이상) 제작 베이스로 본다.
     단, 코어 1개뿐이면 T1이어야 하고, 무효(dead)·미해석 옵션이 칸을 차지하면
     베이스로 보지 않는다. 타락·축성·복제는 제작 자체가 막히므로 제외한다.
+
+    ilvl 컷(핵심 T2 컷)은 표시를 지우는 조건이 아니라 별도 상태로 분리한다.
+    컷 미달이면 빈 칸에 상위 티어를 붙일 수 없어 보관 우선순위가 낮지만,
+    이미 붙은 핵심 옵션 가치까지 버림으로 단정하지 않는다.
     """
     if rarity not in ("rare", "magic"):
         return None
@@ -3876,9 +3946,30 @@ def detect_craft_base(rarity, item, matches, unmatched, contributions=None, core
         return None
     if len(core_recs) == 1 and core_recs[0]["tier"] > 1:
         return None
-    label = "제작 베이스(핵심 %d개·빈 칸 %d개)" % (len(core_recs), empty_slots)
+    item_level = item.get("item_level")
+    cut = ilvl_cut.get("core_t2") if isinstance(ilvl_cut, dict) else ilvl_cut
+    ilvl_ok = None
+    if item_level is not None and cut is not None:
+        ilvl_ok = int(item_level) >= int(cut)
+    if ilvl_ok is False:
+        status = "ilvl_below"
+        label = "제작 베이스 후보(핵심 %d개·빈 칸 %d개·ilvl %s<%s 컷 미달)" % (
+            len(core_recs), empty_slots, item_level, cut,
+        )
+    elif ilvl_ok is True:
+        status = "ready"
+        label = "제작 베이스(핵심 %d개·빈 칸 %d개·ilvl %s≥%s 컷 충족)" % (
+            len(core_recs), empty_slots, item_level, cut,
+        )
+    else:
+        status = "unknown"
+        label = "제작 베이스(핵심 %d개·빈 칸 %d개)" % (len(core_recs), empty_slots)
     return {
         "label": label,
+        "status": status,
+        "item_level": item_level,
+        "ilvl_cut": cut,
+        "ilvl_ok": ilvl_ok,
         "core_count": len(core_recs),
         "core_options": core_recs,
         "occupied_slots": occupied,
@@ -4413,6 +4504,7 @@ def grade_item(raw_text, rules):
         "essence": None,
         "total_score": None,
         "archetype_tag": None,
+        "evaluation_profile": None,
         "score": None,
         "score_contributions": None,
         "key_options": [],
@@ -5022,6 +5114,19 @@ def grade_item(raw_text, rules):
                     ),
                 )
             )
+            _profile = score_state.get("evaluation_profile") or {}
+            if _profile:
+                reasons.append(
+                    "평가 프로필 최고점 채택: %s %d점 (%s) — 군별 점수 합산 안 함"
+                    % (
+                        _profile.get("group"),
+                        _profile.get("total", 0),
+                        ", ".join(
+                            "%s %d점" % (a["group"], a["total"])
+                            for a in _profile.get("alternatives") or []
+                        ),
+                    )
+                )
         for c in sb["contributions"]:
             if c["role"] in ("core", "support") and (c["points"] > 0 or c["credited"] > 0):
                 capnote = ""
@@ -5119,6 +5224,7 @@ def grade_item(raw_text, rules):
         )
         out["total_score"] = score_state["best"]["total"]
         out["archetype_tag"] = score_state["best"].get("tag")
+        out["evaluation_profile"] = score_state.get("evaluation_profile")
         out["score_contributions"] = score_state["best"]["contributions"]
         out["key_options"] = key_opts
         out["key_summary"] = format_key_options(key_opts)
@@ -5165,11 +5271,21 @@ def grade_item(raw_text, rules):
         unmatched,
         contributions=(score_state["best"].get("contributions") if score_state else None),
         core_families=core,
+        ilvl_cut=out.get("ilvl_cut"),
     )
     out["craft_base"] = craft_base
     if craft_base and not blocked:
+        _ilvl_note = ""
+        if craft_base.get("ilvl_ok") is False:
+            _ilvl_note = " · ilvl %s<%s 컷 미달이라 빈 칸 상위 티어 제작 불가, 보관 우선순위 낮음" % (
+                craft_base.get("item_level"), craft_base.get("ilvl_cut"),
+            )
+        elif craft_base.get("ilvl_ok") is True:
+            _ilvl_note = " · ilvl %s≥%s 컷 충족" % (
+                craft_base.get("item_level"), craft_base.get("ilvl_cut"),
+            )
         reasons.append(
-            "제작 베이스: 핵심 유효 옵션 %d개(%s)뿐이고 빈 칸 %d개 — 등급과 별개로 제작 베이스 가치"
+            "제작 베이스: 핵심 유효 옵션 %d개(%s)뿐이고 빈 칸 %d개 — 등급과 별개로 제작 베이스 가치%s"
             % (
                 craft_base["core_count"],
                 ", ".join(
@@ -5177,11 +5293,14 @@ def grade_item(raw_text, rules):
                     for c in craft_base["core_options"]
                 ),
                 craft_base["empty_slots"],
+                _ilvl_note,
             )
         )
-        if grade == "C":
+        if grade == "C" and craft_base.get("ilvl_ok") is False:
+            actions = ["제작 베이스 후보이나 ilvl 컷 미달 — 시세 확인 후 패스(버림/상점행) 판단"]
+        elif grade == "C":
             actions = ["제작 베이스로 보관 — 빈 칸 제작/시세 확인 (등급 C와 별개)"]
-        elif not any("제작" in a for a in actions):
+        elif craft_base.get("ilvl_ok") is not False and not any("제작" in a for a in actions):
             actions = actions + ["제작 베이스로 보관 — 빈 칸 제작 판단"]
 
     # 거짓 음성 최종 하한(감사): 추가 투사체/추가 화살 핵심 옵션이나 가치 있는
@@ -5210,7 +5329,14 @@ def grade_item(raw_text, rules):
     _why = []
     if indeterminate: _why.append("판정 불가: " + ", ".join(indeterminate))
     if score_state and score_state.get("standalone_floor"): _why.append("단독 핵심 하한")
-    if out.get("craft_base"): _why.append("제작 베이스")
+    _profile = out.get("evaluation_profile") or {}
+    if _profile.get("group") and _profile.get("group") != "기본":
+        _why.append("평가 프로필 %s 최고점" % _profile["group"])
+    if out.get("craft_base"):
+        _why.append(
+            "제작 베이스 후보(ilvl 컷 미달)"
+            if out["craft_base"].get("ilvl_ok") is False else "제작 베이스"
+        )
     out["verdict_reason"] = "%s등급 · 총점 %s점 · %s%s" % (grade, out.get("total_score", "-"), _core_txt, (" · " + " / ".join(_why)) if _why else "")
     # --- 타락/분열 배지 분리 (X 등급 덮어쓰기 없음 — 등급은 아이템 자체 가치 유지) ---
     out["grade"] = grade
@@ -5727,6 +5853,16 @@ def _format_score_lines(res):
         lines.append(
             "아키타입: "
             + ", ".join("%s %d점" % ((a.get("tag") or a.get("name")), a["total"]) for a in sc["archetypes"])
+        )
+    _profile = sc.get("evaluation_profile") or res.get("evaluation_profile") or {}
+    if _profile.get("alternatives"):
+        lines.append(
+            "평가 프로필: %s %d점 채택 (%s)"
+            % (
+                _profile.get("group"),
+                _profile.get("total", 0),
+                ", ".join("%s %d점" % (a["group"], a["total"]) for a in _profile["alternatives"]),
+            )
         )
     rc = sc.get("resistance_cap") or {}
     if rc.get("applied"):
