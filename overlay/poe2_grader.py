@@ -361,6 +361,20 @@ _VALUABLE_UNKNOWN_KEYWORDS = (
     "cast speed", "all attributes", "critical", "ailment",
     "elemental damage", "chaos damage", "melee damage",
     "damage taken", "mana cost",
+    # 감사 21차: 이미 인정한 강한 개념의 표기 변형이 키워드 부분일치에서
+    # 빠져 미해석 C(버림)가 됐다. `모든 스킬 젬 레벨 +1`은 "스킬 레벨"
+    # 부분일치가 아니고, 숫자 없는 `동결 면역`은 가치 키워드가 없어
+    # 파서가 옵션 줄 자체를 버렸으며, 피해 전환·상태 이상 확률·모든
+    # 저항·최대 생명력·재생은 슬롯 패밀리 표에 없으면(모독·특수 출처)
+    # 그대로 묻혔다. 정상 슬롯에서는 이미 매칭되므로 표본 180건에서
+    # 새로 B가 되는 C는 없다(아래 테스트로 고정).
+    "젬 레벨", "면역", "전환", "모든 저항", "최대 생명력",
+    "생명력 재생", "마나 재생",
+    "동결 확률", "점화 확률", "감전 확률", "중독 확률", "출혈 확률",
+    "skill gem", "immune", "immunity", "converted", "conversion",
+    "all resistances", "maximum life", "life regeneration",
+    "mana regeneration", "chance to freeze", "chance to ignite",
+    "chance to shock", "chance to poison", "chance to bleed",
 )
 
 
@@ -480,6 +494,12 @@ def _strong_implicit_lines(lines):
     총점·희귀도·전용 판정 무관하게 하한 대상이다. 흔한 베이스 고정 속성
     (단일 저항·정신력 등)은 기존 15점 조건을 유지해 후보 폭증을 막는다.
     감소·페널티 줄은 제외한다.
+
+    감사 21차(거짓 음성): 같은 개념의 표기 변형이 정규식에서 빠져 있었다.
+    `모든 스킬 젬 레벨 +1`(젬 삽입), `최대 화염 저항 +3%`·`모든 원소 저항
+    최대치 +1%`(원소명/최대치 표기), `저주 제한 +1`, `투사체 1개 추가
+    발사`, 숫자 없는 `동결 면역` 고정 속성은 명시 옵션이 약하면 여전히
+    0점 C였다. 개념은 감사 20차와 같으므로 표기만 넓힌다.
     """
     out = []
     for ln in lines or []:
@@ -490,14 +510,21 @@ def _strong_implicit_lines(lines):
         if (
             any(k in s for k in (
                 "추가 저주", "추가 화살", "추가 투사체", "스킬 슬롯",
+                "면역",
             ))
-            or re.search(r"스킬 레벨\s*\+", s)
-            or re.search(r"최대 저항\s*\+", s)
+            or re.search(r"스킬\s*(?:젬\s*)?레벨\s*\+", s)
+            or re.search(
+                r"최대\s*(?:화염|냉기|번개|카오스|원소)?\s*저항\s*\+", s)
+            or re.search(r"저항\s*최대치\s*\+", s)
+            or re.search(r"저주\s*제한\s*\+", s)
+            or re.search(r"투사체.*추가.*발사", s)
             or any(k in low for k in (
                 "additional curse", "additional arrow",
                 "additional projectile", "skill slot",
+                "immune", "immunity", "curse limit",
             ))
             or re.search(r"level of all .*skills?\s*\+", low)
+            or re.search(r"\+\d+\s+to level of all", low)
             or re.search(r"maximum .*resistance\s*\+", low)
             or s in _max_charm_slot_lines([s])
         ):
@@ -7312,7 +7339,11 @@ def grade_item(raw_text, rules):
     # 하한을 적용한다(제작 잠김 상태에서도 판매 가치는 남는다).
     # 감사 20차: 추가 저주·스킬 레벨·최대 저항 등 강한 고정 속성도
     # 일반 등급에서 같은 하한을 적용한다.
-    if grade == "C" and rarity == "normal":
+    # 감사 21차: 점수 경로 하한은 짝 조건(paired_gate_block)에 막히거나
+    # 점수제가 꺼진 규칙 파일에서는 걸리지 않아, 강한 고정 속성이 있어도
+    # 매직·희귀가 C로 남았다. 인챈트·룬 하한과 같은 최종 하한으로
+    # 통일한다(점수 경로에서 이미 B가 됐으면 grade != C라 중복 없음).
+    if grade == "C":
         strong_implicit = _strong_implicit_lines(
             item.get("implicit_lines") or [])
         if strong_implicit:

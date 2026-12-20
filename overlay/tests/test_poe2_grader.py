@@ -5864,5 +5864,75 @@ class Audit20StrongImplicitTests(GraderTestBase):
         self.assertEqual(G.line_annotation_kind("힘 +5 (분열)"), "fractured")
 
 
+class Audit21WordingVariantTests(GraderTestBase):
+    """감사 21차: 강한 개념의 표기 변형이 키워드·정규식에서 빠져 C가 됐다.
+
+    `모든 스킬 젬 레벨 +1`은 "스킬 레벨" 부분일치가 아니고, `최대 화염
+    저항 +3%`·`모든 원소 저항 최대치 +1%`·`저주 제한 +1`·`투사체 1개
+    추가 발사`·숫자 없는 `동결 면역` 고정 속성과, 피해 전환·상태 이상
+    확률·모든 저항 등 미해석 옵션은 명시 옵션이 약하면 0점 C(버림)였다.
+    표본 180건 재채점에서는 등급 변화가 없어 후보 폭증이 아니다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, lines):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s\n"
+            % (item_class, base, "\n".join(lines)),
+            self.rules,
+        )
+
+    def test_strong_implicit_wording_variants_not_c(self):
+        for implicit in (
+            "모든 스킬 젬 레벨 +1",
+            "최대 화염 저항 +3%",
+            "모든 원소 저항 최대치 +1%",
+            "저주 제한 +1",
+            "투사체 1개 추가 발사",
+            "동결 면역",
+        ):
+            with self.subTest(implicit=implicit):
+                res = self._grade(
+                    "목걸이", "호박 목걸이",
+                    ["%s (고정)" % implicit, "--------", "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["implicit_floor"])
+
+    def test_valuable_unmatched_wording_variants_not_c(self):
+        for mod in (
+            "모든 스킬 젬 레벨 +1",
+            "물리 피해의 30%를 화염 피해로 전환",
+            "명중 시 동결 확률 20%",
+            "모든 저항 +15%",
+            "최대 생명력 10% 증가",
+            "동결 면역",
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade("장갑", "고급 장갑", [mod])
+                self.assertEqual(res["grade"], "B")
+                self.assertIn(mod, res["unmatched_mods"])
+
+    def test_numberless_immunity_enchant_not_c(self):
+        res = self._grade(
+            "장화", "고급 장화",
+            ["동결 면역 (인챈트)", "--------", "힘 +5"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["enchant_floor"])
+
+    def test_common_base_implicit_still_c(self):
+        # 흔한 베이스 고정 속성은 기존 15점 조건 유지(후보 폭증 방지).
+        for implicit in ("모든 원소 저항 +12%", "정신력 +30", "공격 속도 8% 증가"):
+            with self.subTest(implicit=implicit):
+                res = self._grade(
+                    "목걸이", "호박 목걸이",
+                    ["%s (고정)" % implicit, "--------", "힘 +5"])
+                self.assertEqual(res["grade"], "C")
+                self.assertIsNone(res["implicit_floor"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
