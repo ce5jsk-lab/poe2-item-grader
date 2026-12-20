@@ -8421,9 +8421,25 @@ def grade_item(raw_text, rules):
         # B컷+5 이상이면 B 후보로 남긴다(A/S 경계는 후보로 남으므로 유지).
         # 표본에서 이 예외로 상한이 풀리는 건 7/180건(C→B 5건), 최저가 구간은 0건이라
         # 후보 비율(최저가 B+ 6/46=13%)은 늘지 않는다.
+        # 감사 46차: 코어 T2급(22점=B컷-8)에 서포트 T1이 붙은 조합도
+        # 같은 절벽이다. 허리띠 생명력 T2(22)+플라스크 회복 속도
+        # T1[서포트] 총점 35가 C(버림)인데, 플라스크 옵션은 허리띠
+        # 가이드 유효 옵션이라 아키타입 분류만 서포트일 뿐이다.
+        # 코어 T2급 이상 + 인정 서포트 T1~T2 + 총점 B컷+5 이상이면
+        # B 후보로 남긴다. 표본 180건 재채점 분포 불변(해당 2건은
+        # 방어 기초 상한이 따로 걸려 C 유지)이라 후보 폭증이 없다.
+        strong_support = any(
+            c.get("role") == "support"
+            and float(c.get("credited") or 0) > 0
+            and int(c.get("pseudo_tier") or c.get("tier") or 99) <= 2
+            for c in (sb.get("contributions") or [])
+        )
         support_near_miss_b = (
-            core_side_pts >= b_cut - 5
-            and float(sb.get("total") or 0) >= b_cut + 5
+            float(sb.get("total") or 0) >= b_cut + 5
+            and (
+                core_side_pts >= b_cut - 5
+                or (core_side_pts >= b_cut - 8 and strong_support)
+            )
         )
         score_state["support_near_miss_b"] = bool(
             support_near_miss_b and core_side_pts < b_cut
@@ -8621,7 +8637,7 @@ def grade_item(raw_text, rules):
             )
         if score_state.get("support_near_miss_b"):
             reasons.append(
-                "서포트 근접 예외: 코어 %s(B컷 %d의 5점 이내)+총점 %d점(B컷+5 이상) — 서포트 단독 돌파 금지로 C(버림) 처리하지 않고 B(시세 검색 후보) 유지"
+                "서포트 근접 예외: 코어 %s(B컷 %d 근접·T2급 이상)+총점 %d점(B컷+5 이상) — 서포트 단독 돌파 금지로 C(버림) 처리하지 않고 B(시세 검색 후보) 유지"
                 % (_fmt_pts(sb["core"]), int(cuts.get("B", 30)), sb["total"])
             )
         if score_state.get("unmatched_floor"):

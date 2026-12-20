@@ -8746,5 +8746,45 @@ class Audit45DefenceHeaderFloorTests(GraderTestBase):
         self.assertIsNone(res["defence_floor"])
 
 
+class Audit46SupportT2CoreNearMissTests(GraderTestBase):
+    """감사 46차(거짓 음성): 코어 T2급(22점)에 서포트 T1이 붙은
+    조합도 서포트 단독 B 돌파 금지 절벽에 걸렸다. 허리띠 생명력
+    T2+플라스크 회복 속도 T1[서포트] 총점 35가 C(버림)였다.
+    코어 B컷-8 이상 + 인정 서포트 T1~T2 + 총점 B컷+5 이상이면
+    B 후보로 남긴다. 표본 180건 분포는 불변이다."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _belt(self, mods):
+        txt = "\n".join([
+            "아이템 종류: 허리띠", "희귀도: 희귀", "시험 허리띠",
+            "--------", "아이템 레벨: 82", "--------", mods,
+        ])
+        return G.grade_item(txt, self.rules)
+
+    def test_core_t2_plus_support_t1_stays_b(self):
+        res = self._belt(
+            "생명력 최대치 +150\n"
+            "플라스크로 얻는 생명력 회복 속도 30% 증가\n"
+            "플라스크로 얻는 마나 회복 속도 30% 증가")
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["score"]["support_near_miss_b"])
+        self.assertNotIn("support_no_breakthrough_b",
+                         [c["code"] for c in res["score"]["caps"]])
+
+    def test_weak_core_still_c(self):
+        # 코어 T3급(15점)+서포트 T1 다수 총점 24는 기존대로 C.
+        txt = "\n".join([
+            "아이템 종류: 반지", "희귀도: 희귀", "시험 반지",
+            "--------", "아이템 레벨: 82", "--------",
+            "생명력 최대치 +90\n마나 최대치 +200\n힘 +40\n민첩 +40",
+        ])
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertFalse(res["score"]["support_near_miss_b"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
