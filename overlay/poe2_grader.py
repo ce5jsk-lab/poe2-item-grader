@@ -375,6 +375,26 @@ _VALUABLE_UNKNOWN_KEYWORDS = (
     "all resistances", "maximum life", "life regeneration",
     "mana regeneration", "chance to freeze", "chance to ignite",
     "chance to shock", "chance to poison", "chance to bleed",
+    # 감사 22차: 가이드 유효 개념인데 키워드 표에 없어, 그 슬롯 패밀리
+    # 표에 없는 출처(모독·타락 등)로 붙으면 미해석 0점 C(버림)였다.
+    # 토템·오라·덫/지뢰·쇠뇌·동료·격노·지속시간·강도·기절·재충전이
+    # 같은 부류다. 정상 슬롯에서는 이미 매칭되므로 표본 180건 재채점
+    # 등급 분포(C98/B73/A9)는 불변이다(아래 테스트로 고정). 단,
+    # `생명력 최대치 +N` 플랫과 `명중 시 생명력 2 획득` 같은 소량
+    # 획득은 미해석으로 흔히 떨어져(표본 4건 C→B, 기존 룬 테스트
+    # 픽스처) 키워드에 넣지 않는다.
+    "최대 마나",
+    "토템", "오라", "버프 효과", "징표 효과", "쇠뇌", "동료",
+    "덫", "지뢰", "격노", "지속시간", "생명력 비용", "예약",
+    "플라스크 효과", "호신부 효과",
+    "기절", "막기 회복", "강도",
+    "감전 효과", "냉각 효과", "위축 효과",
+    "재충전",
+    # 유형별 받는 피해 감소·적 디버프는 "받는 피해" 부분일치가 아니다.
+    "받는 원소 피해", "받는 카오스 피해", "받는 물리 피해",
+    "받는 치명타 피해", "적의",
+    "totem", "aura", "ballista", "companion", "trap", "mine",
+    "rage", "duration", "stun", "block recovery", "recharge",
 )
 
 
@@ -384,21 +404,33 @@ def _is_beneficial_reduction(line, low):
     감사 17차: 감소 줄을 일괄 페널티로 빼면 `받는 피해 10% 감소` 같은
     핵심 방어 개념이 미해석 하한에서 빠진다. 이동 속도 감소 같은 진짜
     페널티는 기존대로 제외한다.
+
+    감사 22차: 유형이 낀 표기(`받는 원소/카오스/물리/치명타 피해 감소`)는
+    "받는 피해" 부분일치가 아니어서, 적 저항 감소(`적의 화염 저항 10%
+    감소`)·생명력 비용/예약 감소와 함께 여전히 페널티로 제외돼 미해석·
+    인챈트 하한에서 빠졌다. 주어가 적인 감소와 유형별 받는 피해 감소는
+    이로운 감소다.
     """
     if "감소" in line and any(
         k in line
         for k in (
-            "받는 피해", "재사용 대기시간", "스킬 비용", "마나 소모",
+            "받는 피해", "받는 원소 피해", "받는 카오스 피해",
+            "받는 물리 피해", "받는 치명타 피해",
+            "재사용 대기시간", "스킬 비용", "생명력 비용", "마나 소모",
             "충전 소모량", "상태 이상 지속시간",
+            "적의", "예약",
         )
     ):
+        return True
+    if "reduced" in low and "damage taken" in low:
         return True
     return any(
         k in low
         for k in (
-            "reduced damage taken", "reduced cooldown", "reduced mana cost",
+            "reduced cooldown", "reduced mana cost",
             "reduced cost", "reduced charges per use",
             "reduced ailment duration", "reduced duration of ailments",
+            "enemy resistance", "enemies have", "reduced reservation",
         )
     )
 
@@ -408,8 +440,13 @@ def _valuable_unknown_lines(lines):
     out = []
     for ln in lines or []:
         low = str(ln).lower()
-        # 받는 피해·비용 증가는 키워드가 있어도 페널티다.
-        if ("받는 피해" in ln and "증가" in ln) or "increased damage taken" in low:
+        # 받는 피해·비용 증가는 키워드가 있어도 페널티다. 단, 주어가
+        # 적인 경우(`주변 적들이 받는 피해 10% 증가`, 감사 22차)는
+        # 디버프라 이롭다.
+        if (
+            ("받는 피해" in ln and "증가" in ln and "적" not in ln)
+            or ("increased damage taken" in low and "enem" not in low)
+        ):
             continue
         if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
             if not _is_beneficial_reduction(str(ln), low):
@@ -451,7 +488,14 @@ def _valuable_enchant_lines(lines):
         if display_only_kind(ln) == "enchant":
             continue
         is_resistance = "저항" in ln or "resistance" in low
-        if is_resistance and enchant_res_total < 20:
+        # 감사 22차: 적 저항 감소 인챈트는 자기 저항 총합이 아니라
+        # 디버프라 총합 20% 미만 제외 대상이 아니다.
+        if (
+            is_resistance
+            and enchant_res_total < 20
+            and "적" not in ln
+            and "enem" not in low
+        ):
             continue
         if (
             re.search(r"\d", ln)
@@ -500,13 +544,19 @@ def _strong_implicit_lines(lines):
     최대치 +1%`(원소명/최대치 표기), `저주 제한 +1`, `투사체 1개 추가
     발사`, 숫자 없는 `동결 면역` 고정 속성은 명시 옵션이 약하면 여전히
     0점 C였다. 개념은 감사 20차와 같으므로 표기만 넓힌다.
+
+    감사 22차(거짓 음성): 감소 줄 일괄 제외 때문에 유형별 받는 피해
+    감소(`받는 원소 피해 10% 감소`)·적 저항 감소 고정 속성이, 적 디버프
+    (`주변 적들이 받는 피해 10% 증가`)와 함께 강한 고정 속성에서 빠져
+    명시 옵션이 약하면 C였다. 이로운 감소는 제외하지 않는다.
     """
     out = []
     for ln in lines or []:
         s = str(ln)
         low = s.lower()
         if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
-            continue
+            if not _is_beneficial_reduction(s, low):
+                continue
         if (
             any(k in s for k in (
                 "추가 저주", "추가 화살", "추가 투사체", "스킬 슬롯",
@@ -518,6 +568,10 @@ def _strong_implicit_lines(lines):
             or re.search(r"저항\s*최대치\s*\+", s)
             or re.search(r"저주\s*제한\s*\+", s)
             or re.search(r"투사체.*추가.*발사", s)
+            or re.search(
+                r"받는\s*(?:원소|카오스|물리|치명타)?\s*피해.*감소", s)
+            or re.search(r"적.*받는\s*피해.*증가", s)
+            or re.search(r"적의.*저항.*감소", s)
             or any(k in low for k in (
                 "additional curse", "additional arrow",
                 "additional projectile", "skill slot",

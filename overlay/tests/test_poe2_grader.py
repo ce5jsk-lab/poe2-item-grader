@@ -5934,5 +5934,109 @@ class Audit21WordingVariantTests(GraderTestBase):
                 self.assertIsNone(res["implicit_floor"])
 
 
+class Audit22GuideConceptKeywordTests(GraderTestBase):
+    """감사 22차: 가이드 유효 개념이 가치 키워드 표에 없어 미해석 C였다.
+
+    토템·오라·덫/지뢰·쇠뇌·동료·격노·지속시간·강도·기절·재충전은
+    그 슬롯 패밀리 표에 없는 출처로 붙으면 0점
+    C(버림)였다. 유형별 받는 피해 감소(`받는 원소 피해 10% 감소`)와
+    적 디버프(`적의 화염 저항 10% 감소`, `주변 적들이 받는 피해 10%
+    증가`)는 감소/증가 페널티로 오인돼 미해석·인챈트·고정 속성 하한
+    모두에서 빠졌다. 표본 180건 재채점 등급 분포(C98/B73/A9)는
+    불변이다. `생명력 최대치 +N` 소량 롤은 미해석으로 흔해 키워드에서
+    제외했다(표본 4건이 C→B로 바뀌는 것을 확인하고 뺐다).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, lines):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s\n"
+            % (item_class, base, "\n".join(lines)),
+            self.rules,
+        )
+
+    def test_guide_concept_unmatched_not_c(self):
+        for mod in (
+            "토템 피해 40% 증가",
+            "오라 효과 20% 증가",
+            "버프 효과 20% 증가",
+            "징표 효과 30% 증가",
+            "쇠뇌 피해 40% 증가",
+            "동료 피해 40% 증가",
+            "덫 제한 +2",
+            "지뢰 피해 40% 증가",
+            "격노 최대치 +18",
+            "효과 지속시간 30% 증가",
+            "동결 지속시간 40% 증가",
+            "플라스크 효과 20% 증가",
+            "호신부 효과 20% 증가",
+            "기절 한계치 +300",
+            "막기 회복 40% 증가",
+            "위축 강도 35% 증가",
+            "감전 효과 30% 증가",
+            "최대 마나 8% 증가",
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade("장갑", "고급 장갑", [mod])
+                self.assertEqual(res["grade"], "B")
+                self.assertIn(mod, res["unmatched_mods"])
+
+    def test_beneficial_reduction_unmatched_not_c(self):
+        for mod in (
+            "받는 원소 피해 10% 감소",
+            "받는 카오스 피해 10% 감소",
+            "받는 물리 피해 10% 감소",
+            "받는 치명타 피해 30% 감소",
+            "적의 화염 저항 10% 감소",
+            "주변 적들이 받는 피해 10% 증가",
+            "생명력 비용 20% 감소",
+            "마나 예약 20% 감소",
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade("장갑", "고급 장갑", [mod])
+                self.assertEqual(res["grade"], "B")
+                self.assertIn(mod, res["unmatched_mods"])
+
+    def test_beneficial_reduction_enchant_and_implicit_not_c(self):
+        for mod in (
+            "받는 원소 피해 10% 감소",
+            "적의 화염 저항 10% 감소",
+            "주변 적들이 받는 피해 10% 증가",
+        ):
+            with self.subTest(mod=mod, kind="enchant"):
+                res = self._grade(
+                    "목걸이", "호박 목걸이",
+                    ["%s (인챈트)" % mod, "--------", "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["enchant_floor"])
+            with self.subTest(mod=mod, kind="implicit"):
+                res = self._grade(
+                    "목걸이", "호박 목걸이",
+                    ["%s (고정)" % mod, "--------", "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["implicit_floor"])
+
+    def test_real_penalty_still_c(self):
+        # 진짜 페널티와 소량 롤은 기존대로 하한 대상이 아니다(후보 폭증 방지).
+        for mod in (
+            "이동 속도 10% 감소",
+            "받는 피해 10% 증가",
+            "명중 시 생명력 2 획득",
+            "생명력 최대치 +9",
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade("장갑", "고급 장갑", [mod])
+                self.assertEqual(res["grade"], "C")
+        res = self._grade(
+            "목걸이", "호박 목걸이",
+            ["이동 속도 10% 감소 (인챈트)", "--------", "힘 +5"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["enchant_floor"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
