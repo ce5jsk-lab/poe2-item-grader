@@ -5802,5 +5802,67 @@ class Audit19AllocateEnchantCharmSlotTests(GraderTestBase):
             self.assertIsNone(res["implicit_floor"], rarity)
 
 
+class Audit20StrongImplicitTests(GraderTestBase):
+    """감사 20차: 강한 고정 속성(추가 저주·스킬 레벨·최대 저항 등) B 하한.
+
+    가격을 만드는 고정 개념이 하한 키워드에 없거나 명시 옵션 총점
+    15점 조건에 걸려, 명시 옵션이 약하면 0점 C(버림)가 됐다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _item(self, item_class, base, implicit, rarity="희귀", tail="\n--------\n힘 +5"):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: %s\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s (고정)%s\n"
+            % (item_class, rarity, base, implicit, tail),
+            self.rules,
+        )
+
+    def test_strong_implicit_weak_explicits_not_c(self):
+        for item_class, base, implicit in (
+            ("목걸이", "호박 목걸이", "추가 저주 적용 가능"),
+            ("목걸이", "호박 목걸이", "모든 스킬 레벨 +1"),
+            ("투구", "명예의 왕관", "소환수 스킬 레벨 +2"),
+            ("거대 방패", "타워 방패", "모든 최대 저항 +2%"),
+            ("화살통", "테스트 화살통", "추가 화살 1개 발사"),
+            ("갑옷", "명예의 예복", "스킬 슬롯 1개 추가"),
+        ):
+            with self.subTest(implicit=implicit):
+                res = self._item(item_class, base, implicit)
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["implicit_floor"])
+                self.assertIn("고정 속성 하한", res["verdict_reason"])
+
+    def test_strong_implicit_normal_and_dedicated_not_c(self):
+        normal = self._item(
+            "목걸이", "호박 목걸이", "추가 저주 적용 가능",
+            rarity="일반", tail="")
+        self.assertEqual(normal["grade"], "B")
+        self.assertIsNotNone(normal["implicit_floor"])
+        jewel = G.grade_item(
+            "아이템 종류: 주얼\n희귀도: 희귀\n시험 주얼\n루비\n--------\n"
+            "아이템 레벨: 82\n--------\n모든 최대 저항 +1% (고정)\n--------\n"
+            "화염 피해 8% 증가\n--------\n타락함\n",
+            self.rules,
+        )
+        self.assertEqual(jewel["grade"], "B")
+        self.assertIsNotNone(jewel["implicit_floor"])
+        self.assertIn("고정 속성 하한", jewel["verdict_reason"])
+
+    def test_weak_implicit_still_c_and_annotation_variants(self):
+        # 흔한 베이스 고정 속성은 기존 15점 조건 유지(후보 폭증 방지).
+        res = self._item("반지", "사파이어 반지", "화염 저항 +10%")
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["implicit_floor"])
+        # 주석 표기 변형도 고정 속성으로 분리한다.
+        self.assertEqual(
+            G.line_annotation_kind("추가 저주 적용 가능 (고정 속성)"), "implicit")
+        self.assertEqual(G.line_annotation_kind("힘 +5 (룬)"), "rune")
+        self.assertEqual(G.line_annotation_kind("힘 +5 (분열)"), "fractured")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

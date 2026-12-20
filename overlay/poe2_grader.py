@@ -143,12 +143,12 @@ def strip_annotation(line):
 
 
 _ANNOTATION_KIND = {
-    "rune": "rune", "각인": "rune", "각인됨": "rune",
+    "rune": "rune", "각인": "rune", "각인됨": "rune", "룬": "rune",
     "enchant": "enchant", "인챈트": "enchant", "인챈트됨": "enchant",
     "crafted": "crafted", "제작": "crafted", "제작됨": "crafted",
     "desecrated": "desecrated", "모독": "desecrated", "모독됨": "desecrated",
-    "fractured": "fractured", "분열됨": "fractured",
-    "implicit": "implicit", "고정": "implicit",
+    "fractured": "fractured", "분열됨": "fractured", "분열": "fractured",
+    "implicit": "implicit", "고정": "implicit", "고정 속성": "implicit",
     "augmented": "augmented", "증폭됨": "augmented",
     "scourge": "scourge",
 }
@@ -469,6 +469,42 @@ def _max_charm_slot_lines(lines):
     ]
 
 
+def _strong_implicit_lines(lines):
+    """명시 옵션 총점과 무관하게 B 하한 대상인 강한 고정 속성 줄.
+
+    감사 20차(거짓 음성): 추가 저주·스킬 레벨·최대 저항·추가 화살/투사체·
+    스킬 슬롯 고정 속성(주로 타락 고정 속성)은 가격을 만드는 개념인데,
+    고정 속성 하한 키워드 목록에 없거나(추가 저주·스킬 레벨·최대 저항)
+    명시 옵션 총점 15점 조건에 걸려(추가 투사체·스킬 슬롯) 명시 옵션이
+    약하면 0점 C(버림)가 됐다. 호신부 슬롯 3개(감사 19차)와 같은 원칙으로
+    총점·희귀도·전용 판정 무관하게 하한 대상이다. 흔한 베이스 고정 속성
+    (단일 저항·정신력 등)은 기존 15점 조건을 유지해 후보 폭증을 막는다.
+    감소·페널티 줄은 제외한다.
+    """
+    out = []
+    for ln in lines or []:
+        s = str(ln)
+        low = s.lower()
+        if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
+            continue
+        if (
+            any(k in s for k in (
+                "추가 저주", "추가 화살", "추가 투사체", "스킬 슬롯",
+            ))
+            or re.search(r"스킬 레벨\s*\+", s)
+            or re.search(r"최대 저항\s*\+", s)
+            or any(k in low for k in (
+                "additional curse", "additional arrow",
+                "additional projectile", "skill slot",
+            ))
+            or re.search(r"level of all .*skills?\s*\+", low)
+            or re.search(r"maximum .*resistance\s*\+", low)
+            or s in _max_charm_slot_lines([s])
+        ):
+            out.append(s)
+    return out
+
+
 def _valuable_rune_lines(lines):
     """소켓에 박힌 영혼 핵(결속) 룬 줄만 반환한다.
 
@@ -529,6 +565,16 @@ def _apply_dedicated_separable_floors(item, out, include_enchant=True):
             "룬 하한 적용: %s — 영혼 핵 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
             % " | ".join(valuable_rune),
             "룬 하한",
+        ))
+    # 감사 20차: 강한 고정 속성(추가 저주·최대 저항 등)도 전용 판정
+    # 점수에 안 들어가므로 같은 하한을 적용한다.
+    strong_implicit = _strong_implicit_lines(item.get("implicit_lines") or [])
+    if strong_implicit:
+        floors.append((
+            "implicit_floor", strong_implicit,
+            "고정 속성 하한 적용: %s — 베이스 고정 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % " | ".join(strong_implicit),
+            "고정 속성 하한",
         ))
     sockets = item.get("sockets")
     if sockets is not None and sockets >= 2:
@@ -6769,17 +6815,21 @@ def grade_item(raw_text, rules):
                 {"implicit_lines": item.get("implicit_lines") or []},
                 include_runes=False,
             )["total"]
+            strong_implicit = _strong_implicit_lines(
+                item.get("implicit_lines") or [])
             valuable_implicit = [
                 ln for ln in (item.get("implicit_lines") or [])
                 if any(k in ln for k in ("추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력 +", "모든 원소 저항", "카오스 저항", "막기 확률", "투사체 개수", "확률로 연쇄", "중독 효과 개수", "힘줄 절단", "중독의 강도"))
-                or ln in _max_charm_slot_lines(item.get("implicit_lines") or [])
+                or ln in strong_implicit
                 or ("저항" in ln and implicit_res_total >= 20)
             ]
             # 감사 19차: 호신부 슬롯 3개(최대 롤)는 명시 옵션 총점과
             # 무관하게 제작 베이스 가치가 남으므로 15점 조건을 면제한다.
+            # 감사 20차: 추가 저주·스킬 레벨·최대 저항 등 강한 고정
+            # 속성도 같은 이유로 15점 조건을 면제한다.
             if valuable_implicit and (
                 sb["total"] >= 15
-                or _max_charm_slot_lines(item.get("implicit_lines") or [])
+                or strong_implicit
             ):
                 grade = "B"
                 score_state["implicit_floor"] = valuable_implicit
@@ -7260,14 +7310,17 @@ def grade_item(raw_text, rules):
     # 등급 허리띠에는 고정 속성 하한 경로가 없어 C(버림)가 됐다. 매직·
     # 희귀는 위 점수 경로 하한이 처리하므로, 여기서는 일반 등급만 같은
     # 하한을 적용한다(제작 잠김 상태에서도 판매 가치는 남는다).
+    # 감사 20차: 추가 저주·스킬 레벨·최대 저항 등 강한 고정 속성도
+    # 일반 등급에서 같은 하한을 적용한다.
     if grade == "C" and rarity == "normal":
-        max_charm = _max_charm_slot_lines(item.get("implicit_lines") or [])
-        if max_charm:
+        strong_implicit = _strong_implicit_lines(
+            item.get("implicit_lines") or [])
+        if strong_implicit:
             grade = "B"
-            out["implicit_floor"] = max_charm
+            out["implicit_floor"] = strong_implicit
             reasons.append(
                 "고정 속성 하한 적용: %s — 베이스 고정 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
-                % " | ".join(max_charm)
+                % " | ".join(strong_implicit)
             )
             actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
     if score_state and score_state.get("implicit_floor"):
