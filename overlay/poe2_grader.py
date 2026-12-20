@@ -939,7 +939,9 @@ def _dedicated_key_options(contributions, limit=2):
             "tier": c.get("pseudo_tier") or c.get("tier"),
             "role": c.get("role") or "core",
             "credited": c["credited"],
-            "label": line if len(line) <= 24 else line[:23] + "…",
+            # 한국어 매핑 재점검: 영문 원문 줄을 잘라 핵심 라벨로 쓰지 않는다.
+            # 한국어 원문은 기존대로, 영문은 한국어 표시명 + 수치로 요약.
+            "label": _concise_key_label(label, [line]) if line else label,
             "lines": [line] if line else [],
         })
     return opts
@@ -3098,6 +3100,8 @@ AFFIX_DISPLAY_NAMES_KO = {
     "prefix": "접두어", "suffix": "접미어", "implicit": "고정 속성",
     "enchant": "인챈트", "corrupted": "타락", "fractured": "분열",
     "rune": "각인", "crafted": "제작", "desecrated": "모독",
+    # 한국어 매핑 재점검: 주석 종류(line_annotation_kind)로만 들어오는 값도 표에 둔다.
+    "augmented": "증폭", "scourge": "스컬지",
 }
 
 TAG_DISPLAY_NAMES_KO = {
@@ -3111,11 +3115,33 @@ TAG_DISPLAY_NAMES_KO = {
     "aura": "오라", "projectile": "투사체", "melee": "근접",
     "spell": "주문", "duration": "지속시간", "defence": "방어",
     "defense": "방어",
+    # 한국어 매핑 재점검: 영문 클라이언트 헤더 태그 중 빠져 있던 능력치·플라스크 계열.
+    "strength": "힘", "dexterity": "민첩", "intelligence": "지능",
+    "flask": "플라스크", "jewel": "주얼", "block": "막기",
+    "stun": "기절", "bleed": "출혈", "poison": "중독",
+    "ignite": "점화", "shock": "감전", "freeze": "동결",
+    "chill": "냉각", "wither": "위축", "companion": "동료",
 }
 
 
 def tag_display_name(tag):
     return TAG_DISPLAY_NAMES_KO.get(str(tag).strip().lower(), tag)
+
+
+# 한국어 매핑 재점검: 전용 판정의 "판정 대상이 아닌 희귀도" 이유에 영문 원문이
+# 그대로 나가던 것을 표시 계층에서 한국어로 바꾼다(파싱 값은 그대로).
+RARITY_DISPLAY_NAMES_KO = {
+    "normal": "일반", "magic": "매직", "rare": "희귀", "unique": "고유",
+    "currency": "화폐", "gem": "젬", "divination card": "점술 카드",
+    "quest": "퀘스트",
+}
+
+
+def rarity_display_name(raw, rarity=None):
+    for cand in (raw, rarity):
+        if cand and str(cand).strip().lower() in RARITY_DISPLAY_NAMES_KO:
+            return RARITY_DISPLAY_NAMES_KO[str(cand).strip().lower()]
+    return raw or rarity
 
 # 아이템 희귀도는 서포트 점수를 주지 않는다. 룰셋 아키타입에 서포트로 남아 있어도 무효로 고정한다.
 ALWAYS_DEAD_FAMILIES = {"ItemFoundRarityIncrease", "ItemFoundRarityIncreasePrefix"}
@@ -4595,6 +4621,65 @@ KEY_OPTION_NAMES = {
     "ProjectileSpeed": ("투사체 속도%", "pct"),
     "ItemFoundRarityIncrease": ("아이템 희귀도", "pct"),
     "ItemFoundRarityIncreasePrefix": ("아이템 희귀도", "pct"),
+    # 한국어 매핑 재점검: 아래 패밀리는 핵심 라벨 표에 없어 원문 줄을 잘라 표시했다.
+    # 영문 클라이언트 입력이면 핵심 요약이 영문으로 새므로 전 패밀리를 채운다.
+    "AdditionalAmmo": ("추가 장전 볼트", "flat"),
+    "AdditionalChargeChance": ("격분 충전 추가 확률", "pct"),
+    "AdditionalShadeLimit": ("음영 제한", "flat"),
+    "AftershockChance": ("여진 초과 확률", "pct"),
+    "AilmentEffect": ("상태 이상 강도", "pct"),
+    "ArmourAppliesToElementalDamage": ("방어도 원소 적용", "pct"),
+    "ArmourBreak": ("방어구 파괴", "pct"),
+    "BaseLocalDefencesAndDefencePercent": ("기본 방어력·방어%", "pct"),
+    "BaseLocalDefencesAndLife": ("방어%·생명력", "pct"),
+    "BaseLocalDefencesAndMana": ("에너지보호막%·마나", "pct"),
+    "BeltCharmChargesGained": ("호신부 충전량", "pct"),
+    "BeltCharmChargesUsed": ("호신부 충전 소모량 감소", "pct"),
+    "BeltCharmDuration": ("호신부 지속시간", "pct"),
+    "BeltFlaskChargesGained": ("플라스크 충전량", "pct"),
+    "BeltFlaskChargesUsed": ("플라스크 충전 소모량 감소", "pct"),
+    "BeltFlaskRecoveryRate": ("플라스크 회복 속도", "pct"),
+    "ChanceToPierce": ("관통 초과 확률", "pct"),
+    "CurseEffectiveness": ("저주 강도", "pct"),
+    "DamageTakenGainedAsLife": ("생명력 회생", "pct"),
+    "DamageWithWeaponTypeSkill": ("무기 스킬 피해%", "pct"),
+    "DefencesPercentAndStunThreshold": ("방어%·기절 한계치", "pct"),
+    "DruidShapeshiftEffect": ("형상 변환 보너스", "pct"),
+    "ElementalInfusion": ("원소 주입 최대치", "flat"),
+    "ElementalResistance": ("원소저항", "pct"),
+    "EvasionAppliesToDeflection": ("회피 기반 튕겨내기", "pct"),
+    "ExposureEffect": ("노출 효과", "pct"),
+    "FissureChance": ("추가 균열 확률", "pct"),
+    "FlaskChargeGeneration": ("플라스크 초당 충전", "flat"),
+    "FreezeDamageIncrease": ("동결 축적", "pct"),
+    "GloryGeneration": ("영광 생성", "flat"),
+    "GrenadeCooldownUse": ("유탄 재사용 횟수", "flat"),
+    "IgniteChanceIncrease": ("인화성 강도", "pct"),
+    "IncreasedChaosDamage": ("카오스 피해%", "pct"),
+    "IncreasedDecay": ("부패 강도", "pct"),
+    "LifeGainPerTarget": ("명중 시 생명력", "flat"),
+    "LifeGainedFromEnemyDeath": ("처치 시 생명력", "flat"),
+    "LifeLeech": ("생명력 흡수", "pct"),
+    "LightRadiusAndAccuracy": ("정확도·시야 반경", "flat"),
+    "LightRadiusAndManaRegeneration": ("마나 재생·시야 반경", "pct"),
+    "LocalAttributeRequirements": ("요구사항 감소", "pct"),
+    "ManaGainedFromEnemyDeath": ("처치 시 마나", "flat"),
+    "ManaLeech": ("마나 흡수", "pct"),
+    "MaximumDarkness": ("어둠 최대치", "flat"),
+    "MaximumRage": ("격노 최대치", "flat"),
+    "MinionDamageIncrease": ("소환수 피해%", "pct"),
+    "MovementVelocityPenalty": ("이속 페널티 감소", "pct"),
+    "PercentDamageGoesToMana": ("마나 회생", "pct"),
+    "ReducedAilmentDuration": ("감전 지속시간 감소", "pct"),
+    "ReducedExtraDamageFromCrits": ("받는 치명타 피해 감소", "pct"),
+    "ShockChanceIncrease": ("감전 확률", "pct"),
+    "SpellsFire2AdditionalProjectileChance": ("주문 추가 투사체 확률", "pct"),
+    "StunDamageIncrease": ("기절 축적", "pct"),
+    "Thorns": ("물리 가시 피해", "flat"),
+    "TrapCooldownRecoveryWeapon": ("덫 쿨타임 회복", "pct"),
+    "TrapGlobalLimit": ("덫 제한", "flat"),
+    "WarcriesExertAnAdditionalAttack": ("함성 추가 강화", "flat"),
+    "WitheredEffect": ("위축 강도", "pct"),
 }
 
 ADDED_DAMAGE_KEY_NAMES = {
@@ -4680,8 +4765,8 @@ def _concise_key_label(family, lines):
         name, _ = RESISTANCE_KEY_NAMES[family]
         v = _pct_value(text)
         return ("%s +%s%%" % (name, v)) if v is not None else name
-    if family in ADDED_DAMAGE_KEY_NAMES:
-        name = ADDED_DAMAGE_KEY_NAMES[family]
+    if family in ADDED_DAMAGE_KEY_NAMES or family == "Thorns":
+        name = ADDED_DAMAGE_KEY_NAMES.get(family, "물리 가시 피해")
         m = re.search(r"(\d+(?:\.\d+)?)\s*(?:[~～–—-]|to)\s*(\d+(?:\.\d+)?)", text)
         if m:
             return "%s %s~%s" % (name, _fmt_key_num(m.group(1)), _fmt_key_num(m.group(2)))
@@ -4697,6 +4782,19 @@ def _concise_key_label(family, lines):
             return name
         return ("%s +%s%%" % (name, v)) if kind == "pct" else ("%s +%s" % (name, v))
     first = lines[0]
+    if not re.search(r"[가-힣]", first):
+        # 한국어 매핑 재점검: 전용 판정 라벨(주얼·플라스크 등)이나 미래 패밀리처럼
+        # 핵심 라벨 표에 없는 경우, 영문 원문 줄을 잘라 내보내지 않고
+        # 한국어 표시명 + 수치로 요약한다. 한국어 원문은 기존대로 유지.
+        name = str(family_display_name(family) or "").strip()
+        if name and re.search(r"[가-힣]", name):
+            v = _pct_value(text)
+            if v is not None:
+                return "%s +%s%%" % (name, v)
+            v = _flat_value(text)
+            if v is not None:
+                return "%s +%s" % (name, v)
+            return name
     if len(first) > 24:
         first = first[:23] + "…"
     return first
@@ -5645,9 +5743,9 @@ def _grade_jewel(item, out, raw_text):
                 badges.append(_b)
         out["grade_label"] = _label_with_badges("판정 대상 아님", badges)
         out["craft_badges"] = badges
-        out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
+        out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % rarity_display_name(item.get("rarity_raw"), rarity)]
         out["verdict_reason"] = "판정 대상 아님 · 희귀도 %s" % (
-            item.get("rarity_raw") or rarity)
+            rarity_display_name(item.get("rarity_raw"), rarity))
         return out
 
     blocked = bool(item.get("corrupted") or item.get("sanctified") or item.get("mirrored"))
@@ -6133,9 +6231,9 @@ def _grade_flask_charm(item, out, raw_text):
                 badges.append(_b)
         out["grade_label"] = _label_with_badges("판정 대상 아님", badges)
         out["craft_badges"] = badges
-        out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
+        out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % rarity_display_name(item.get("rarity_raw"), rarity)]
         out["verdict_reason"] = "판정 대상 아님 · 희귀도 %s" % (
-            item.get("rarity_raw") or rarity)
+            rarity_display_name(item.get("rarity_raw"), rarity))
         return out
 
     blocked = bool(item.get("corrupted") or item.get("sanctified") or item.get("mirrored"))
@@ -6686,9 +6784,9 @@ def _grade_waystone_tablet(item, out, raw_text):
                 badges.append(_b)
         out["grade_label"] = _label_with_badges("판정 대상 아님", badges)
         out["craft_badges"] = badges
-        out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
+        out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % rarity_display_name(item.get("rarity_raw"), rarity)]
         out["verdict_reason"] = "판정 대상 아님 · 희귀도 %s" % (
-            item.get("rarity_raw") or rarity)
+            rarity_display_name(item.get("rarity_raw"), rarity))
         return out
 
     if rarity == "normal":
@@ -7184,9 +7282,9 @@ def grade_item(raw_text, rules):
         out["canonical_class"] = rules.canonical_class(item["item_class"])
         out["craft_badges"] = _state_badges(item)
         out["grade_label"] = _label_with_badges("판정 대상 아님", out["craft_badges"])
-        out["reasons"].append("판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or item["rarity"]))
+        out["reasons"].append("판정 대상이 아닌 희귀도: %s" % rarity_display_name(item.get("rarity_raw"), item["rarity"]))
         out["verdict_reason"] = "판정 대상 아님 · 희귀도 %s" % (
-            item.get("rarity_raw") or item["rarity"])
+            rarity_display_name(item.get("rarity_raw"), item["rarity"]))
         return out
 
     canonical = rules.canonical_class(item["item_class"])

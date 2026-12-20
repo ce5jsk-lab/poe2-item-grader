@@ -3223,6 +3223,53 @@ class FamilyDisplayNameTests(unittest.TestCase):
         self.assertEqual(G.tag_display_name("Energy Shield"), "에너지 보호막")
         self.assertEqual(G.tag_display_name("공격"), "공격")
 
+    def test_all_display_families_have_key_option_label(self):
+        # 한국어 매핑 재점검: 핵심 옵션 라벨 표에 없는 패밀리는 원문 줄을 잘라
+        # 표시해 영문 입력 시 핵심 요약이 영문으로 샜다. 전 패밀리가
+        # 한국어 핵심 라벨 경로(전용 표·저항·추가피해·특수)를 갖는지 확인.
+        covered = (
+            set(G.KEY_OPTION_NAMES) | set(G.RESISTANCE_KEY_NAMES)
+            | set(G.ADDED_DAMAGE_KEY_NAMES)
+            | {"IncreaseSocketedGemLevel", "MovementVelocity", "BaseSpirit"}
+        )
+        missing = sorted(set(G.FAMILY_DISPLAY_NAMES_KO) - covered)
+        self.assertEqual(missing, [])
+        # 영문 원문으로도 한국어 라벨이 나온다.
+        self.assertEqual(
+            G._concise_key_label("FreezeDamageIncrease", ["75% increased Freeze Buildup"]),
+            "동결 축적 +75%",
+        )
+        self.assertEqual(
+            G._concise_key_label("IncreasedChaosDamage", ["37% increased Chaos Damage"]),
+            "카오스 피해% +37%",
+        )
+        self.assertEqual(
+            G._concise_key_label("Thorns", ["126 to 186 Physical Thorns damage"]),
+            "물리 가시 피해 126~186",
+        )
+
+    def test_dedicated_english_key_label_is_korean(self):
+        # 한국어 매핑 재점검: 전용 판정(주얼 등) 라벨은 표에 없어도 영문 원문 대신
+        # 한국어 표시명 + 수치로 요약하고, 한국어 원문은 기존대로 유지한다.
+        self.assertEqual(
+            G._concise_key_label("속성 피해", ["18% increased Fire Damage"]),
+            "속성 피해 +18%",
+        )
+        self.assertEqual(
+            G._concise_key_label("투사체 피해", ["투사체 피해 8% 증가"]),
+            "투사체 피해 8% 증가",
+        )
+
+    def test_tag_affix_rarity_display_names(self):
+        # 한국어 매핑 재점검: 영문 헤더 태그(힘 등)·주석 종류·희귀도 표시 매핑.
+        self.assertEqual(G.tag_display_name("Strength"), "힘")
+        self.assertEqual(G.tag_display_name("Dexterity"), "민첩")
+        self.assertEqual(G.tag_display_name("Intelligence"), "지능")
+        self.assertEqual(G.AFFIX_DISPLAY_NAMES_KO["augmented"], "증폭")
+        self.assertEqual(G.rarity_display_name("Currency", "currency"), "화폐")
+        self.assertEqual(G.rarity_display_name("Gem", "gem"), "젬")
+        self.assertEqual(G.rarity_display_name("희귀", "rare"), "희귀")
+
     def test_format_result_has_no_english_family_names(self):
         # 스크린샷 사례(집중구: 치명타 피해 배율/기본 방어력/최대 마나/번개 저항)와 같은
         # 기여점수·이유 표시에서 영어 패밀리 키가 나오지 않아야 한다.
@@ -6290,7 +6337,7 @@ class FilterConsistencyTests(unittest.TestCase):
 
 
 class Audit23FamilyConceptKeywordTests(GraderTestBase):
-    """감사 23차: 룰셋 패밀리에 실재하는 개념이 키워드 표에 없어 미해석 C였다.
+    """한국어 매핑 재점검: 룰셋 패밀리에 실재하는 개념이 키워드 표에 없어 미해석 C였다.
 
     노출 효과·동결 축적·여진·추가 균열·음영/징표 제한·추가 장전·
     형태 변환·어둠 최대치·함성·유탄·파괴되는 방어구·튕겨내기·부패·
