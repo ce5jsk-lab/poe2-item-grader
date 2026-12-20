@@ -5101,5 +5101,117 @@ class Audit10IntegrationTests(GraderTestBase):
         self.assertFalse(res["indeterminate"])
 
 
+class Audit11ImplicitCleanupTests(GraderTestBase):
+    """감사 11차: 표본 180건 재대조 — 베이스 고정 속성 미해석 정리.
+
+    미해석 53줄 중 20줄이 룰셋 top_bases 에 있는 베이스 고정 속성
+    (헤비 허리띠 기절 한계치 24% 등)과 시야 반경 하이브리드 조각이었다.
+    표시 전용으로 분리해 미해석·판정 불가로 남기지 않되, 명시 옵션
+    수치대(정신력 +30 이상, 플라스크 충전 0.30 이상)는 삼키지 않는다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def item(self, item_class, name, mods, base="알 수 없는 베이스"):
+        return self.build_item(item_class, "Rare", base, 82, mods,
+                               requires="Level 76", name=name)
+
+    def test_belt_stun_threshold_percent_is_implicit(self):
+        # 표본 망각 채찍(5신성): 기절 한계치 24%는 헤비 허리띠 고정
+        # 속성(20—30%)이다. 명시 기절 한계치는 flat이라 %는 고정뿐.
+        res = G.grade_item(
+            self.item("Belts", "망각 채찍",
+                      ["호신부 슬롯 2개 보유", "기절 한계치 24% 증가",
+                       "방어도 +348", "플라스크로 얻는 생명력 회복 속도 35% 증가",
+                       "화염 저항 +41%", "번개 저항 +39%",
+                       "1초마다 생명력 19.8 재생"],
+                      base="헤비 허리띠"),
+            self.rules,
+        )
+        self.assertIn("기절 한계치 24% 증가", res["implicit_lines"])
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_bow_and_quiver_base_implicits(self):
+        res = G.grade_item(
+            self.item("Bows", "시험 활",
+                      ["활 비 스킬이 발사하는 투사체 개수 50% 증가",
+                       "투사체 공격 시 29% 확률로 연쇄",
+                       "대상이 동시에 영향을 받을 수 있는 플레이어의 중독 효과 개수 +1",
+                       "물리 피해 45% 증가"],
+                      base="절멸자 활"),
+            self.rules,
+        )
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(len(res["implicit_lines"]), 3)
+        res2 = G.grade_item(
+            self.item("Quivers", "시험 화살통",
+                      ["공격 명중 시 15%의 확률로 힘줄 절단",
+                       "플레이어가 유발하는 중독의 강도 20% 증가",
+                       "활 스킬로 주는 피해 30% 증가"],
+                      base="톱니 화살통"),
+            self.rules,
+        )
+        self.assertEqual(res2["unmatched_mods"], [])
+        self.assertEqual(len(res2["implicit_lines"]), 2)
+
+    def test_light_radius_is_display_only_not_unmatched(self):
+        # 시야 반경은 하이브리드 둘째 줄 — 고정 속성이 아니므로
+        # display_lines 로 분리하고 미해석/B 하한 사유가 되지 않는다.
+        res = G.grade_item(
+            self.item("Bows", "시험 활",
+                      ["시야 반경 15% 증가", "물리 피해 45% 증가"],
+                      base="광신도 활"),
+            self.rules,
+        )
+        self.assertEqual(res["display_lines"], ["시야 반경 15% 증가"])
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertIn("표시 전용: 시야 반경 15% 증가", G.format_result(res))
+
+    def test_low_spirit_implicit_but_explicit_spirit_still_matched(self):
+        # 태양의 목걸이 고정 정신력 +(10—15). 명시 최소 +30은 그대로 매칭.
+        res = G.grade_item(
+            self.item("Amulets", "시험 목걸이",
+                      ["정신력 +14", "정신력 +44", "생명력 최대치 +100"],
+                      base="태양의 목걸이"),
+            self.rules,
+        )
+        self.assertEqual(res["implicit_lines"], ["정신력 +14"])
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertIn("BaseSpirit", [m["family"] for m in res["matches"]])
+
+    def test_flask_charge_below_explicit_minimum_is_implicit(self):
+        # 정교한 허리띠 고정 (0.25—0.33) 중 명시 최소 0.30 미만만 분리.
+        res = G.grade_item(
+            self.item("Belts", "침략 고삐",
+                      ["플라스크가 1초마다 충전 0.27 획득", "생명력 최대치 +107"],
+                      base="정교한 허리띠"),
+            self.rules,
+        )
+        self.assertEqual(res["implicit_lines"],
+                         ["플라스크가 1초마다 충전 0.27 획득"])
+        res2 = G.grade_item(
+            self.item("Belts", "시험 허리띠",
+                      ["플라스크가 1초마다 충전 0.6 획득", "생명력 최대치 +107"],
+                      base="정교한 허리띠"),
+            self.rules,
+        )
+        self.assertEqual(res2["implicit_lines"], [])
+        self.assertIn("FlaskChargeGeneration",
+                      [m["family"] for m in res2["matches"]])
+
+    def test_body_armour_life_regen_percent_is_implicit(self):
+        res = G.grade_item(
+            self.item("Body Armours", "시험 갑옷",
+                      ["1초마다 생명력의 1.52% 재생", "생명력 최대치 +150",
+                       "화염 저항 +40%"],
+                      base="화려한 판금 갑옷"),
+            self.rules,
+        )
+        self.assertEqual(res["implicit_lines"], ["1초마다 생명력의 1.52% 재생"])
+        self.assertEqual(res["unmatched_mods"], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -275,14 +275,48 @@ _DISPLAY_ONLY_PATTERNS = [
     # 명시 옵션에는 없는 문구라 거래소 표본에서 섞여 들어오면 미해석으로 남는다.
     ("implicit", re.compile(r"^화살 속도 \d+(?:\.\d+)?% 증가$")),
     ("implicit", re.compile(r"^\d+(?:\.\d+)?% increased Arrow Speed$", re.I)),
+    # 감사 11차(표본 180건 재대조, 미해석 53줄): 룰셋 top_bases 의 베이스
+    # 고정 속성인데 명시 옵션과 섞여 들어온 줄들. 명시 패밀리에는 없는
+    # 문구/수치대라 표시 전용으로 분리해도 명시 옵션을 삼키지 않는다.
+    # 헤비 허리띠 기절 한계치 (20—30)% 증가·웃자알 흉갑 (30—40)% 증가:
+    # 명시 기절 한계치는 flat(+)이라 % 형태는 고정 속성뿐이다(표본 24%).
+    ("implicit", re.compile(r"^기절 한계치 \d+(?:\.\d+)?% 증가$")),
+    ("implicit", re.compile(r"^\d+(?:\.\d+)?% increased Stun Threshold$", re.I)),
+    # 절멸자 활 / 수호자 활(25—35%) / 부족장 활 베이스 고정 속성.
+    ("implicit", re.compile(r"^활 비 스킬이 발사하는 투사체 개수 50% 증가$")),
+    ("implicit", re.compile(r"^투사체 공격 시 (?:2[5-9]|3[0-5])% 확률로 연쇄$")),
+    ("implicit", re.compile(r"^대상이 동시에 영향을 받을 수 있는 플레이어의 중독 효과 개수 \+1$")),
+    # 톱니 화살통(15—20%) / 맹독성 화살통(15—25%) 베이스 고정 속성.
+    ("implicit", re.compile(r"^공격 명중 시 (?:1[5-9]|20)%의 확률로 힘줄 절단$")),
+    ("implicit", re.compile(r"^플레이어가 유발하는 중독의 강도 (?:1[5-9]|2[0-5])% 증가$")),
+    # 화려한 판금 갑옷 베이스 고정 속성 (1.5—2.5)%.
+    ("implicit", re.compile(r"^1초마다 생명력의 \d+(?:\.\d+)?% 재생$")),
+    # 태양의 목걸이 정신력 +(10—15)·요술사 외투 +(20—30) 고정 속성.
+    # 명시 정신력 최소 티어가 +30이라 +29 이하는 고정 속성으로 본다.
+    ("implicit", re.compile(r"^정신력 \+(?:[1-9]|1\d|2\d)$")),
+    # 시야 반경은 정확도/마나 재생 하이브리드의 둘째 줄이라 단독 가치가
+    # 없다. 거래소 표기에서 떨어져 나오면 미해석·B 하한 사유가 되지 않게
+    # 표시 전용으로 분리한다(고정 속성은 아니므로 종류를 따로 둔다).
+    ("display", re.compile(r"^시야 반경 \d+(?:\.\d+)?% 증가$")),
+    ("display", re.compile(r"^\d+(?:\.\d+)?% increased Light Radius$", re.I)),
     ("enchant", re.compile(r"^최대 퀄리티 \+\d+%$")),
     ("enchant", re.compile(r"^투사체 사거리 \d+% 감소$")),
 ]
+
+# 수치로 갈리는 고정 속성: 정교한 허리띠 `플라스크가 1초마다 충전
+# (0.25—0.33) 획득`은 명시 티어 최소값 0.30과 겹친다. 0.30 미만만
+# 고정 속성으로 분리하고, 0.30 이상은 명시 옵션 매칭에 맡긴다.
+_FLASK_CHARGE_PER_SEC_RE = re.compile(
+    r"^플라스크가 1초마다 충전 (\d+(?:\.\d+)?) 획득$"
+)
 
 
 def display_only_kind(line):
     """고정 속성/인챈트로 표시만 할 줄이면 그 종류를, 아니면 None 을 반환한다."""
     cleaned = normalize_text_ws(clean_mod_line(line))
+    m = _FLASK_CHARGE_PER_SEC_RE.match(cleaned)
+    if m and float(m.group(1)) < 0.30:
+        return "implicit"
     for kind, rx in _DISPLAY_ONLY_PATTERNS:
         if rx.match(cleaned):
             return kind
@@ -375,6 +409,7 @@ def parse_item_text(text):
         "rune_lines": [],
         "enchant_lines": [],
         "implicit_lines": [],
+        "display_lines": [],
         "mod_lines": [],
         "mod_line_meta": [],
         "mod_groups": [],
@@ -569,6 +604,9 @@ def parse_item_text(text):
             if display_kind == "enchant":
                 item["enchant_lines"].append(clean_mod_line(s))
                 continue
+            # display 종류(시야 반경)는 여기서 빼지 않는다: 정확도/마나 재생
+            # 하이브리드의 둘째 줄이라 매칭 전에 빼면 하이브리드가 깨진다.
+            # 매칭 후 남은 줄만 grade_item 에서 display_lines 로 분리한다.
             if low.startswith(("note:", "메모")):
                 continue
             # 속성 줄(콜론 포함)은 제외하되, 스킬 부여처럼 콜론이 옵션 문구의
@@ -5900,6 +5938,7 @@ def grade_item(raw_text, rules):
         "rune_lines": list(item.get("rune_lines") or []),
         "enchant_lines": list(item.get("enchant_lines") or []),
         "implicit_lines": list(item.get("implicit_lines") or []),
+        "display_lines": list(item.get("display_lines") or []),
         "total_resistances": compute_total_resistances(item),
         "resistance_stack_totals": compute_total_resistances(item, include_runes=False),
         "uncertain": False,
@@ -6068,6 +6107,13 @@ def grade_item(raw_text, rules):
                 m["high_score_excluded"] = True
     out["matches"] = matches
     out["unmatched_mods"] = unmatched
+    # 하이브리드로 매칭되지 않고 남은 시야 반경 줄은 표시 전용으로 분리한다
+    # (match_mod_lines 가 이미 미해석에서 제외했으므로 여기선 표시만 맡는다).
+    _matched_lines = {ln for m in matches for ln in (m.get("lines") or [])}
+    out["display_lines"] = [
+        ln for ln in gated_lines
+        if display_only_kind(ln) == "display" and ln not in _matched_lines
+    ]
     out["uncertain"] = any(m.get("uncertain") for m in matches)
 
     core = set(cls.get("core_families") or []) | set()
@@ -6400,7 +6446,7 @@ def grade_item(raw_text, rules):
             )["total"]
             valuable_implicit = [
                 ln for ln in (item.get("implicit_lines") or [])
-                if any(k in ln for k in ("추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력 +", "모든 원소 저항", "카오스 저항", "막기 확률"))
+                if any(k in ln for k in ("추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력 +", "모든 원소 저항", "카오스 저항", "막기 확률", "투사체 개수", "확률로 연쇄", "중독 효과 개수", "힘줄 절단", "중독의 강도"))
                 or ("저항" in ln and implicit_res_total >= 20)
             ]
             if valuable_implicit and sb["total"] >= 15:
@@ -7257,6 +7303,8 @@ class GraderOverlay:
             small_bits.append("총 저항합 %s%%" % _fmt_pts(total_res.get("total")))
         if res.get("implicit_lines"):
             small_bits.append("고정 속성 " + " | ".join(res["implicit_lines"]))
+        if res.get("display_lines"):
+            small_bits.append("표시 전용 " + " | ".join(res["display_lines"]))
         if res.get("enchant_lines"):
             small_bits.append("인챈트 " + " | ".join(res["enchant_lines"]))
         if res.get("rune_lines"):
@@ -7581,6 +7629,8 @@ def format_result(res):
         lines.append("룬: " + " | ".join(res["rune_lines"]))
     if res.get("implicit_lines"):
         lines.append("고정 속성: " + " | ".join(res["implicit_lines"]))
+    if res.get("display_lines"):
+        lines.append("표시 전용: " + " | ".join(res["display_lines"]))
     if res.get("reasons"):
         lines.append("이유:")
         for r in res["reasons"]:
