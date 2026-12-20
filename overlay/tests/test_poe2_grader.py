@@ -6905,9 +6905,67 @@ class DocumentationConsistencyAudit19Tests(unittest.TestCase):
     def test_readme_overlay_and_test_count_current(self):
         readme = Path(ROOT, "README.md").read_text(encoding="utf-8")
         self.assertIn("`Ctrl+D` 고급 복사 트리거", readme)
-        self.assertIn("전체 테스트 374개", readme)
+        self.assertIn("전체 테스트 382개", readme)
         doc = Path(ROOT, "docs", "scoring-exceptions-v0.2.md").read_text(encoding="utf-8")
-        self.assertIn("현재 전체 374개", doc)
+        self.assertIn("현재 전체 382개", doc)
+
+
+
+class IntegrationEdgeAuditTests(GraderTestBase):
+    """통합 감사: 전각 콜론·BOM·유니코드 구분선이 전 판정 경로에서 동일해야 한다.
+
+    모드 줄 추출은 전각 콜론(：)을 콜론으로 취급하는데 필드 정규식은
+    ASCII 콜론만 받아, 전각 콜론 텍스트는 종류·희귀도를 못 읽어 통째로
+    판정 불가(?)였다. BOM·em 대시 구분선도 같은 종류의 진입점 불일치였다.
+    """
+
+    BOW = "\n".join([
+        "Item Class: Bows", "Rarity: Rare", "Doom Song", "Fanatic Bow",
+        "--------", "Physical Damage: 100-200", "Attacks per Second: 1.5",
+        "Quality: +25%", "Sockets: S S", "--------", "Item Level: 82",
+        "--------", "175% increased Physical Damage",
+        "Adds 32 to 66 Physical Damage", "+35% to Cold Resistance",
+    ])
+
+    def _summary(self, text):
+        res = G.grade_item(text, self.rules)
+        return (res["grade"], res["total_score"], res["weapon_dps"],
+                res["item"]["quality"], res["item"]["sockets"],
+                res["item"]["item_level"], res["key_summary"])
+
+    def test_fullwidth_colon_matches_ascii(self):
+        self.assertEqual(self._summary(self.BOW.replace(":", "：")),
+                         self._summary(self.BOW))
+        self.assertTrue(G.looks_like_item_text(self.BOW.replace(":", "：")))
+
+    def test_bom_and_unicode_separator_match_ascii(self):
+        self.assertEqual(self._summary("\ufeff" + self.BOW),
+                         self._summary(self.BOW))
+        self.assertEqual(self._summary(self.BOW.replace("--------", "————")),
+                         self._summary(self.BOW))
+
+    def test_fullwidth_colon_korean_and_dedicated_paths(self):
+        kr = "\n".join([
+            "아이템 종류: 활", "희귀도: 희귀", "파멸의 노래", "광신도 활",
+            "--------", "아이템 레벨: 82", "--------", "물리 피해 175% 증가",
+        ])
+        self.assertEqual(self._summary(kr.replace(":", "：")),
+                         self._summary(kr))
+        # 전용 판정(경로석 등급)은 raw_text를 직접 읽으므로 같은 정규화가 닿아야 한다.
+        ws = "\n".join([
+            "아이템 종류: 경로석", "희귀도: 희귀", "황폐한 경로석", "경로석",
+            "--------", "경로석 등급: 15", "아이템 레벨: 82", "--------",
+            "무리 규모 30% 증가",
+        ])
+        a = G.grade_item(ws, self.rules)
+        b = G.grade_item(ws.replace(":", "："), self.rules)
+        self.assertEqual((b["grade"], b["total_score"]),
+                         (a["grade"], a["total_score"]))
+
+    def test_defence_header_fullwidth_colon(self):
+        text = "회피: 1200\n에너지 보호막: 300"
+        self.assertEqual(G.compute_defence_header(text.replace(":", "：")),
+                         G.compute_defence_header(text))
 
 
 if __name__ == "__main__":

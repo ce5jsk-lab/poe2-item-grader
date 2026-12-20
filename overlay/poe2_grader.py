@@ -96,7 +96,26 @@ _FIELD_RE = {
     "item_level": re.compile(r"^\s*(?:Item Level|아이템\s*레벨)\s*:\s*(\d+)", re.I),
 }
 _REQ_RE = re.compile(r"^\s*(?:Requires|요구\s*사항)\s*:\s*(.+)$", re.I)
-_SEP_RE = re.compile(r"^\s*-{2,}\s*$")
+# 구분선은 게임 클립보드의 `--------`가 정본이지만, 웹/문서에서 복사하면
+# em/en 대시로 바뀐 구분선이 섞일 수 있어 같은 구분선으로 인정한다(통합 감사).
+_SEP_RE = re.compile(r"^\s*[-—–−]{2,}\s*$")
+
+
+def _normalize_clipboard_text(text):
+    """클립보드 텍스트 진입점 공통 정규화.
+
+    감사 20차(통합 회귀 재점검): 모드 줄 추출은 전각 콜론(：)을 콜론으로
+    취급하는데 필드 정규식(Item Class/Rarity/Item Level/Quality 등)은
+    ASCII 콜론만 받아, 전각 콜론 텍스트는 종류·희귀도를 못 읽어 통째로
+    판정 불가(?)가 됐다. BOM이 붙은 텍스트도 첫 필드가 깨졌다. 진입점에서
+    한 번 정규화해 전 판정 경로(장비·전용·DPS·방어 헤더)가 같은 텍스트를
+    보게 한다.
+    """
+    if not isinstance(text, str):
+        return text
+    return text.replace("\ufeff", "").replace("：", ":")
+
+
 # 미식별 상태 줄(감사 13차): `미식별`, `미식별 (등급 5)`, `Unidentified (Tier 5)` 등.
 # 옵션 줄이 아니라 상태 표시라 모드 매칭에서 빼고, 등급 판정에서는
 # "옵션 없음 = 0점 C(버림)"으로 묻지 않기 위한 플래그로 쓴다.
@@ -969,6 +988,7 @@ def compute_weapon_dps(text):
     """무기 클립보드 텍스트에서 총 DPS · 물리 DPS · 원소 DPS(· 카오스 DPS)를 계산한다."""
     if not text:
         return None
+    text = _normalize_clipboard_text(text)
     phys = 0.0
     elem = 0.0
     chaos = 0.0
@@ -1005,7 +1025,7 @@ def compute_weapon_dps(text):
 
 def parse_item_text(text):
     """PoE2 Ctrl+C 클립보드 텍스트 → 구조화 dict. 한/영 라벨 모두 지원."""
-    raw = text or ""
+    raw = _normalize_clipboard_text(text or "")
     lines = [ln.rstrip() for ln in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     item = {
         "raw": raw,
@@ -1372,7 +1392,7 @@ def looks_like_item_text(text):
     """클립보드 텍스트가 PoE2 아이템 텍스트인지 대략 판별."""
     if not isinstance(text, str) or len(text) < 40 or len(text) > MAX_ITEM_TEXT_CHARS:
         return False
-    t = text.replace("\r\n", "\n")
+    t = _normalize_clipboard_text(text).replace("\r\n", "\n")
     has_class = bool(re.search(r"^\s*(?:Item Class|아이템\s*종류)\s*:", t, re.M | re.I))
     has_rarity = bool(re.search(r"^\s*(?:Rarity|아이템\s*희귀도|희귀도)\s*:", t, re.M | re.I))
     return has_class and has_rarity
@@ -3240,7 +3260,7 @@ _DEFENCE_HEADER_LABELS = {
 def compute_defence_header(text):
     """헤더 방어 수치(방어도/회피/에너지 보호막/막기 확률) 파싱. 없으면 None."""
     out = {}
-    for raw in (text or "").replace("\r\n", "\n").split("\n"):
+    for raw in (_normalize_clipboard_text(text or "")).replace("\r\n", "\n").split("\n"):
         ln = strip_annotation(raw).strip()
         if ":" not in ln:
             continue
@@ -6787,6 +6807,9 @@ def grade_item(raw_text, rules):
     truncated = bool(raw_text) and len(raw_text) > MAX_ITEM_TEXT_CHARS
     if truncated:
         raw_text = raw_text[:MAX_ITEM_TEXT_CHARS]
+    # 전용 판정(경로석 등급·서판 잔여 횟수)이 raw_text를 직접 읽으므로
+    # 여기서도 정규화해 전각 콜론·BOM이 경로마다 다르게 동작하지 않게 한다.
+    raw_text = _normalize_clipboard_text(raw_text)
     item = parse_item_text(raw_text)
     out = {
         "grade": "?",
