@@ -6230,5 +6230,91 @@ class Audit23FamilyConceptKeywordTests(GraderTestBase):
                 self.assertEqual(res["grade"], "C")
 
 
+class Audit24WordingAndBeneficialReductionTests(GraderTestBase):
+    """감사 24차: 표기 어긋남·이로운 감소 변형이 하한에서 빠져 C였다.
+
+    최대 저항 패밀리 원문 `화염 저항 최대치 +3%`는 "최대 저항"
+    부분일치가 아니어서 미해석 하한에서 빠졌고, 인챈트로는 수치가
+    작아 저항 총합 20% 미만 제외에 걸렸다(고정 속성만 정규식이 이
+    표기를 알고 있었다). `플레이어에게 적용되는 감전 지속시간 감소`·
+    `명중의 치명타 피해 보너스 감소`·`이동 속도 페널티 감소`는
+    이로운 감소인데 페널티로 오인돼 미해석·인챈트·고정 속성 하한
+    모두에서 빠졌고, 화살통 코어 `활 스킬로 주는 피해`·허리띠
+    `플라스크로 얻는 생명력 회복 속도`는 키워드가 없었다. 표본
+    180건 재채점 등급 분포(C98/B73/A9)는 불변이다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, lines):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n시험 아이템\n%s\n--------\n"
+            "아이템 레벨: 82\n--------\n%s\n"
+            % (item_class, base, "\n".join(lines)),
+            self.rules,
+        )
+
+    def test_wording_variant_unmatched_not_c(self):
+        for mod in (
+            "화염 저항 최대치 +3%",
+            "카오스 저항 최대치 +3%",
+            "모든 원소 저항 최대치 +2%",
+            "활 스킬로 주는 피해 45% 증가",
+            "플라스크로 얻는 생명력 회복 속도 40% 증가",
+            "플라스크로 얻는 마나 회복 속도 40% 증가",
+        ):
+            with self.subTest(mod=mod):
+                res = self._grade("장갑", "고급 장갑", [mod])
+                self.assertEqual(res["grade"], "B")
+                self.assertIn(mod, res["unmatched_mods"])
+
+    def test_beneficial_reduction_variants_not_c(self):
+        for mod in (
+            "플레이어에게 적용되는 감전 지속시간 59% 감소",
+            "플레이어에게 적용되는 동결 지속시간 59% 감소",
+            "플레이어에게 적용되는 출혈 지속시간 59% 감소",
+            "플레이어에 대한 명중의 치명타 피해 보너스 54% 감소",
+            "이동 중 스킬 사용 시 적용되는 이동 속도 페널티 10% 감소",
+        ):
+            with self.subTest(mod=mod, kind="unmatched"):
+                res = self._grade("장갑", "고급 장갑", [mod])
+                self.assertEqual(res["grade"], "B")
+                self.assertIn(mod, res["unmatched_mods"])
+            with self.subTest(mod=mod, kind="enchant"):
+                res = self._grade(
+                    "목걸이", "호박 목걸이",
+                    ["%s (인챈트)" % mod, "--------", "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["enchant_floor"])
+            with self.subTest(mod=mod, kind="implicit"):
+                res = self._grade(
+                    "목걸이", "호박 목걸이",
+                    ["%s (고정)" % mod, "--------", "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["implicit_floor"])
+
+    def test_max_resistance_enchant_not_c(self):
+        # 최대 저항 인챈트는 수치가 작아도 저항 총합 제외 대상이 아니다.
+        for mod in ("화염 저항 최대치 +3%", "모든 저항 최대치 +1%"):
+            with self.subTest(mod=mod):
+                res = self._grade(
+                    "목걸이", "호박 목걸이",
+                    ["%s (인챈트)" % mod, "--------", "힘 +5"])
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["enchant_floor"])
+
+    def test_real_penalty_and_small_resistance_still_c(self):
+        # 진짜 페널티와 소량 단일 저항 인챈트는 기존대로 C다.
+        res = self._grade("장갑", "고급 장갑", ["이동 속도 10% 감소"])
+        self.assertEqual(res["grade"], "C")
+        res = self._grade(
+            "목걸이", "호박 목걸이",
+            ["화염 저항 +10% (인챈트)", "--------", "힘 +5"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["enchant_floor"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

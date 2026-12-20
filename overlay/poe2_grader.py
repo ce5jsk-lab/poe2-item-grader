@@ -414,6 +414,19 @@ _VALUABLE_UNKNOWN_KEYWORDS = (
     "additional fissure", "shade limit", "additional bolts",
     "shapeshifting", "maximum darkness", "warcries", "grenade",
     "deflection", "decay inflicted", "glory",
+    # 감사 24차: 패밀리 kr 원문 표기가 기존 키워드 부분일치와 어긋나는
+    # 개념들이다. 최대 저항은 방패 패밀리 표기가 `화염 저항 최대치
+    # +3%`라 "최대 저항"에 안 걸렸고(고정 속성 정규식만 이 표기를
+    # 알고 있었다), 화살통 코어 `활 스킬로 주는 피해`와 허리띠
+    # `플라스크로 얻는 생명력/마나 회복 속도`도 키워드가 없어 그
+    # 슬롯 패밀리 표에 없는 출처로 붙으면 미해석 0점 C(버림)였다.
+    # 표본 180건 재채점 등급 분포(C98/B73/A9)는 불변이다.
+    "저항 최대치", "활 스킬로 주는 피해",
+    "플라스크로 얻는 생명력 회복", "플라스크로 얻는 마나 회복",
+    "maximum fire resistance", "maximum cold resistance",
+    "maximum lightning resistance", "maximum chaos resistance",
+    "damage with bow skills",
+    "flask life recovery", "flask mana recovery",
 )
 
 
@@ -429,6 +442,13 @@ def _is_beneficial_reduction(line, low):
     감소`)·생명력 비용/예약 감소와 함께 여전히 페널티로 제외돼 미해석·
     인챈트 하한에서 빠졌다. 주어가 적인 감소와 유형별 받는 피해 감소는
     이로운 감소다.
+
+    감사 24차: 룰셋 패밀리 원문 중 감소형 이로운 개념이 더 있었다.
+    `플레이어에게 적용되는 감전/동결/출혈 지속시간 감소`(갑옷·장화
+    패밀리)는 "상태 이상 지속시간" 부분일치가 아니고, `플레이어에 대한
+    명중의 치명타 피해 보너스 감소`(타지 방패 패밀리)와 `이동 속도
+    페널티 감소`(활·쇠뇌·창 패밀리)도 페널티로 오인돼 미해석·인챈트·
+    고정 속성 하한 모두에서 빠졌다.
     """
     if "감소" in line and any(
         k in line
@@ -438,7 +458,14 @@ def _is_beneficial_reduction(line, low):
             "재사용 대기시간", "스킬 비용", "생명력 비용", "마나 소모",
             "충전 소모량", "상태 이상 지속시간",
             "적의", "예약",
+            "명중의 치명타 피해 보너스", "이동 속도 페널티",
         )
+    ):
+        return True
+    if (
+        "감소" in line
+        and "플레이어에게 적용되는" in line
+        and "지속시간" in line
     ):
         return True
     if "reduced" in low and "damage taken" in low:
@@ -450,6 +477,8 @@ def _is_beneficial_reduction(line, low):
             "reduced cost", "reduced charges per use",
             "reduced ailment duration", "reduced duration of ailments",
             "enemy resistance", "enemies have", "reduced reservation",
+            "duration on you", "hits against you",
+            "movement speed penalty",
         )
     )
 
@@ -509,11 +538,17 @@ def _valuable_enchant_lines(lines):
         is_resistance = "저항" in ln or "resistance" in low
         # 감사 22차: 적 저항 감소 인챈트는 자기 저항 총합이 아니라
         # 디버프라 총합 20% 미만 제외 대상이 아니다.
+        # 감사 24차: 최대 저항 인챈트(`화염 저항 최대치 +3%`)는 수치가
+        # 작아 저항 총합 20% 미만 제외에 걸렸지만, 최대 저항은 총합이
+        # 아니라 개념 자체가 가격을 만든다(감사 20차 강한 고정 속성과
+        # 같은 취급).
         if (
             is_resistance
             and enchant_res_total < 20
             and "적" not in ln
             and "enem" not in low
+            and "최대" not in ln
+            and "maximum" not in low
         ):
             continue
         if (
@@ -573,6 +608,11 @@ def _strong_implicit_lines(lines):
     장전, 유탄 재사용 횟수)은 저주 제한·스킬 슬롯과 같은 부류인데
     강한 고정 속성 목록에 없어, 고정 속성으로 붙으면 명시 옵션이
     약할 때 C였다.
+
+    감사 24차(거짓 음성): 이로운 감소 고정 속성 중 유형별 받는 피해
+    감소·적 디버프(22차)만 강한 목록에 있고, 상태 이상 지속시간 감소·
+    치명타 피해 보너스 감소·이동 속도 페널티 감소는 빠져 있어 고정
+    속성으로 붙으면 명시 옵션이 약할 때 C였다.
     """
     out = []
     for ln in lines or []:
@@ -599,6 +639,13 @@ def _strong_implicit_lines(lines):
                 r"받는\s*(?:원소|카오스|물리|치명타)?\s*피해.*감소", s)
             or re.search(r"적.*받는\s*피해.*증가", s)
             or re.search(r"적의.*저항.*감소", s)
+            or re.search(
+                r"플레이어에게 적용되는.*지속시간.*감소", s)
+            or re.search(r"명중의 치명타 피해 보너스.*감소", s)
+            or re.search(r"이동 속도 페널티.*감소", s)
+            or re.search(r"duration on you", low)
+            or re.search(r"hits against you.*reduced", low)
+            or re.search(r"reduced movement speed penalty", low)
             or any(k in low for k in (
                 "additional curse", "additional arrow",
                 "additional projectile", "skill slot",
