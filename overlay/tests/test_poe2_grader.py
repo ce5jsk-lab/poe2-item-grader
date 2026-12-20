@@ -7422,5 +7422,90 @@ class Audit34TopBaseImplicitFloorTests(GraderTestBase):
         self.assertEqual(res["grade"], "C")
 
 
+class Audit35RemainingTopBaseImplicitTests(GraderTestBase):
+    """감사 35차: 감사 34차 목록에도 top_bases 고정 속성 개념이 남아 있었다.
+
+    스킬 부여·접두/접미 개수·최대 퀄리티(균열 반지)·격노 최대치·
+    소환수 피해·반지 속성 부여 가능·원소 주입 수치·균열 추가 파생·
+    투사체 2배 고정 속성은 명시 코어 T2(22점)와 붙어도 C(버림)였다.
+    같은 개념이 미해석 명시 옵션으로 붙으면 가치 키워드 하한으로
+    B가 되므로, 상위 베이스 고정 속성 개념만 좁혀 기존 명시 총점
+    15점 조건 하한 대상으로 인정한다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, cls_name, base, implicit, mods):
+        lines = [
+            "아이템 종류: %s" % cls_name, "희귀도: 희귀", "시험 아이템", base,
+            "--------",
+        ]
+        if implicit:
+            lines += ["%s (고정 속성)" % implicit, "--------"]
+        lines += ["아이템 레벨: 82", "--------"] + mods
+        return G.grade_item("\n".join(lines), self.rules)
+
+    def test_granted_skill_implicit_floor(self):
+        res = self._grade(
+            "창", "우수한 창", "스킬 부여: 창 투척", ["물리 피해 165% 증가"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["score"]["implicit_floor"])
+
+    def test_affix_count_implicit_floor(self):
+        res = self._grade(
+            "목걸이", "황혼 목걸이",
+            "접두어 속성 부여의 최대 개수 +1개", ["화염 저항 +40%"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["score"]["implicit_floor"])
+
+    def test_max_quality_implicit_floor(self):
+        res = self._grade(
+            "반지", "제련된 균열 반지", "최대 퀄리티 +25%", ["화염 저항 +40%"])
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["score"]["implicit_floor"])
+
+    def test_rage_and_minion_implicit_floor(self):
+        for cls_name, base, implicit in (
+            ("부적", "마지 부적", "격노 최대치 +10"),
+            ("부적", "송곳니 부적", "소환수가 주는 피해 50% 증가"),
+        ):
+            res = self._grade(cls_name, base, implicit, ["물리 피해 165% 증가"])
+            self.assertEqual(res["grade"], "B", implicit)
+            self.assertIsNotNone(res["score"]["implicit_floor"], implicit)
+
+    def test_ring_enchantable_and_infusion_implicit_floor(self):
+        for cls_name, base, implicit in (
+            ("갑옷", "탐욕스러운 사슬옷", "반지 속성 부여 가능"),
+            ("갑옷", "비전 의복", "원소 주입 수치 최대치 +1"),
+        ):
+            res = self._grade(cls_name, base, implicit, ["화염 저항 +40%"])
+            self.assertEqual(res["grade"], "B", implicit)
+
+    def test_fissure_and_double_projectile_implicit_floor(self):
+        for cls_name, base, implicit in (
+            ("육척봉", "면도날 육척봉",
+             "균열이 100%의 초과 확률로 1회 추가 파생"),
+            ("쇠뇌", "사치스러운 석궁",
+             "20% 확률로 합쳐지는 스킬의 투사체 2배"),
+        ):
+            res = self._grade(cls_name, base, implicit, ["물리 피해 165% 증가"])
+            self.assertEqual(res["grade"], "B", implicit)
+
+    def test_weak_explicit_still_c(self):
+        # 명시 총점 15점 조건 유지 — 고정 속성만으로 후보 폭증 방지.
+        res = self._grade(
+            "반지", "제련된 균열 반지", "최대 퀄리티 +25%", ["힘 +5"])
+        self.assertEqual(res["grade"], "C")
+
+    def test_charm_slot_two_still_c(self):
+        # 호신부 슬롯 1~2개는 감사 19차대로 제외 유지.
+        res = self._grade(
+            "허리띠", "시험 허리띠",
+            "호신부 슬롯 2개 보유", ["화염 저항 +40%", "힘 +5"])
+        self.assertEqual(res["grade"], "C")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
