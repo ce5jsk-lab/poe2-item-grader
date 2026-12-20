@@ -2193,13 +2193,18 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     slot_weights = (cfg.get("slot_family_weights") or {}).get(canonical) or {}
     role_demotions = cfg.get("role_demotions") or {}
 
-    def _weight(fam):
+    def _weight_value(raw):
         try:
-            if fam in slot_weights:
-                return float(slot_weights[fam])
-            return float(family_weights.get(fam, 1.0))
+            # 가중치는 티어 배점의 할인율이다. rules 오타(예: 8.5)가 등급을
+            # 폭주시키지 않도록 0~1로 제한한다.
+            return min(1.0, max(0.0, float(raw)))
         except (TypeError, ValueError):
             return 1.0
+
+    def _weight(fam):
+        if fam in slot_weights:
+            return _weight_value(slot_weights[fam])
+        return _weight_value(family_weights.get(fam, 1.0))
     dead_set = set(dead_families or []) | ALWAYS_DEAD_FAMILIES
     res_set = set(cfg.get("resistance_families") or [])
     # 상한 대상은 원소 저항만. 구버전 rules 에 resistance_cap_families 가 없으면
@@ -2262,6 +2267,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         fam = rec["family"]
         tier = rec["tier"]
         rec["weight"] = _weight(fam)
+        rec["global_weight"] = _weight_value(family_weights.get(fam, 1.0))
         rec["weight_source"] = "slot" if fam in slot_weights else "global"
         # 티어 내 굴림 위치(감사 3차): 점수에는 곱하지 않는다 — T1 단독 30점=B 같은
         # 확정 경계 기준이 굴림값 때문에 흔들리면 안 된다. 대신 기여 레코드에
@@ -3438,6 +3444,7 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
         "paired_gate_block": best.get("paired_gate_block"),
         "allowlist_promoted": bool(state.get("allowlist_promoted")),
         "standalone_floor": state.get("standalone_floor"),
+        "slot_weight_floor": state.get("slot_weight_floor"),
         "contributions": best["contributions"],
         "key_options": key_opts,
         "key_summary": format_key_options(key_opts),
@@ -4026,6 +4033,33 @@ def grade_item(raw_text, rules):
                 "max_tier": int(standalone_hit.get("tier", 1)),
                 "note": standalone_hit.get("note"),
             }
+        # 슬롯 가중치 거짓 음성 안전장치(감사 6차): 전역으로는 풀점수(30점=B)인
+        # 코어 T1이 슬롯 우선순위 할인만으로 B컷 아래로 떨어지면 C(버림)가 된다.
+        # 예: 반지 화염 피해% T1 25.5점, 집중구 시전 속도 T1 25.5점,
+        # 방패 최대 저항 T1 28.5점, 장갑 생명력 T1 24점. 슬롯 차이는 복수 옵션
+        # 합산에서 반영하되, 단독 T1 제작 베이스까지 버리지는 않도록 점수는
+        # 그대로 두고 B(시세 검색 후보) 하한만 적용한다. 전역 가중치 자체가
+        # 낮은 방어 flat·재생류는 기존 정책대로 하한 대상이 아니다.
+        score_state["slot_weight_floor"] = None
+        if grade == "C" and float(sb.get("total") or 0) < b_cut and not sb.get("paired_gate_block"):
+            slot_t1 = [
+                c for c in (sb.get("contributions") or [])
+                if c.get("role") == "core"
+                and int(c.get("tier") or 99) == 1
+                and c.get("weight_source") == "slot"
+                and float(c.get("weight") or 1.0) < 1.0
+                and float(c.get("global_weight") or 0.0) >= 1.0
+                and float(c.get("credited") or 0.0) > 0.0
+            ]
+            if slot_t1:
+                hit = max(slot_t1, key=lambda c: float(c.get("credited") or 0.0))
+                grade = "B"
+                score_state["slot_weight_floor"] = {
+                    "family": hit.get("family"),
+                    "tier": 1,
+                    "weight": hit.get("weight"),
+                    "credited": hit.get("credited"),
+                }
         # 거짓 음성 안전장치(감사): 미해석 옵션·가치 있는 고정 속성은 점수에
         # 들어가지 않는다. C는 버림 판정이라, 파서가 못 읽은 옵션(신규/모독 등)이나
         # 추가 투사체·스킬 슬롯·호신부 3슬롯 같은 베이스 고정 가치가 있으면
@@ -4079,6 +4113,12 @@ def grade_item(raw_text, rules):
             reasons.append(
                 "단독 핵심 옵션 하한 적용: %s T%d — 총점 %d점이지만 C(버림) 금지, B(시세 검색 후보)로 올림"
                 % (family_display_name(sf.get("family")), int(sf.get("tier", 0)), sb["total"])
+            )
+        if score_state.get("slot_weight_floor"):
+            sf = score_state["slot_weight_floor"]
+            reasons.append(
+                "슬롯 가중치 하한 적용: %s T1 (가중치 ×%s) — 총점 %d점이지만 슬롯 할인만으로 C(버림) 금지, B(시세 검색 후보)로 올림"
+                % (family_display_name(sf.get("family")), "%g" % float(sf.get("weight") or 1.0), sb["total"])
             )
         if score_state.get("unmatched_floor"):
             reasons.append(
@@ -4924,6 +4964,12 @@ def _format_score_lines(res):
         lines.append(
             "단독 핵심 옵션 하한: %s T%d → C 금지, B로 올림"
             % (family_display_name(sf.get("family")), int(sf.get("tier", 0)))
+        )
+    if sc.get("slot_weight_floor"):
+        sf = sc["slot_weight_floor"]
+        lines.append(
+            "슬롯 가중치 하한: %s T1 → C 금지, B로 올림"
+            % family_display_name(sf.get("family"))
         )
     if sc.get("paired_gate_block"):
         gb = sc["paired_gate_block"]

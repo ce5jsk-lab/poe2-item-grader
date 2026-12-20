@@ -3820,17 +3820,20 @@ class RingSkillTagAuditTests(SlotAffixGateBase):
         res = self.grade("Rings", "Vitalic Ring", [
             "화염 피해 40% 증가", "냉기 피해 40% 증가", "번개 피해 40% 증가",
         ])
-        # 서로 다른 속성 축이라 최고 한 속성 T1 30점만 채택한다(합산 90점 방지).
+        # 서로 다른 속성 축이라 최고 한 속성만 채택한다(합산 방지).
+        # 반지 속성 피해%는 슬롯 가중치 0.85라 25.5→26점이지만,
+        # 슬롯 할인만으로 C(버림)가 되지 않도록 B 하한이 적용된다.
         self.assertEqual(res["total_score"], 30)
         self.assertEqual(res["grade"], "B")
         self.assertTrue(res["archetype_tag"].startswith("주문×"))
         credited = sorted(c["credited"] for c in res["score_contributions"])
-        self.assertEqual(credited, [0, 0, 30])
+        self.assertEqual(credited, [0, 0, 25.5])
 
     def test_ring_single_element_percent_gets_build_tag(self):
         res = self.grade("Rings", "Vitalic Ring", [
             "화염 피해 40% 증가", "생명력 최대치 +119",
         ])
+        # 화염 피해% T1 25.5(슬롯 가중치 0.85) + 생명력 T2 22 = 48점.
         self.assertEqual(res["total_score"], 52)
         self.assertEqual(res["archetype_tag"], "주문×화염")
 
@@ -3959,6 +3962,49 @@ class CraftBaseTests(GraderTestBase):
         # 표시만 추가되고 등급/점수는 점수제 결과 그대로다
         self.assertEqual(res["total_score"], res["score"]["total"])
         self.assertIn(res["grade"], ("S", "A", "B", "C"))
+class SlotWeightAuditTests(SlotAffixGateBase):
+    """감사 6차: 슬롯 가중치 반영 후 거짓 음성/양성 경계."""
+
+    def test_slot_discounted_core_t1_not_discarded(self):
+        cases = [
+            ("Rings", "Vitalic Ring", ["화염 피해 40% 증가"]),
+            ("Foci", "Tasalian Focus", ["시전 속도 27% 증가"]),
+            ("Tower Shields", "Tower Shield", ["화염 저항 최대치 +3%"]),
+            ("Gloves", "Sorcerer Gloves", ["생명력 최대치 +159"]),
+            ("Sceptres", "Sceptre", ["소환수 최대 생명력 50% 증가"]),
+        ]
+        for item_class, base, mods in cases:
+            with self.subTest(item_class=item_class, mods=mods):
+                res = self.grade(item_class, base, mods)
+                self.assertLess(res["total_score"], 30)
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["score"]["slot_weight_floor"])
+
+    def test_global_discounted_defence_t1_still_c(self):
+        # 방어 flat은 전역 가중치부터 낮춘 기존 정책이라 슬롯 하한 대상이 아니다.
+        res = self.grade("Helmets", "Helmet", ["방어도 +400"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["score"]["slot_weight_floor"])
+
+    def test_slot_discounted_core_t2_no_floor(self):
+        res = self.grade("Rings", "Vitalic Ring", ["화염 피해 32% 증가"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["score"]["slot_weight_floor"])
+
+    def test_weight_values_are_clamped(self):
+        cfg = G.merge_scoring_config(self.rules)
+        cfg["slot_family_weights"]["Rings"]["FireDamagePercentage"] = 8.5
+        cfg["family_weights"]["IncreasedLife"] = -2
+        ring = G.compute_score(
+            [{"family": "FireDamagePercentage", "tier": 1}],
+            {"FireDamagePercentage"}, [], cfg=cfg, canonical="Rings",
+        )
+        life = G.compute_score(
+            [{"family": "IncreasedLife", "tier": 1}],
+            {"IncreasedLife"}, [], cfg=cfg,
+        )
+        self.assertEqual(ring["total"], 30)
+        self.assertEqual(life["total"], 0)
 
 
 if __name__ == "__main__":
