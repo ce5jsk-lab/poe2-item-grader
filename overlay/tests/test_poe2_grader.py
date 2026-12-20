@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OVERLAY = os.path.dirname(HERE)
@@ -6036,6 +6037,41 @@ class Audit22GuideConceptKeywordTests(GraderTestBase):
             ["이동 속도 10% 감소 (인챈트)", "--------", "힘 +5"])
         self.assertEqual(res["grade"], "C")
         self.assertIsNone(res["enchant_floor"])
+class FilterConsistencyTests(unittest.TestCase):
+    """감사 12차: 필터가 판정기 전용 판정 클래스·기준과 어긋나지 않는지."""
+
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[2]
+        cls.texts = {
+            mode: (root / "filters" / ("poe2-all-classes-%s.filter" % mode)).read_text(encoding="ascii")
+            for mode in ("endgame", "transition")
+        }
+
+    def test_trap_talisman_top_bases_included(self):
+        for text in self.texts.values():
+            self.assertIn('"Voltaic Trap"', text)
+            self.assertIn('"Thunder Talisman"', text)
+
+    def test_flask_charm_dedicated_grading_highlighted(self):
+        for text in self.texts.values():
+            self.assertIn('Class == "Life Flasks" "Mana Flasks" "Charms"', text)
+
+    def test_waystone_tiers_match_grader_gates(self):
+        for text in self.texts.values():
+            self.assertIn("WaystoneTier >= 16", text)
+            self.assertIn("WaystoneTier >= 13", text)
+
+    def test_filter_files_match_generator_output(self):
+        root = Path(__file__).resolve().parents[2]
+        sys.path.insert(0, str(root / "tools"))
+        try:
+            import build_filter
+        finally:
+            sys.path.pop(0)
+        gear, acc = build_filter.load_top_bases()
+        for mode, text in self.texts.items():
+            self.assertEqual(text, build_filter.build_filter(mode, gear, acc))
 
 
 if __name__ == "__main__":

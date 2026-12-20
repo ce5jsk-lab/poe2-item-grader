@@ -240,7 +240,7 @@ Show
 # -----------------------------------------------------------------------------------------------------
 Show
 \tClass == "Waystones"
-\tWaystoneTier >= 15
+\tWaystoneTier >= 16
 \tSetFontSize 43
 \tSetTextColor 255 200 120 255
 \tSetBorderColor 255 160 60
@@ -251,7 +251,7 @@ Show
 
 Show
 \tClass == "Waystones"
-\tWaystoneTier >= 11
+\tWaystoneTier >= 13
 \tSetFontSize 40
 \tSetTextColor 255 225 140 255
 \tSetBorderColor 240 180 60
@@ -277,6 +277,24 @@ Show
 \tSetBackgroundColor 0 20 35 255
 \tMinimapIcon 1 Blue Diamond
 \tPlayAlertSound 2 300
+
+# Flasks / Charms: grader has dedicated scoring (magic) and ilvl 81+ craft-base value (normal)
+Show
+\tClass == "Life Flasks" "Mana Flasks" "Charms"
+\tRarity Magic
+\tSetFontSize 38
+\tSetTextColor 170 255 200 255
+\tSetBorderColor 90 220 150
+\tSetBackgroundColor 0 25 12 255
+\tMinimapIcon 2 Green Diamond
+
+Show
+\tClass == "Life Flasks" "Mana Flasks" "Charms"
+\tItemLevel >= 81
+\tSetFontSize 35
+\tSetTextColor 200 240 220 255
+\tSetBorderColor 110 190 150
+\tSetBackgroundColor 0 18 10 255
 
 Show
 \tClass == "Relics" "Charms"
