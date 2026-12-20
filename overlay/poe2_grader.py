@@ -773,21 +773,125 @@ _MS_IMPLICIT_EN_RE = re.compile(r"(\d+(?:\.\d+)?)%\s*increased movement speed")
 _SPIRIT_IMPLICIT_KO_RE = re.compile(r"정신력\s*\+(\d+)")
 _SPIRIT_IMPLICIT_EN_RE = re.compile(r"\+(\d+)\s+to spirit\b")
 
+# 감사 38차: (패턴, 룰셋 top_bases 고정 속성 최대치). 최대치를 넘는
+# 수치는 베이스 기본값이 아니라 타락 등으로 붙은 분리 불가 가치다.
+# 최대치는 top_bases implicit 원문 기준이다(예: 막기 확률 육척봉·부적
+# +(12—18)/(14—18)%, 공격 속도 화살통 (7—10)%, 치명타 명중 확률
+# 화살통 (20—30)%, 생명력 갑옷 +(60—80), 최대 퀄리티 균열 반지 +25%).
+_BEYOND_BASE_IMPLICIT_CHECKS = tuple(
+    (re.compile(pat), float(maximum))
+    for pat, maximum in (
+        (r"막기 확률 \+(\d+(?:\.\d+)?)%", 18),
+        (r"공격 속도 (\d+(?:\.\d+)?)% 증가", 10),
+        (r"시전 속도 (\d+(?:\.\d+)?)% 증가", 10),
+        (r"스킬 속도 (\d+(?:\.\d+)?)% 증가", 12),
+        (r"치명타 명중 확률 (\d+(?:\.\d+)?)% 증가", 30),
+        (r"일반 정확도 (\d+(?:\.\d+)?)% 증가", 30),
+        (r"정확도 \+(\d+(?:\.\d+)?)(?!%)", 160),
+        (r"마나 재생 속도 (\d+(?:\.\d+)?)% 증가", 50),
+        (r"격노 최대치 \+(\d+(?:\.\d+)?)", 10),
+        (r"소환수가 주는 피해 (\d+(?:\.\d+)?)% 증가", 50),
+        (r"어둠 최대치 \+(\d+(?:\.\d+)?)", 7),
+        (r"재사용 대기시간 회복 속도 (\d+(?:\.\d+)?)% 증가", 25),
+        (r"화살 속도 (\d+(?:\.\d+)?)% 증가", 30),
+        (r"최대 퀄리티 \+(\d+(?:\.\d+)?)%", 25),
+        (r"최대 룬 수호 \+(\d+(?:\.\d+)?)", 40),
+        (r"생명력 최대치 \+(\d+(?:\.\d+)?)(?!%)", 80),
+        (r"에너지 보호막 최대치 \+(\d+(?:\.\d+)?)(?!%)", 30),
+        (r"정신력 (\d+(?:\.\d+)?)% 증가", 12),
+        (r"호신부의 효과 (\d+(?:\.\d+)?)% 증가", 25),
+        (r"에너지 보호막 재충전 속도 (\d+(?:\.\d+)?)% 증가", 25),
+        (r"원소 상태 이상 한계치 (\d+(?:\.\d+)?)% 증가", 40),
+        (r"기절 축적 (\d+(?:\.\d+)?)% 증가", 50),
+        (r"기절 한계치 (\d+(?:\.\d+)?)% 증가", 40),
+        (r"근접 타격 범위 (\d+(?:\.\d+)?)% 증가", 16),
+        (r"중독의 강도 (\d+(?:\.\d+)?)% 증가", 25),
+        (r"(\d+(?:\.\d+)?)%의 확률로 힘줄 절단", 20),
+        (r"(\d+(?:\.\d+)?)% 확률로 연쇄", 35),
+        (r"투사체 개수 (\d+(?:\.\d+)?)% 증가", 50),
+        (r"관통할 초과 확률 \+(\d+(?:\.\d+)?)%", 100),
+        (r"모든 능력치 \+(\d+(?:\.\d+)?)", 12),
+        (r"최대 생명력 (\d+(?:\.\d+)?)% 증가", 6),
+        (r"카오스 피해 (\d+(?:\.\d+)?)% 증가", 23),
+        (r"1초마다 생명력 (\d+(?:\.\d+)?) 재생", 4),
+        (r"1초마다 생명력의 (\d+(?:\.\d+)?)% 재생", 2.5),
+        (r"받는 피해의 (\d+(?:\.\d+)?)%를 생명력 대신 마나로 소모", 10),
+        (r"비전 쇄도 효과 (\d+(?:\.\d+)?)% 증가", 35),
+        (r"회피의 (\d+(?:\.\d+)?)%를 추가 방어도로 획득", 8),
+        (r"방어도의 \+(\d+(?:\.\d+)?)%가 원소 피해에도 적용", 25),
+        (r"받은 피해의 (\d+(?:\.\d+)?)%를 생명력으로 회생", 14),
+        (r"일시적 소환수 스킬 제한 \+(\d+(?:\.\d+)?)", 2),
+        # 영문 표기(감사 36차와 같은 원칙으로 맞춘다).
+        (r"\+(\d+(?:\.\d+)?)% to block chance", 18),
+        (r"(\d+(?:\.\d+)?)% increased attack speed", 10),
+        (r"(\d+(?:\.\d+)?)% increased cast speed", 10),
+        (r"(\d+(?:\.\d+)?)% increased skill speed", 12),
+        (r"(\d+(?:\.\d+)?)% increased critical hit chance", 30),
+        (r"(\d+(?:\.\d+)?)% increased global accuracy", 30),
+        (r"\+(\d+(?:\.\d+)?) to accuracy rating", 160),
+        (r"(\d+(?:\.\d+)?)% increased mana regeneration", 50),
+        (r"\+(\d+(?:\.\d+)?) to maximum rage", 10),
+        (r"minions deal (\d+(?:\.\d+)?)% increased damage", 50),
+        (r"\+(\d+(?:\.\d+)?) to maximum darkness", 7),
+        (r"(\d+(?:\.\d+)?)% increased cooldown recovery", 25),
+        (r"(\d+(?:\.\d+)?)% increased arrow speed", 30),
+        (r"maximum quality[^0-9]*\+?(\d+(?:\.\d+)?)%", 25),
+        (r"\+(\d+(?:\.\d+)?) to maximum runic ward", 40),
+        (r"\+(\d+(?:\.\d+)?) to maximum life(?!%)", 80),
+        (r"\+(\d+(?:\.\d+)?) to maximum energy shield(?!%)", 30),
+        (r"(\d+(?:\.\d+)?)% increased spirit", 12),
+        (r"(\d+(?:\.\d+)?)% increased effect of charms", 25),
+        (r"(\d+(?:\.\d+)?)% increased energy shield recharge", 25),
+        (r"(\d+(?:\.\d+)?)% increased elemental ailment threshold", 40),
+        (r"(\d+(?:\.\d+)?)% increased stun buildup", 50),
+        (r"(\d+(?:\.\d+)?)% increased stun threshold", 40),
+        (r"(\d+(?:\.\d+)?)% increased melee strike range", 16),
+        (r"(\d+(?:\.\d+)?)% increased magnitude of poison", 25),
+        (r"(\d+(?:\.\d+)?)% chance to maim", 20),
+        (r"(\d+(?:\.\d+)?)% chance to chain", 35),
+        (r"(\d+(?:\.\d+)?)% chance to pierce", 100),
+        (r"\+(\d+(?:\.\d+)?) to all attributes", 12),
+        (r"(\d+(?:\.\d+)?)% increased maximum life", 6),
+        (r"(\d+(?:\.\d+)?)% increased chaos damage", 23),
+        (r"regenerate (\d+(?:\.\d+)?) life per second", 4),
+        (r"(\d+(?:\.\d+)?)% of life regenerated per second", 2.5),
+    )
+)
+# 반지 고정 속성 물리 플랫은 (6—9)~(11—15) 추가라 평균 최대 12다.
+_BEYOND_BASE_FLAT_KO_RE = re.compile(
+    r"공격 시 물리 피해 (\d+(?:\.\d+)?)~(\d+(?:\.\d+)?) 추가")
+_BEYOND_BASE_FLAT_EN_RE = re.compile(
+    r"adds (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) physical damage to attacks")
+
 
 def _beyond_base_implicit_value(s, low):
-    """베이스 고정 속성 최대치를 넘는 이동 속도·정신력 수치인지.
+    """베이스 고정 속성 최대치를 넘는 수치인지.
 
     감사 37차: 룰셋 top_bases 기준 이동 속도 고정 속성은 갑옷
     5%뿐이고 정신력 flat 고정 속성은 갑옷 +(20—30)·목걸이
     +(10—15)가 최대다. 그 이상은 베이스 기본값이 아니라 타락
     등으로 붙은 분리 불가 가치라 강한 고정 속성으로 본다.
-    정신력 % 증가(육척봉 베이스)는 flat 패턴에 안 걸린다.
+
+    감사 38차: 같은 원칙이 이동 속도·정신력에만 적용돼 있었다.
+    막기 확률 +25%·공격 속도 15%·치명타 명중 확률 40%·생명력
+    최대치 +100처럼 top_bases 고정 속성 최대치를 넘는 다른 개념도
+    명시 옵션이 약하면 0점 C(버림)였다. 개념별 베이스 최대치를
+    넘는 수치만 강한 고정 속성으로 인정하고, 베이스 범위 안
+    수치(막기 +18%·공격 속도 10% 등)는 기존 명시 총점 15점
+    조건을 유지해 후보 폭증을 막는다.
     """
     m = _MS_IMPLICIT_KO_RE.search(s) or _MS_IMPLICIT_EN_RE.search(low)
     if m and float(m.group(1)) >= 10:
         return True
     m = _SPIRIT_IMPLICIT_KO_RE.search(s) or _SPIRIT_IMPLICIT_EN_RE.search(low)
-    return bool(m) and int(m.group(1)) > 30
+    if m and int(m.group(1)) > 30:
+        return True
+    for pattern, maximum in _BEYOND_BASE_IMPLICIT_CHECKS:
+        m = pattern.search(s) or pattern.search(low)
+        if m and float(m.group(1)) > maximum:
+            return True
+    m = _BEYOND_BASE_FLAT_KO_RE.search(s) or _BEYOND_BASE_FLAT_EN_RE.search(low)
+    return bool(m) and (float(m.group(1)) + float(m.group(2))) / 2.0 > 12
 
 
 def _strong_implicit_lines(lines):
@@ -839,6 +943,11 @@ def _strong_implicit_lines(lines):
     타락 등으로 붙은 분리 불가 가치다(인챈트 이동 속도는 이미
     14차에서 총점 무관 하한). 베이스 범위 안 수치(갑옷 이동
     속도 5%·정신력 +30 이하)는 기존 15점 조건을 유지한다.
+
+    감사 38차(거짓 음성): 베이스 최대치 초과 원칙(37차)을 다른
+    개념으로 넓힌다. 막기 확률·속도·치명타·생명력 등 top_bases
+    고정 속성 최대치를 넘는 수치는 _beyond_base_implicit_value
+    표로 같은 하한을 적용한다.
     """
     out = []
     for ln in lines or []:

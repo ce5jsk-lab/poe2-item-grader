@@ -7785,5 +7785,66 @@ class Audit37BeyondBaseImplicitTests(GraderTestBase):
             self.assertEqual(G._strong_implicit_lines([line]), [], line)
 
 
+class Audit38BeyondBaseImplicitTests(GraderTestBase):
+    """감사 38차: 베이스 최대치 초과 고정 속성을 다른 개념으로 확장.
+
+    감사 37차 원칙(이동 속도·정신력)이 다른 개념에는 적용되지
+    않아, 막기 확률 +25%(베이스 최대 +18%)·공격 속도 15%
+    (화살통 최대 10%)·치명타 명중 확률 40%(화살통 최대 30%)·
+    생명력 최대치 +100(갑옷 최대 +80) 같은 고정 속성은 명시
+    옵션이 약하면 0점 C(버림)였다. top_bases 고정 속성 최대치를
+    넘는 수치만 강한 고정 속성으로 인정한다.
+    """
+
+    def _grade_ko(self, item_class, implicit):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n테스트\n\n--------\n"
+            "%s (고정 속성)\n--------\n아이템 레벨: 82\n--------\n힘 +5\n"
+            % (item_class, implicit),
+            self.rules,
+        )
+
+    def test_beyond_base_implicit_not_discarded(self):
+        for item_class, implicit in (
+            ("목걸이", "막기 확률 +25%"),
+            ("화살통", "공격 속도 15% 증가"),
+            ("화살통", "공격 치명타 명중 확률 40% 증가"),
+            ("갑옷", "생명력 최대치 +100"),
+            ("목걸이", "에너지 보호막 최대치 +50"),
+            ("육척봉", "정신력 20% 증가"),
+            ("활", "투사체 공격 시 50% 확률로 연쇄"),
+            ("화살통", "대상을 관통할 초과 확률 +150%"),
+            ("목걸이", "공격 시 물리 피해 20~30 추가"),
+        ):
+            res = self._grade_ko(item_class, implicit)
+            self.assertEqual(res["grade"], "B", implicit)
+            self.assertIn("고정 속성 하한", res["verdict_reason"], implicit)
+
+    def test_base_range_implicit_not_strong(self):
+        # 베이스 최대치 이내 수치는 기존 명시 총점 15점 조건을
+        # 유지한다(후보 폭증 방지).
+        for line in (
+            "막기 확률 +18%",
+            "공격 속도 10% 증가",
+            "공격 치명타 명중 확률 30% 증가",
+            "생명력 최대치 +80",
+            "최대 퀄리티 +25%",
+            "정신력 12% 증가",
+            "공격 시 물리 피해 9~15 추가",
+        ):
+            self.assertEqual(G._strong_implicit_lines([line]), [], line)
+
+    def test_english_beyond_base_implicit(self):
+        for line in (
+            "+25% to Block chance",
+            "15% increased Attack Speed",
+            "+100 to maximum Life",
+            "10% increased maximum Life",
+        ):
+            self.assertEqual(G._strong_implicit_lines([line]), [line], line)
+        for line in ("+18% to Block chance", "10% increased Attack Speed"):
+            self.assertEqual(G._strong_implicit_lines([line]), [], line)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
