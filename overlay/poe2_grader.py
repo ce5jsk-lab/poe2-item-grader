@@ -1919,6 +1919,107 @@ def grade_with_allowlist(total, allowlist_elig, cuts=None, gate_block=None):
     return g, False
 
 
+def _roll_percentile(match):
+    """매칭 옵션의 티어 구간 내 굴림 위치(0=하한, 1=상한). 모르면 None.
+
+    Ctrl+Alt+C 굴림 범위(roll_ranges)가 있으면 그걸 우선 쓰고, 없으면 티어 문구의
+    `(lo—hi)` 구간과 실제 줄 수치를 컴파일된 세그먼트 캡처로 대조한다.
+    구간 폭이 0인 고정값은 제외한다.
+    """
+    pcts = []
+    for group in match.get("roll_ranges") or []:
+        for r in group or []:
+            lo, hi, v = float(r["min"]), float(r["max"]), float(r["value"])
+            if hi > lo:
+                pcts.append(min(1.0, max(0.0, (v - lo) / (hi - lo))))
+    if pcts:
+        return round(sum(pcts) / len(pcts), 4)
+    lines = [normalize_text_ws(clean_mod_line(x)) for x in (match.get("lines") or [])]
+    for text_key in ("tier_text_kr", "tier_text_en"):
+        text = match.get(text_key)
+        if not text:
+            continue
+        segs = [s.strip() for s in str(text).split(" / ")]
+        if len(segs) != len(lines):
+            continue
+        cand = []
+        ok = True
+        for seg_text, line in zip(segs, lines):
+            compiled = None
+            for variant in [seg_text] + _kr_alias_variants(seg_text):
+                c = _compile_segment(variant)
+                if c and c["regex"].match(line):
+                    compiled = c
+                    break
+            if compiled is None:
+                ok = False
+                break
+            vals = _captured_values(compiled["regex"].match(line))
+            if len(vals) != len(compiled["ranges"]):
+                ok = False
+                break
+            for (lo, hi), (v1, v2) in zip(compiled["ranges"], vals):
+                if hi <= lo:
+                    continue
+                v = v1 if v2 is None else (v1 + v2) / 2.0
+                cand.append(min(1.0, max(0.0, (v - lo) / (hi - lo))))
+        if ok and cand:
+            return round(sum(cand) / len(cand), 4)
+    return None
+
+
+_DEFENCE_HEADER_LABELS = {
+    "방어도": "armour", "armour": "armour", "armor": "armour",
+    "회피": "evasion", "evasion": "evasion",
+    "에너지 보호막": "energy_shield", "energy shield": "energy_shield",
+}
+
+
+def compute_defence_header(text):
+    """헤더 방어 수치(방어도/회피/에너지 보호막) 파싱. 없으면 None."""
+    out = {}
+    for raw in (text or "").replace("\r\n", "\n").split("\n"):
+        ln = strip_annotation(raw).strip()
+        if ":" not in ln:
+            continue
+        label, val = ln.split(":", 1)
+        key = _DEFENCE_HEADER_LABELS.get(label.strip().lower())
+        if not key or key in out:
+            continue
+        m = re.search(r"\d+(?:\.\d+)?", val)
+        if m:
+            out[key] = float(m.group(0))
+    return out or None
+
+
+def defence_base_ratio(header, top_bases):
+    """헤더 방어 수치 ÷ 상위 베이스 최대 방어 수치(스탯별 평균 비율). 모르면 None.
+
+    헤더 수치는 옵션·퀄리티가 반영된 값이라 비율이 1을 넘을 수 있다.
+    낮은 베이스는 방어% 옵션이 붙어도 절대 수치가 낮게 남아 여기서 걸린다.
+    """
+    if not header or not top_bases:
+        return None
+    refs = {}
+    for base in top_bases:
+        for prop in base.get("properties") or []:
+            if ":" not in prop:
+                continue
+            label, val = prop.split(":", 1)
+            key = _DEFENCE_HEADER_LABELS.get(label.strip().lower())
+            if not key:
+                continue
+            m = re.search(r"\d+(?:\.\d+)?", val)
+            if m:
+                refs[key] = max(refs.get(key, 0.0), float(m.group(0)))
+    ratios = [
+        header[k] / refs[k] for k in header if refs.get(k, 0) > 0
+    ]
+    if not ratios:
+        return None
+    return round(sum(ratios) / len(ratios), 4)
+
+
 def compute_score(matches, core_families, support_families, dead_families=None, cfg=None, resistance_totals=None):
     """매칭된 모드들 → 코어/서포트 인정점/총점/옵션별 기여점수.
 
@@ -2000,6 +2101,13 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         fam = rec["family"]
         tier = rec["tier"]
         rec["weight"] = _weight(fam)
+        # 티어 내 굴림 위치(감사 3차): 점수에는 곱하지 않는다 — T1 단독 30점=B 같은
+        # 확정 경계 기준이 굴림값 때문에 흔들리면 안 된다. 대신 기여 레코드에
+        # roll_percentile/roll_factor 를 노출해 하한·상한 굴림을 구분해 보여준다.
+        # 점수 반영 폭은 표본 대조 후 정책 합의가 필요하다.
+        pct = _roll_percentile(by_family[fam])
+        rec["roll_percentile"] = pct
+        rec["roll_factor"] = round(0.95 + 0.10 * pct, 4) if pct is not None else 1.0
         if rec.get("slot_provisional"):
             # 슬롯 게이트가 "옵션은 인식하되 확정 고득점에서 제외"로 표시한 패밀리(화살통 추가 화살 계열).
             # 새 가중치 숫자를 만들지 않고 코어/서포트 채점과 단독 승격에서만 뺀다(기록은 유지).
@@ -3118,6 +3226,7 @@ def grade_item(raw_text, rules):
         "uncertain": False,
         "copy_mode": item.get("copy_mode"),
         "weapon_dps": compute_weapon_dps(raw_text),
+        "defence_header": compute_defence_header(raw_text),
         "essence": None,
         "total_score": None,
         "archetype_tag": None,
@@ -3278,6 +3387,31 @@ def grade_item(raw_text, rules):
             sb0["total"], sb0.get("single_core_allowlist"), cfg.get("cuts"), sb0.get("paired_gate_block")
         )
         score_state["score_applied"] = bool(cfg.get("enabled") or score_state["explicit"])
+    # 거짓 양성 감사 3차: 베이스 방어 수치가 상위 베이스 대비 크게 낮으면
+    # 옵션 티어만으로 A/S에 오르지 못하게 한다(무기 DPS 상한과 같은 방식).
+    # 헤더 방어 수치가 없는 샘플은 판정하지 않는다. 비율 임계값(0.4/0.65)은
+    # 실거래 분포로 검증된 값이 아닌 보수적 추정이다.
+    defence_ratio = defence_base_ratio(
+        out.get("defence_header"), variant.get("top_bases") or []
+    )
+    if score_state is not None:
+        score_state["defence_base_ratio"] = defence_ratio
+    armour_classes = (cfg.get("armour_foundation") or {}).get("classes") or []
+    if score_state is not None and defence_ratio is not None and canonical in armour_classes:
+        if defence_ratio < 0.4:
+            score_state["caps"].append({
+                "code": "defence_base_low",
+                "max_grade": "B",
+                "label": "베이스 방어 수치 상위 베이스 대비 %s%% < 40%% → 최대 B 상한"
+                % _fmt_pts(defence_ratio * 100),
+            })
+        elif defence_ratio < 0.65:
+            score_state["caps"].append({
+                "code": "defence_base_mid",
+                "max_grade": "A",
+                "label": "베이스 방어 수치 상위 베이스 대비 %s%% < 65%% → 최대 A 상한"
+                % _fmt_pts(defence_ratio * 100),
+            })
 
     # --- 타락/분열 상태 (X 등급 덮어쓰기 폐기 → 작은 배지로만 분리, 분열은 제작 가능) ---
     blocked = bool(item.get("corrupted"))
@@ -3621,6 +3755,8 @@ def grade_item(raw_text, rules):
                     capnote += " (원소 저항 상한 적용: 원래 %s)" % _fmt_pts(c.get("uncapped_points", 0))
                 elif c.get("capped_by") == "defence_cap":
                     capnote += " (방어군 상한 적용: 감쇠 후 %s)" % _fmt_pts(c.get("uncapped_points", 0))
+                if c.get("roll_percentile") is not None:
+                    capnote += " (굴림 %d%%)" % round(float(c["roll_percentile"]) * 100)
                 if c["role"] == "support" and abs(c["credited"] - c["points"]) > 1e-9:
                     reasons.append(
                         "%s T%d [서포트] +%s → 인정 +%s%s"

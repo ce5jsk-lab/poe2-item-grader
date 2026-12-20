@@ -3683,5 +3683,41 @@ class FalsePositiveAuditTests(SlotAffixGateBase):
         self.assertEqual(res["item"]["sockets"], 2)
 
 
+class RollAndBaseDefenceAuditTests(SlotAffixGateBase):
+    """감사 3차: 티어 굴림값 노출 + 베이스 방어 수치 상한."""
+
+    def test_roll_percentile_distinguishes_tier_low_and_high(self):
+        low = self.grade("Bows", "Fanatic Bow", ["물리 피해 170% 증가"])
+        high = self.grade("Bows", "Fanatic Bow", ["물리 피해 179% 증가"])
+        def pct(res):
+            return [c["roll_percentile"] for c in res["score_contributions"]
+                    if c["family"] == "LocalPhysicalDamagePercent"][0]
+        self.assertEqual(pct(low), 0.0)
+        self.assertEqual(pct(high), 1.0)
+        # 확정 경계(T1 단독 30점)는 굴림값으로 흔들지 않는다
+        self.assertEqual(low["total_score"], high["total_score"])
+
+    def test_low_base_defence_caps_grade(self):
+        mods = ["생명력 최대치 +150", "화염 저항 +45%",
+                "냉기 저항 +45%", "번개 저항 +45%"]
+        text = self.make_item("Body Armours", "Rusted Cuirass", mods, requires="Level 76, 163 Str")
+        text = text.replace("Item Level: 82",
+                            "방어도: 80 (augmented)\n--------\nItem Level: 82")
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["defence_header"], {"armour": 80.0})
+        self.assertEqual(res["grade"], "B")
+        self.assertIn("defence_base_low", [c["code"] for c in res["score"]["caps"]])
+
+    def test_high_base_defence_not_capped(self):
+        mods = ["생명력 최대치 +150", "화염 저항 +45%",
+                "냉기 저항 +45%", "번개 저항 +45%"]
+        text = self.make_item("Body Armours", "Rusted Cuirass", mods, requires="Level 76, 163 Str")
+        text = text.replace("Item Level: 82",
+                            "방어도: 1200 (augmented)\n--------\nItem Level: 82")
+        res = G.grade_item(text, self.rules)
+        self.assertNotIn("defence_base_low", res["score"]["applied_caps"])
+        self.assertNotIn("defence_base_mid", res["score"]["applied_caps"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
