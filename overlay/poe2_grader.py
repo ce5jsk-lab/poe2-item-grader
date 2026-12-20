@@ -1148,6 +1148,28 @@ def _quality_floor_value(item):
     return None
 
 
+def _weapon_dps_floor_value(weapon_dps, category):
+    """무기 DPS 하한 대상이면 총 DPS를, 아니면 None을 반환한다.
+
+    감사 40차(거짓 음성): 헤더 무기 DPS는 낮은 DPS 상한(<120 B·
+    <200 A)에만 쓰이고 하한으로는 안 쓰여, 명시 옵션이 점수표에서
+    약하게 잡히는 무기(잡옵션만 남은 고베이스·퀄리티 무기 등)는
+    총 DPS 675여도 0점 C(버림)였다. 거래소에서는 DPS 구간 자체가
+    가격을 만드는 축이라(2026-12-20 실측: 활 400대 매물 15~30카오스,
+    500대 약 1신성), 물리 무기(weapon_phys) 총 DPS 400 이상은
+    명시 옵션 총점과 무관하게 시세 검색 후보(B)로 남긴다. 주문
+    무기(마법봉·지팡이·셉터)는 DPS가 가치가 아니므로 제외하고,
+    400 미만은 흔해서 기존대로 제외한다(후보 폭증 방지).
+    """
+    if category != "weapon_phys" or not weapon_dps:
+        return None
+    try:
+        total = float(weapon_dps.get("total") or 0)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return total if total >= 400 else None
+
+
 def _fractured_floor_lines(item, contributions):
     """분열로 고정된 코어/서포트 T1~T2 옵션 줄만 반환한다.
 
@@ -7636,6 +7658,7 @@ def grade_item(raw_text, rules):
         "socket_floor": None,
         "quality_floor": None,
         "implicit_floor": None,
+        "weapon_dps_floor": None,
         "item": {
             "item_class": item.get("item_class"),
             "rarity": item.get("rarity"),
@@ -8778,6 +8801,23 @@ def grade_item(raw_text, rules):
         actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
     if isinstance(out.get("score"), dict):
         out["score"]["fractured_floor"] = out["fractured_floor"]
+    # 감사 40차(거짓 음성): 물리 무기 총 DPS 400 이상은 명시 옵션
+    # 총점이 약해도 거래소 DPS 구간 가치가 있어 C(버림)로 내리지
+    # 않는다(_weapon_dps_floor_value 참조). 타락 등 제작 잠김
+    # 상태에서도 판매 가치는 남으므로 하한을 적용한다(행동 안내는
+    # 아래 blocked 분기 유지).
+    dps_floor = _weapon_dps_floor_value(
+        out.get("weapon_dps"), cls.get("category"))
+    out["weapon_dps_floor"] = dps_floor if grade == "C" else None
+    if out["weapon_dps_floor"]:
+        grade = "B"
+        reasons.append(
+            "무기 DPS 하한 적용: 총 DPS %s — DPS 구간 가치가 옵션 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % _fmt_pts(dps_floor)
+        )
+        actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    if isinstance(out.get("score"), dict):
+        out["score"]["weapon_dps_floor"] = out["weapon_dps_floor"]
     # 최종 하한으로 C→B가 된 경우 핵심 옵션을 최종 등급 기준으로 다시 뽑는다.
     # (C일 때는 희귀도 감사 예외만 표시하므로 그대로 두면 B인데 핵심이 비거나
     # 희귀도만 남아 오버레이·판정 사유가 실제 판정과 어긋난다.)
@@ -8817,6 +8857,7 @@ def grade_item(raw_text, rules):
     if out.get("quality_floor"): _why.append("퀄리티 하한")
     if out.get("implicit_floor"): _why.append("고정 속성 하한")
     if out.get("fractured_floor"): _why.append("분열 하한")
+    if out.get("weapon_dps_floor"): _why.append("무기 DPS 하한")
     _profile = out.get("evaluation_profile") or {}
     if _profile.get("group") and _profile.get("group") != "기본":
         _why.append("평가 프로필 %s 최고점" % _profile["group"])

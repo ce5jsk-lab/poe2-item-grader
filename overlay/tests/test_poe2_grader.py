@@ -8167,5 +8167,86 @@ class Audit39EnglishCommonImplicitTests(GraderTestBase):
             G._valuable_common_implicit_lines(["Has 2 Charm Slots"]), [])
 
 
+class Audit40WeaponDpsFloorTests(GraderTestBase):
+    """감사 40차(거짓 음성): 헤더 무기 DPS는 낮은 DPS 상한에만 쓰이고
+    하한으로는 안 쓰여, 명시 옵션이 점수표에서 약하게 잡히는 물리
+    무기는 총 DPS 675여도 0점 C(버림)였다. 거래소에서는 DPS 구간
+    자체가 가격 축이라(활 400대 매물 15~30카오스 실측) 물리 무기
+    총 DPS 400 이상은 B 하한으로 남긴다. 주문 무기 DPS와 400 미만은
+    기존대로 제외한다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _weapon(self, item_class, header, mods, extra=""):
+        lines = [
+            "아이템 종류: %s" % item_class, "희귀도: 희귀", "시험 무기",
+            "--------", header, "--------", "아이템 레벨: 82",
+            "--------", mods,
+        ]
+        if extra:
+            lines += ["--------", extra]
+        return G.grade_item("\n".join(lines), self.rules)
+
+    def test_high_dps_phys_weapon_floor_b(self):
+        res = self._weapon(
+            "활", "물리 피해: 300-600\n초당 공격 횟수: 1.50", "힘 +5")
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["weapon_dps_floor"], 675.0)
+        self.assertEqual(res["score"]["weapon_dps_floor"], 675.0)
+        self.assertIn("무기 DPS 하한", res["verdict_reason"])
+        # 쇠뇌·원소 DPS도 같은 하한, 영문 헤더도 동일.
+        res = self._weapon(
+            "쇠뇌", "물리 피해: 300-600\n초당 공격 횟수: 1.50", "힘 +5")
+        self.assertEqual(res["grade"], "B")
+        res = self._weapon(
+            "활", "원소 피해: 200-400 (화염)\n초당 공격 횟수: 1.50", "힘 +5")
+        self.assertEqual(res["grade"], "B")
+        res = G.grade_item(
+            "Item Class: Bows\nRarity: Rare\nTest Bow\n--------\n"
+            "Physical Damage: 300-600\nAttacks per Second: 1.50\n"
+            "--------\nItem Level: 82\n--------\n+5 to Strength",
+            self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["weapon_dps_floor"], 675.0)
+
+    def test_dps_floor_boundary_and_exclusions_still_c(self):
+        # 경계 400은 하한, 399와 고베이스+퀄리티 234는 기존대로 C.
+        res = self._weapon(
+            "활", "물리 피해: 200-600\n초당 공격 횟수: 1.00", "힘 +5")
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["weapon_dps_floor"], 400.0)
+        for header in (
+            "물리 피해: 198-600\n초당 공격 횟수: 1.00",
+            "퀄리티: +20%\n물리 피해: 120-240\n초당 공격 횟수: 1.30",
+        ):
+            res = self._weapon("활", header, "힘 +5")
+            self.assertEqual(res["grade"], "C", header)
+            self.assertIsNone(res["weapon_dps_floor"], header)
+        # 주문 무기(마법봉)는 DPS가 가치가 아니라 하한 제외.
+        res = self._weapon(
+            "마법봉", "물리 피해: 300-600\n초당 공격 횟수: 1.50", "힘 +5")
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["weapon_dps_floor"])
+
+    def test_dps_floor_corrupted_and_already_b(self):
+        # 타락(제작 잠김)도 판매 가치는 남아 하한 적용, 안내는 판매 전용.
+        res = self._weapon(
+            "활", "물리 피해: 300-600\n초당 공격 횟수: 1.50", "힘 +5",
+            extra="타락됨")
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["weapon_dps_floor"], 675.0)
+        self.assertTrue(any("판매/경매장 가치만 확인" in a
+                            for a in res["actions"]))
+        # 이미 B인 무기는 하한 기록 없이 그대로.
+        res = self._weapon(
+            "활", "물리 피해: 300-600\n초당 공격 횟수: 1.50",
+            "물리 피해 180% 증가")
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNone(res["weapon_dps_floor"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
