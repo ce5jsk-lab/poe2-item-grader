@@ -93,6 +93,14 @@ _FIELD_RE = {
 }
 _REQ_RE = re.compile(r"^\s*(?:Requires|요구\s*사항)\s*:\s*(.+)$", re.I)
 _SEP_RE = re.compile(r"^\s*-{2,}\s*$")
+# 미식별 상태 줄(감사 13차): `미식별`, `미식별 (등급 5)`, `Unidentified (Tier 5)` 등.
+# 옵션 줄이 아니라 상태 표시라 모드 매칭에서 빼고, 등급 판정에서는
+# "옵션 없음 = 0점 C(버림)"으로 묻지 않기 위한 플래그로 쓴다.
+_UNIDENTIFIED_RE = re.compile(
+    r"^\s*(?:미식별|Unidentified)(?:\s*아이템)?"
+    r"(?:\s*\(\s*(?:등급|티어|Tier)\s*(\d+)\s*\))?\s*$",
+    re.I,
+)
 
 RARITY_KO = {
     "normal": "normal",
@@ -405,6 +413,8 @@ def parse_item_text(text):
         "fractured": False,
         "sanctified": False,
         "mirrored": False,
+        "unidentified": False,
+        "unidentified_tier": None,
         "fractured_lines": [],
         "rune_lines": [],
         "enchant_lines": [],
@@ -475,6 +485,12 @@ def parse_item_text(text):
             continue
         if low in ("mirrored", "복제됨", "복제"):
             item["mirrored"] = True
+            continue
+        m_unid = _UNIDENTIFIED_RE.match(s)
+        if m_unid:
+            item["unidentified"] = True
+            if m_unid.group(1):
+                item["unidentified_tier"] = int(m_unid.group(1))
             continue
         if "fractured" in low or "분열" in s:
             # 모드 줄에 붙은 (fractured)/분열됨 주석이나 `{ 분열된 접두어 속성 부여 … }` 헤더.
@@ -567,6 +583,9 @@ def parse_item_text(text):
                 continue
             low = s.lower()
             if low in ("corrupted", "타락함", "타락", "타락됨", "fractured", "분열됨", "분열", "sanctified", "축성", "축성됨", "성화", "성화됨", "mirrored", "복제됨", "복제"):
+                continue
+            if _UNIDENTIFIED_RE.match(s):
+                # `미식별 (등급 5)`의 숫자가 옵션 줄로 새지 않게 한다(감사 13차).
                 continue
             hdr = parse_mod_header(s)
             if hdr is not None:
@@ -5965,6 +5984,8 @@ def grade_item(raw_text, rules):
             "fractured": item.get("fractured"),
             "sanctified": item.get("sanctified"),
             "mirrored": item.get("mirrored"),
+            "unidentified": bool(item.get("unidentified")),
+            "unidentified_tier": item.get("unidentified_tier"),
             "name": item.get("name"),
             "base": item.get("base"),
             "quality": item.get("quality"),
@@ -5982,6 +6003,42 @@ def grade_item(raw_text, rules):
     }
     if not item.get("item_class") or not item.get("rarity"):
         out["reasons"].append("PoE2 아이템 텍스트가 아닙니다 (Item Class / Rarity 없음)")
+        return out
+
+    # 감사 13차(거짓 음성): 미식별 아이템은 명시 옵션이 클립보드에 아예
+    # 없어서, 그대로 채점하면 전 부위·전용 판정(주얼 등) 모두 0점
+    # C(버림)가 된다. 옵션 가치는 "없음"이 아니라 "아직 모름"이므로
+    # 판정 불가로 분리해 B(보류) 하한을 적용하고 식별 후 재판정을 안내한다.
+    # 매직/희귀인데 옵션 줄이 하나도 없는 경우(복사 누락)도 같은 취급이다.
+    # 고유는 기존 고유 경로가 C로 내리지 않으므로 제외한다.
+    _unidentified = bool(item.get("unidentified"))
+    _no_mod_lines = item["rarity"] in ("magic", "rare") and not (
+        item.get("mod_lines") or []
+    )
+    if (_unidentified and item["rarity"] != "unique") or _no_mod_lines:
+        tier = item.get("unidentified_tier")
+        tier_txt = " (미식별 등급 %s)" % tier if tier else ""
+        why = (
+            "미식별 아이템%s — 명시 옵션을 확인할 수 없어 점수 판정 불가" % tier_txt
+            if _unidentified
+            else "매직/희귀인데 옵션 줄이 없음 — 미식별이거나 복사 누락 가능, 점수 판정 불가"
+        )
+        out["grade"] = "B"
+        out["grade_label"] = "애매·보류 (B) · %s" % (
+            "미식별" if _unidentified else "옵션 줄 없음"
+        )
+        out["indeterminate"] = True
+        out["indeterminate_reasons"] = [
+            "미식별" if _unidentified else "옵션 줄 없음"
+        ]
+        out["canonical_class"] = rules.canonical_class(item["item_class"])
+        out["reasons"].append(why + " — C(버림) 금지, B(보류) 하한")
+        out["actions"].append(
+            "식별 후 다시 복사해 재판정 (미식별 상태로 팔 거면 시세 별도 확인)"
+            if _unidentified
+            else "아이템 전체를 다시 복사해 재판정 (옵션 줄 포함 확인)"
+        )
+        out["verdict_reason"] = "B등급 · 판정 불가: %s" % out["indeterminate_reasons"][0]
         return out
 
     # 덫(Traps)·부적(Talismans): 기준표 미비 신규 클래스 → C로 뭉개지 말고 '판정 보류' 별도 상태

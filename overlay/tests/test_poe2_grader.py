@@ -5263,5 +5263,94 @@ class Audit12SupportNearMissTests(GraderTestBase):
                       [c["code"] for c in res["score"]["caps"]])
 
 
+class Audit13UnidentifiedTests(GraderTestBase):
+    """감사 13차: 미식별·옵션 줄 없음 거짓 음성.
+
+    미식별 아이템은 명시 옵션이 클립보드에 없어 그대로 채점하면
+    0점 C(버림)가 됐다(활·주얼 등 전 부위). 옵션 가치는 없음이
+    아니라 아직 모름이므로 판정 불가로 분리해 B 하한을 적용한다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def test_unidentified_rare_bow_not_c(self):
+        text = (
+            "아이템 종류: 활\n희귀도: 희귀\n광신도 활\n--------\n"
+            "아이템 레벨: 82\n--------\n미식별"
+        )
+        item = G.parse_item_text(text)
+        self.assertTrue(item["unidentified"])
+        self.assertEqual(item["mod_lines"], [])
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["indeterminate"])
+        self.assertEqual(res["indeterminate_reasons"], ["미식별"])
+        self.assertIsNone(res["total_score"])
+        self.assertTrue(any("식별 후" in a for a in res["actions"]))
+        self.assertNotIn("버림/상점행", res["actions"][0])
+        self.assertIn("미식별", G.format_result(res))
+
+    def test_unidentified_tier_parsed_and_not_a_mod_line(self):
+        # `미식별 (등급 5)`의 숫자가 옵션 줄로 새면 미해석으로 묻힌다.
+        for line, tier in (("미식별 (등급 5)", 5), ("Unidentified (Tier 4)", 4)):
+            text = (
+                "아이템 종류: 활\n희귀도: 희귀\n광신도 활\n--------\n"
+                "아이템 레벨: 82\n--------\n" + line
+            )
+            item = G.parse_item_text(text)
+            self.assertTrue(item["unidentified"], line)
+            self.assertEqual(item["unidentified_tier"], tier, line)
+            self.assertEqual(item["mod_lines"], [], line)
+            res = G.grade_item(text, self.rules)
+            self.assertEqual(res["grade"], "B", line)
+            self.assertEqual(res["item"]["unidentified_tier"], tier, line)
+            self.assertTrue(
+                any("미식별 등급 %d" % tier in r for r in res["reasons"]), line
+            )
+
+    def test_unidentified_magic_and_dedicated_jewel_not_c(self):
+        # 전용 판정(주얼) 경로로 새서 C가 되지 않아야 한다.
+        for text in (
+            "Item Class: Bows\nRarity: Magic\nFanatic Bow\n--------\n"
+            "Item Level: 82\n--------\nUnidentified",
+            "아이템 종류: 주얼\n희귀도: 희귀\n루비 주얼\n--------\n"
+            "아이템 레벨: 82\n--------\n미식별",
+        ):
+            res = G.grade_item(text, self.rules)
+            self.assertEqual(res["grade"], "B", text)
+            self.assertTrue(res["indeterminate"], text)
+
+    def test_rare_without_mod_lines_not_c(self):
+        # 미식별 표기가 없어도 매직/희귀에 옵션 줄이 없으면 복사 누락
+        # 가능성이 있어 0점 C로 버리지 않는다.
+        text = (
+            "아이템 종류: 활\n희귀도: 희귀\n시험 활\n광신도 활\n--------\n"
+            "아이템 레벨: 82"
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["indeterminate_reasons"], ["옵션 줄 없음"])
+        self.assertTrue(any("다시 복사" in a for a in res["actions"]))
+
+    def test_identified_rare_still_graded_normally(self):
+        # 옵션 줄이 있는 식별 완료 아이템은 기존 채점을 그대로 탄다.
+        text = self.build_item(
+            "Bows", "Rare", "Fanatic Bow", 82, ["민첩 +5"]
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertFalse(res.get("indeterminate"))
+
+    def test_unidentified_unique_keeps_unique_path(self):
+        text = (
+            "아이템 종류: 주얼\n희귀도: 고유\n루비 주얼\n--------\n"
+            "아이템 레벨: 82\n--------\n미식별"
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "고유")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
