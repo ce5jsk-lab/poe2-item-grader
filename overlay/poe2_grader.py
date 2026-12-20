@@ -4478,6 +4478,453 @@ def _grade_jewel(item, out, raw_text):
     return out
 
 
+# ---------------------------------------------------------------------------
+# 플라스크·호신부 판정 (2026-12-20 설계)
+# - 전용 컷 S80/A60/B35. 매직 전용이라 접두어·접미어 각 1칸만 채점한다.
+# - 접두어/접미어 코어 점수 T1 45 / T2 36 / T3 27 (이하 18/12/8/5/3).
+# - 퀄리티 보정: 퀄리티 1%당 +0.5점, 최대 +10점(퀄리티 20% 기준).
+# - 베이스 게이트: 궁극 플라스크만 상한 없음, 초월 A·거대급 B·그 이하 C 상한.
+#   호신부는 베이스 종류 자체가 용도라 알려진 베이스면 상한을 걸지 않는다.
+# - 고유 플라스크·호신부는 등급 대신 고유 배지로 분리한다.
+# ---------------------------------------------------------------------------
+FLASK_CHARM_CUTS = {"S": 80, "A": 60, "B": 35}
+FLASK_CHARM_TIER_POINTS = {1: 45, 2: 36, 3: 27, 4: 18, 5: 12, 6: 8, 7: 5, 8: 3}
+FLASK_CHARM_QUALITY_PER_POINT = 0.5
+FLASK_CHARM_QUALITY_BONUS_CAP = 10.0
+
+# (키워드들, 순위, 등급 상한 or None, 표시명) — 순위 9=궁극(최상위 베이스)
+_FLASK_BASE_TIERS = [
+    (("ultimate", "궁극"), 9, None, "궁극 플라스크"),
+    (("transcendent", "초월"), 8, "A", "초월 플라스크"),
+    (("gargantuan", "초대형"), 7, "B", "초대형 플라스크"),
+    (("colossal", "거대한"), 6, "B", "거대한 플라스크"),
+    (("giant", "거인"), 5, "C", "거인 플라스크"),
+    (("grand", "웅장"), 4, "C", "웅장한 플라스크"),
+    (("greater", "상급"), 3, "C", "상급 플라스크"),
+    (("medium", "중급"), 2, "C", "중급 플라스크"),
+    (("lesser", "하급"), 1, "C", "하급 플라스크"),
+]
+
+_CHARM_BASE_TYPES = [
+    ("thawing", "해동"), ("staunching", "지혈"), ("antidote", "해독"),
+    ("dousing", "소화"), ("grounding", "접지"), ("stone", "돌"),
+    ("silver", "은"), ("ruby", "루비"), ("sapphire", "사파이어"),
+    ("topaz", "토파즈"), ("amethyst", "자수정"), ("cleansing", "정화"),
+    ("golden", "황금"), ("granite", "화강암"), ("jade", "비취"),
+    ("stibnite", "휘안석"), ("sulphur", "유황"), ("basalt", "현무암"),
+    ("bismuth", "비스무트"), ("quartz", "석영"), ("aquamarine", "아쿠아마린"),
+]
+
+# (정규식, 접두/접미, 티어 하한값 목록(T1부터), 표시명, 고정 티어 or None)
+# 하한값은 1.0 옵션 티어 구간 하한이다. Ctrl+C에서는 수치로 티어를 역추정하고,
+# Ctrl+Alt+C 헤더 등급이 있으면 그 값을 우선한다.
+_FLASK_CHARM_MOD_PATTERNS = [
+    # --- 플라스크 접두어 ---
+    (r"회복량\s*(\d+(?:\.\d+)?)%\s*증가|(\d+(?:\.\d+)?)% increased amount recovered",
+     "prefix", [76, 71, 66, 61, 56, 51, 46, 41], "회복량 증가", None),
+    (r"회복 속도\s*(\d+(?:\.\d+)?)%\s*증가|(\d+(?:\.\d+)?)% increased recovery rate",
+     "prefix", [66, 61, 56, 51, 46, 41], "회복 속도 증가", None),
+    (r"낮은 (?:생명력|마나).*회복\D*(\d+(?:\.\d+)?)%|(\d+(?:\.\d+)?)% more recovery if used while on low (?:life|mana)",
+     "prefix", [91, 81, 71, 61, 51], "낮은 자원 회복 증폭", None),
+    (r"회복량의\s*(\d+(?:\.\d+)?)%를 즉시 회복|(\d+(?:\.\d+)?)% of recovery applied instantly",
+     "prefix", [28, 24, 20], "일부 즉시 회복", None),
+    (r"소환수.*생명력 회복의\s*(\d+(?:\.\d+)?)%|grants\s*(\d+(?:\.\d+)?)% of life recovery to minions",
+     "prefix", [75, 69, 63, 57, 51], "소환수 생명력 회복 부여", None),
+    (r"회복하는 (?:생명력|마나)\s*(\d+(?:\.\d+)?)%\s*증가|(\d+(?:\.\d+)?)% increased (?:life|mana) recovered",
+     "prefix", [93, 85, 77, 69, 61], "회복 자원 증가(대가형)", None),
+    (r"^즉시 회복$|^instant recovery$",
+     "prefix", [], "즉시 회복", 2),
+    # --- 호신부 접두어 ---
+    (r"사용 시 생명력\s*(\d+(?:\.\d+)?)\s*회복|recover\s*(\d+(?:\.\d+)?)\s*life when used",
+     "prefix", [285, 235, 185, 134, 96, 63, 35, 8], "사용 시 생명력 회복", None),
+    (r"사용 시 마나\s*(\d+(?:\.\d+)?)\s*회복|recover\s*(\d+(?:\.\d+)?)\s*mana when used",
+     "prefix", [230, 185, 150, 115, 80, 55, 33, 16], "사용 시 마나 회복", None),
+    (r"가호\s*(\d+(?:\.\d+)?)\s*(?:추가로\s*)?부여|(?:also\s+)?grants\s*(\d+(?:\.\d+)?)\s*guard",
+     "prefix", [355, 285, 220, 165, 110, 44], "가호 부여", None),
+    (r"지속시간\s*(\d+(?:\.\d+)?)%\s*증가|(\d+(?:\.\d+)?)% increased duration",
+     "prefix", [36, 31, 26, 21, 16], "지속시간 증가", None),
+    # --- 공통 접미어 (충전) ---
+    (r"충전 소모량\s*(\d+(?:\.\d+)?)%\s*감소|(\d+(?:\.\d+)?)% reduced charges per use",
+     "suffix", [30, 27, 24, 21, 18, 15], "충전 소모량 감소", None),
+    (r"최대 충전\D*(\d+(?:\.\d+)?)%\s*증가|(\d+(?:\.\d+)?)% increased maximum charges",
+     "suffix", [63, 55, 47, 39, 31, 23], "최대 충전 증가", None),
+    (r"충전(?:량| 획득량)?\s*(\d+(?:\.\d+)?)%\s*증가|(\d+(?:\.\d+)?)% increased charges gained",
+     "suffix", [63, 55, 47, 39, 31, 23], "충전량 증가", None),
+    (r"초당 충전\s*(\d+(?:\.\d+)?)|gains\s*(\d+(?:\.\d+)?)\s*charges per second",
+     "suffix", [0.25, 0.20, 0.15], "초당 충전 획득", None),
+    (r"적 처치 시 충전 획득 확률\s*(\d+(?:\.\d+)?)%|(\d+(?:\.\d+)?)% chance to gain a charge when you kill",
+     "suffix", [31, 26, 21], "처치 시 충전 획득 확률", None),
+]
+
+# 베이스 속성·대가형 접두어의 부속 줄이라 옵션으로 채점하지 않는 줄.
+_FLASK_CHARM_PROPERTY_PATTERNS = [
+    r"사용 시 충전\s*\d+\s*/\s*\d+\s*소모",
+    r"consumes\s*\d+\s*of\s*\d+\s*charges",
+    r"\d+(?:\.\d+)?초 동안 (?:생명력|마나)\s*\d+\s*회복",
+    r"recovers\s*\d+\s*(?:life|mana)\s*over\s*\d",
+    r"^지속시간\s*\d+(?:\.\d+)?초$",
+    r"^lasts\s*\d+(?:\.\d+)?\s*seconds?$",
+    r"사용 시 .*제거|used when you",
+    r"회복한 생명력의\s*\d+%.*마나.*제거|removes\s*\d+%\s*of life recovered from mana",
+    r"회복한 마나의\s*\d+%.*생명력.*제거|removes\s*\d+%\s*of mana recovered from life",
+    r"회복량\s*\d+% 감소$|\d+% reduced amount recovered$",
+    r"^요구 레벨|^requires level",
+]
+
+
+def _flask_charm_kind(item):
+    """('flask'|'charm'|None, variant) — 클래스 우선, 베이스명 보조."""
+    cls = normalize_text_ws(item.get("item_class") or "").lower()
+    names = " ".join(str(x or "") for x in (
+        item.get("base"), item.get("name")) + tuple(item.get("header_lines") or [])).lower()
+    if "호신부" in cls or "charm" in cls:
+        return "charm", "charm"
+    if "플라스크" in cls or "flask" in cls:
+        if "마나" in cls or "mana" in cls:
+            return "flask", "mana"
+        return "flask", "life"
+    if "호신부" in names or re.search(r"\bcharm\b", names):
+        return "charm", "charm"
+    if "플라스크" in names or re.search(r"\bflask\b", names):
+        return "flask", "mana" if ("마나" in names or "mana" in names) else "life"
+    return None, None
+
+
+def _is_flask_charm_item(item):
+    return _flask_charm_kind(item)[0] is not None
+
+
+def _flask_base_gate(item, kind):
+    """베이스 게이트: (순위, 등급 상한 or None, 표시명, 알려진 베이스 여부)."""
+    names = " ".join(str(x or "") for x in (
+        item.get("base"), item.get("name")) + tuple(item.get("header_lines") or [])).lower()
+    if kind == "charm":
+        for en, ko in _CHARM_BASE_TYPES:
+            if en in names or ko + " 호신부" in names:
+                return None, None, "%s 호신부" % ko, True
+        if "호신부" in names or "charm" in names:
+            return None, None, "호신부", True
+        return None, None, item.get("base"), False
+    for keywords, rank, cap, label in _FLASK_BASE_TIERS:
+        if any(k in names for k in keywords):
+            return rank, cap, label, True
+    return None, None, item.get("base"), False
+
+
+def _flask_charm_classify_mod(line, ranges=None, header_tier=None, header_affix=None):
+    """옵션 1줄 → 접두/접미·티어·점수. 베이스 속성이면 'property', 모르면 None."""
+    text = normalize_text_ws(clean_mod_line(line))
+    low = text.lower()
+    for rx in _FLASK_CHARM_PROPERTY_PATTERNS:
+        if re.search(rx, low, re.I):
+            return "property"
+    for rx, affix, thresholds, label, fixed_tier in _FLASK_CHARM_MOD_PATTERNS:
+        m = re.search(rx, low, re.I)
+        if not m:
+            continue
+        value = None
+        for g in m.groups():
+            if g is not None:
+                value = float(g)
+                break
+        if header_tier:
+            tier = min(8, max(1, int(header_tier)))
+        elif fixed_tier:
+            tier = fixed_tier
+        elif value is not None and thresholds:
+            tier = len(thresholds) + 1
+            for idx, lo in enumerate(thresholds):
+                if value >= lo:
+                    tier = idx + 1
+                    break
+            tier = min(8, tier)
+        else:
+            tier = 3
+        percentile = None
+        for r in ranges or []:
+            lo, hi, v = float(r["min"]), float(r["max"]), float(r["value"])
+            if hi > lo:
+                percentile = min(1.0, max(0.0, (v - lo) / (hi - lo)))
+                break
+        return {
+            "line": text,
+            "label": label,
+            "affix": header_affix if header_affix in ("prefix", "suffix") else affix,
+            "tier": tier,
+            "value": value,
+            "points": float(FLASK_CHARM_TIER_POINTS.get(tier, 3)),
+            "roll_percentile": (round(percentile, 4) if percentile is not None else None),
+        }
+    return None
+
+
+def _flask_charm_mod_entries(item):
+    """옵션 항목: Ctrl+Alt+C 그룹(티어·접두/접미 포함) 우선, 없으면 Ctrl+C 줄."""
+    groups = item.get("mod_groups") or []
+    if groups:
+        entries = []
+        for g in groups:
+            for ln, ranges in zip(g.get("lines") or [], g.get("ranges") or []):
+                entries.append({
+                    "line": ln, "ranges": ranges,
+                    "header_tier": g.get("tier"), "affix": g.get("affix"),
+                    "tags": g.get("tags") or [],
+                    "fractured": bool(g.get("fractured")),
+                })
+        return entries
+    return [
+        {"line": ln, "ranges": extract_inline_ranges(ln),
+         "header_tier": None, "affix": None, "tags": [], "fractured": False}
+        for ln in item.get("mod_lines") or []
+    ]
+
+
+def _grade_flask_charm(item, out, raw_text):
+    """플라스크·호신부 전용 판정. out 골격에 결과를 채워 반환한다."""
+    kind, variant = _flask_charm_kind(item)
+    rarity = item.get("rarity")
+    kind_ko = "호신부" if kind == "charm" else "플라스크"
+    out["canonical_class"] = "Charms" if kind == "charm" else (
+        "Mana Flasks" if variant == "mana" else "Life Flasks")
+    out["variant"] = variant
+    rank, base_cap, base_label, base_known = _flask_base_gate(item, kind)
+    quality = float(item.get("quality") or 0.0)
+    quality_bonus = round(min(quality, 20.0) * FLASK_CHARM_QUALITY_PER_POINT, 2)
+    if quality_bonus > FLASK_CHARM_QUALITY_BONUS_CAP:
+        quality_bonus = FLASK_CHARM_QUALITY_BONUS_CAP
+    out["flask_charm"] = {
+        "kind": kind,
+        "variant": variant,
+        "base": base_label,
+        "base_rank": rank,
+        "base_cap": base_cap,
+        "base_known": base_known,
+        "quality": quality,
+        "quality_bonus": quality_bonus,
+        "cuts": dict(FLASK_CHARM_CUTS),
+        "tier_points": dict(FLASK_CHARM_TIER_POINTS),
+    }
+    badges = []
+    if rarity == "unique":
+        badges.append("고유 %s" % kind_ko)
+        out["grade"] = "고유"
+        out["craft_badges"] = badges
+        out["grade_label"] = "고유 아이템 · " + " / ".join(badges)
+        out["reasons"] = ["고유 %s는 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인" % kind_ko]
+        out["actions"] = ["고유 창고 보관 / 시세 확인"]
+        out["verdict_reason"] = "고유 %s · %s" % (kind_ko, base_label or item.get("base") or "")
+        return out
+    if rarity not in ("normal", "magic", "rare"):
+        out["grade"] = "-"
+        out["grade_label"] = "판정 대상 아님"
+        out["craft_badges"] = badges
+        out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
+        return out
+
+    blocked = bool(item.get("corrupted") or item.get("sanctified") or item.get("mirrored"))
+    if item.get("corrupted"):
+        badges.append("타락(제작 불가)")
+    if item.get("fractured"):
+        badges.append("분열(고정%s)" % ("" if blocked else " · 제작 가능"))
+    if item.get("sanctified"):
+        badges.append("축성")
+    if item.get("mirrored"):
+        badges.append("복제(제작 불가)")
+    if rarity == "rare":
+        # 플라스크·호신부는 희귀 등급이 없어 표기 확인이 필요하다(버리지 않는다).
+        badges.append("희귀 표기 확인")
+
+    ilvl = item.get("item_level") or 0
+    if rarity == "normal":
+        # 제작 베이스 가치: 궁극 플라스크(iLvl 81+ 또는 퀄리티 20) / 호신부(iLvl 81+).
+        craft_base = False
+        if kind == "flask" and rank == 9 and (ilvl >= 81 or quality >= 20):
+            craft_base = True
+        if kind == "charm" and base_known and (ilvl >= 81 or quality >= 20):
+            craft_base = True
+        grade = "B" if craft_base else "C"
+        if base_cap and GRADE_RANK.get(grade, 0) > GRADE_RANK.get(base_cap, 0):
+            grade = base_cap
+        out["grade"] = grade
+        out["total_score"] = int(round(quality_bonus))
+        out["craft_badges"] = badges
+        base_grade_label = GRADE_LABELS_UI.get(grade, grade)
+        out["grade_label"] = ("%s · %s" % (base_grade_label, " / ".join(badges))) if badges else base_grade_label
+        out["reasons"] = [
+            "일반 등급 %s 베이스(%s, iLvl %s, 퀄리티 %s%%)%s" % (
+                kind_ko, base_label or item.get("base"), ilvl or "?",
+                _fmt_pts(quality),
+                " — 제작용 보관 가치" if craft_base else " — 패스 대상"),
+        ]
+        if base_cap:
+            out["reasons"].append("베이스 게이트: %s는 최대 %s등급" % (base_label, base_cap))
+        out["actions"] = ["제작 베이스 보관"] if craft_base else ["패스 — 버림/상점행"]
+        out["verdict_reason"] = "%s등급 · %s 베이스 %s" % (grade, kind_ko, base_label or item.get("base") or "")
+        out["score"] = {
+            "applied": True, "engine": "flask_charm", "total": out["total_score"],
+            "quality_bonus": quality_bonus, "base_cap": base_cap,
+            "cuts": dict(FLASK_CHARM_CUTS), "contributions": [],
+        }
+        return out
+
+    classified = []
+    unmatched = []
+    for e in _flask_charm_mod_entries(item):
+        c = _flask_charm_classify_mod(
+            e["line"], e.get("ranges"), e.get("header_tier"), e.get("affix"))
+        if c == "property":
+            continue
+        if c is None:
+            unmatched.append(normalize_text_ws(clean_mod_line(e["line"])))
+            continue
+        c.update({"tags": e.get("tags") or [], "header_tier": e.get("header_tier"),
+                  "fractured": bool(e.get("fractured"))})
+        classified.append(c)
+    out["unmatched_mods"] = unmatched
+    out["matches"] = [
+        {
+            "family": c["label"], "tier": c["tier"], "ilvl": item.get("item_level"),
+            "tier_text_kr": c["line"], "lines": [c["line"]],
+            "affix": c["affix"], "header_tier": c.get("header_tier"),
+            "tags": c.get("tags") or [], "fractured": c.get("fractured"),
+            "uncertain": False, "role": "core",
+            "roll_percentile": c.get("roll_percentile"),
+        }
+        for c in classified
+    ]
+
+    # 접두어·접미어 각 1칸만 채점한다(매직 전용 구조). 같은 칸이 여럿이면 최고점만.
+    contributions = []
+    prefix_points = 0.0
+    suffix_points = 0.0
+    for affix in ("prefix", "suffix"):
+        same = [c for c in classified if c["affix"] == affix]
+        same.sort(key=lambda c: -c["points"])
+        for idx, c in enumerate(same):
+            credited = c["points"] if idx == 0 else 0.0
+            if affix == "prefix":
+                prefix_points += credited
+            else:
+                suffix_points += credited
+            contributions.append({
+                **c, "family": c["label"], "role": "core" if idx == 0 else "dead",
+                "credited": credited, "lines": [c["line"]],
+                "slot_excluded": idx > 0,
+            })
+    mod_total = prefix_points + suffix_points
+    total_exact = mod_total + quality_bonus
+    total = int(round(total_exact))
+    grade = grade_from_total(total, FLASK_CHARM_CUTS)
+
+    affix_ko = {"prefix": "접두어", "suffix": "접미어"}
+    reasons = [
+        "%s 전용 컷 S%d/A%d/B%d · 총점 %d점 — 접두어 %s + 접미어 %s + 퀄리티 보정 %s (퀄리티 %s%%)"
+        % (kind_ko, FLASK_CHARM_CUTS["S"], FLASK_CHARM_CUTS["A"], FLASK_CHARM_CUTS["B"],
+           total, _fmt_pts(prefix_points), _fmt_pts(suffix_points),
+           _fmt_pts(quality_bonus), _fmt_pts(quality)),
+    ]
+    for c in contributions:
+        if c.get("slot_excluded"):
+            reasons.append("%s — %s 칸 초과라 합산 제외" % (c["line"], affix_ko[c["affix"]]))
+        else:
+            reasons.append("%s [%s T%d·코어] +%s" % (
+                c["line"], affix_ko[c["affix"]], c["tier"], _fmt_pts(c["credited"])))
+    if not classified:
+        reasons.append("유효 옵션 없음 — 퀄리티 보정만으로 판정")
+
+    caps = []
+    applied_caps = []
+    if base_cap:
+        caps.append({"code": "flask_base_gate", "grade": base_cap,
+                     "label": "베이스 게이트: %s는 최대 %s등급" % (base_label, base_cap)})
+        if GRADE_RANK.get(grade, 0) > GRADE_RANK.get(base_cap, 0):
+            grade = base_cap
+            applied_caps.append("flask_base_gate")
+            reasons.append(caps[-1]["label"] + " — 상한 적용")
+
+    indeterminate = []
+    if unmatched:
+        indeterminate.append("미등록·미해석 옵션")
+        reasons.append("미해석 옵션: " + " | ".join(unmatched))
+    if not base_known:
+        indeterminate.append("베이스 미확인")
+    if rarity == "rare":
+        indeterminate.append("희귀 표기 확인")
+    out["indeterminate"] = bool(indeterminate)
+    out["indeterminate_reasons"] = indeterminate
+    if grade == "C" and indeterminate and not blocked and base_cap != "C":
+        grade = "B"
+        reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림"
+                       % ", ".join(indeterminate))
+
+    key_opts = [
+        {"family": c["label"], "families": [c["label"]], "tier": c["tier"],
+         "role": "core", "credited": c["credited"],
+         "label": c["line"] if len(c["line"]) <= 24 else c["line"][:23] + "…",
+         "lines": [c["line"]]}
+        for c in sorted(
+            (x for x in contributions if float(x.get("credited") or 0) > 0),
+            key=lambda x: -float(x["credited"]))[:2]
+    ] if grade in ("S", "A", "B") else []
+    out["key_options"] = key_opts
+    out["key_summary"] = format_key_options(key_opts)
+    out["total_score"] = total
+    out["archetype_tag"] = kind_ko
+    out["score_contributions"] = contributions
+    out["score"] = {
+        "applied": True,
+        "engine": "flask_charm",
+        "total": total,
+        "total_exact": round(total_exact, 2),
+        "mod_total": round(mod_total, 2),
+        "core": round(mod_total, 2),
+        "support_raw": 0.0,
+        "support_credit": 0.0,
+        "prefix_points": round(prefix_points, 2),
+        "suffix_points": round(suffix_points, 2),
+        "quality": quality,
+        "quality_bonus": quality_bonus,
+        "base_rank": rank,
+        "base_cap": base_cap,
+        "base_known": base_known,
+        "base_grade": grade_from_total(total, FLASK_CHARM_CUTS),
+        "archetype": kind,
+        "archetype_tag": kind_ko,
+        "archetype_explicit": True,
+        "required_families": [],
+        "missing_required": [],
+        "caps": caps,
+        "applied_caps": applied_caps,
+        "cuts": dict(FLASK_CHARM_CUTS),
+        "slot_cuts": {out["canonical_class"]: dict(FLASK_CHARM_CUTS)},
+        "tier_points": dict(FLASK_CHARM_TIER_POINTS),
+        "contributions": contributions,
+        "key_options": key_opts,
+        "key_summary": out["key_summary"],
+    }
+    out["grade"] = grade
+    out["craft_badges"] = badges
+    base_grade_label = GRADE_LABELS_UI.get(grade, grade)
+    out["grade_label"] = ("%s · %s" % (base_grade_label, " / ".join(badges))) if badges else base_grade_label
+    out["verdict_reason"] = "%s등급 · 총점 %d점 · %s" % (
+        grade, total, out["key_summary"] or "핵심 없음")
+    if blocked:
+        out["blocked"] = True
+        lock_name = "타락" if item.get("corrupted") else ("축성" if item.get("sanctified") else "복제")
+        out["block_reason"] = "%s(제작 불가): 제작 화폐 적용 불가 — 판매/경매장 가치만 확인" % lock_name
+        out["reasons"] = [out["block_reason"]] + reasons
+        out["actions"] = ["%s(제작 불가) — 판매/경매장 가치만 확인" % lock_name]
+        return out
+    out["reasons"] = reasons
+    if grade in ("S", "A"):
+        out["actions"] = ["시세 검색 후보 — 시세 확인 후 판매/사용 판단"]
+    elif grade == "B":
+        out["actions"] = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    else:
+        out["actions"] = ["패스 — 버림/상점행"]
+    return out
+
+
 def grade_item(raw_text, rules):
     """PoE2 아이템 텍스트 → 판정 결과 dict."""
     item = parse_item_text(raw_text)
@@ -4552,6 +4999,10 @@ def grade_item(raw_text, rules):
     # 주얼은 전용 판정(전용 컷·의사 티어·아키타입 분리·오래된 잠정·고유/무궁한 배지).
     if _is_jewel_item(item):
         return _grade_jewel(item, out, raw_text)
+
+    # 플라스크·호신부는 전용 판정(전용 컷·접두/접미 코어·퀄리티 보정·베이스 게이트·고유 배지).
+    if _is_flask_charm_item(item):
+        return _grade_flask_charm(item, out, raw_text)
 
     # 고유/화폐/젬은 클래스 지원 여부와 무관하게 판정 대상 아님으로 먼저 가른다.
     # (고유 주얼·플라스크가 '지원하지 않는 종류 ?'로 뭉개지면 고유 창고행 안내를 놓친다. 감사 9차)

@@ -129,7 +129,7 @@ class ParseTests(GraderTestBase):
         self.assertIn("PhysicalDamage", fams)
 
     def test_unsupported_class(self):
-        text = self.build_item("Flask", "Rare", "Some Flask", 82, ["x 1"])
+        text = self.build_item("Relics", "Rare", "Some Relic", 82, ["x 1"])  # 플라스크는 전용 판정 대상
         res = G.grade_item(text, self.rules)
         self.assertEqual(res["grade"], "?")
 
@@ -4484,6 +4484,164 @@ class JewelGradingTests(GraderTestBase):
     def test_jewel_normal_base(self):
         self.assertEqual(self.jewel("다이아몬드", [], rarity="일반", name="다이아몬드")["grade"], "B")
         self.assertEqual(self.jewel("루비", [], rarity="일반", name="루비")["grade"], "C")
+
+
+class FlaskCharmGradingTests(GraderTestBase):
+    """플라스크·호신부 판정: 전용 컷·접두/접미 코어·퀄리티 보정·베이스 게이트·고유 배지."""
+
+    def flask(self, base="궁극의 생명력 플라스크", mods=(), rarity="매직",
+              quality=None, ilvl=83, item_class="생명력 플라스크", name=None):
+        lines = ["아이템 종류: %s" % item_class, "희귀도: %s" % rarity]
+        if name:
+            lines.append(name)
+        lines.append(base)
+        lines.append("--------")
+        if quality is not None:
+            lines.append("퀄리티: +%s%%" % quality)
+        lines += ["사용 시 충전 10/75 소모", "3초 동안 생명력 920 회복",
+                  "--------", "요구 레벨: 60", "--------",
+                  "아이템 레벨: %s" % ilvl, "--------"]
+        lines += list(mods)
+        return G.grade_item("\n".join(lines) + "\n", self.rules)
+
+    def charm(self, base="해동 호신부", mods=(), rarity="매직",
+              quality=None, ilvl=83, name=None):
+        lines = ["아이템 종류: 호신부", "희귀도: %s" % rarity]
+        if name:
+            lines.append(name)
+        lines.append(base)
+        lines.append("--------")
+        if quality is not None:
+            lines.append("퀄리티: +%s%%" % quality)
+        lines += ["지속시간 3초", "사용 시 충전 40/40 소모",
+                  "동결될 때 사용", "--------", "요구 레벨: 12", "--------",
+                  "아이템 레벨: %s" % ilvl, "--------"]
+        lines += list(mods)
+        return G.grade_item("\n".join(lines) + "\n", self.rules)
+
+    def test_flask_t1_prefix_suffix_s_and_cuts(self):
+        res = self.flask(mods=["회복량 78% 증가", "사용 시 충전 소모량 31% 감소"])
+        self.assertEqual(res["canonical_class"], "Life Flasks")
+        self.assertEqual(res["score"]["cuts"], {"S": 80, "A": 60, "B": 35})
+        self.assertEqual(res["score"]["prefix_points"], 45)
+        self.assertEqual(res["score"]["suffix_points"], 45)
+        self.assertEqual(res["total_score"], 90)
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_tier_points_t2_t3_and_b_cut(self):
+        # T2(36) + T3(27) = 63 → A, T3 단독 27 → C(B컷 35 미만), T1 단독 45 → B
+        res = self.flask(mods=["회복량 73% 증가", "충전 소모량 25% 감소"])
+        self.assertEqual([m["tier"] for m in res["matches"]], [2, 3])
+        self.assertEqual(res["total_score"], 63)
+        self.assertEqual(res["grade"], "A")
+        self.assertEqual(self.flask(mods=["회복량 68% 증가"])["grade"], "C")
+        self.assertEqual(self.flask(mods=["회복량 78% 증가"])["grade"], "B")
+
+    def test_quality_correction(self):
+        # T2+T3=63(A) + 퀄리티 20 보정 10 = 73, T1+T2=81 + 10 = 91
+        res = self.flask(mods=["회복량 73% 증가", "충전 소모량 25% 감소"], quality=20)
+        self.assertEqual(res["score"]["quality_bonus"], 10)
+        self.assertEqual(res["total_score"], 73)
+        # 퀄리티 보정이 컷을 넘는 경우: T2+T2=72 + 10 = 82 → S
+        res2 = self.flask(mods=["회복량 73% 증가", "충전 소모량 28% 감소"], quality=20)
+        self.assertEqual(res2["total_score"], 82)
+        self.assertEqual(res2["grade"], "S")
+        # 퀄리티 20 초과분은 보정 상한 10점에 걸린다.
+        res3 = self.flask(mods=["회복량 78% 증가"], quality=30)
+        self.assertEqual(res3["score"]["quality_bonus"], 10)
+
+    def test_base_gate_caps(self):
+        mods = ["회복량 78% 증가", "충전 소모량 31% 감소"]
+        self.assertEqual(self.flask(base="초월 생명력 플라스크", mods=mods)["grade"], "A")
+        garg = self.flask(base="초대형 생명력 플라스크", mods=mods)
+        self.assertEqual(garg["grade"], "B")
+        self.assertEqual(garg["score"]["applied_caps"], ["flask_base_gate"])
+        self.assertIn("베이스 게이트", " ".join(garg["reasons"]))
+        self.assertEqual(self.flask(base="거인 생명력 플라스크", mods=mods)["grade"], "C")
+        # 궁극 베이스는 상한 없음
+        self.assertIsNone(self.flask(mods=mods)["score"]["base_cap"])
+
+    def test_charm_prefix_suffix_and_english(self):
+        res = self.charm(mods=["사용 시 생명력 320 회복", "충전 소모량 31% 감소"], quality=20)
+        self.assertEqual(res["canonical_class"], "Charms")
+        self.assertEqual(res["total_score"], 100)
+        self.assertEqual(res["grade"], "S")
+        txt = (
+            "Item Class: Charms\nRarity: Magic\n"
+            "Evergreen Thawing Charm of the Chemist\n--------\n"
+            "Quality: +20%\nLasts 3 Seconds\nConsumes 40 of 40 Charges on use\n"
+            "Used when you become Frozen\n--------\nRequires Level 12\n--------\n"
+            "Item Level: 83\n--------\n"
+            "Recover 320 Life when Used\n31% reduced Charges per use\n"
+        )
+        res2 = G.grade_item(txt, self.rules)
+        self.assertEqual(res2["grade"], "S")
+        self.assertEqual(res2["unmatched_mods"], [])
+
+    def test_charm_duration_and_charge_suffixes(self):
+        res = self.charm(base="돌 호신부", mods=["지속시간 38% 증가", "초당 충전 0.25 획득"])
+        self.assertEqual([m["tier"] for m in res["matches"]], [1, 1])
+        self.assertEqual(res["grade"], "S")
+        res2 = self.charm(base="은 호신부", mods=["가호 400 부여", "충전량 65% 증가"])
+        self.assertEqual(res2["grade"], "S")
+
+    def test_unique_flask_charm_badges(self):
+        res = self.flask(rarity="고유", name="올로스의 결의",
+                         mods=["즉시 회복", "충전 소모량 31% 감소"])
+        self.assertEqual(res["grade"], "고유")
+        self.assertEqual(res["craft_badges"], ["고유 플라스크"])
+        res2 = self.charm(rarity="고유", name="빛나는 희망", mods=["동결 면역"])
+        self.assertEqual(res2["grade"], "고유")
+        self.assertEqual(res2["craft_badges"], ["고유 호신부"])
+        self.assertIn("고유 호신부", G.format_result(res2))
+
+    def test_normal_craft_base(self):
+        self.assertEqual(self.flask(rarity="일반", ilvl=83)["grade"], "B")
+        self.assertEqual(self.flask(rarity="일반", ilvl=60)["grade"], "C")
+        self.assertEqual(self.flask(rarity="일반", ilvl=60, quality=20)["grade"], "B")
+        self.assertEqual(self.charm(rarity="일반", ilvl=83)["grade"], "B")
+        self.assertEqual(self.charm(rarity="일반", ilvl=40)["grade"], "C")
+        # 하위 베이스 일반 등급은 제작 베이스로 보지 않는다.
+        self.assertEqual(
+            self.flask(base="거인 생명력 플라스크", rarity="일반", ilvl=83)["grade"], "C")
+
+    def test_unknown_mod_not_discarded(self):
+        res = self.flask(mods=["알 수 없는 신규 옵션 7% 증가"])
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["indeterminate"])
+        self.assertEqual(res["unmatched_mods"], ["알 수 없는 신규 옵션 7% 증가"])
+
+    def test_ctrl_alt_c_header_tier(self):
+        txt = (
+            "아이템 종류: 생명력 플라스크\n희귀도: 매직\n"
+            "포화된 궁극의 생명력 플라스크\n--------\n"
+            "퀄리티: +20%\n사용 시 충전 10/75 소모\n3초 동안 생명력 920 회복\n"
+            "--------\n아이템 레벨: 83\n--------\n"
+            "{ 접두어 속성 부여 \"포화된\" (등급: 1) }\n"
+            "회복량 78(76-80)% 증가\n"
+            "{ 접미어 속성 부여 \"화학자의\" (등급: 1) }\n"
+            "충전 소모량 31(30-32)% 감소\n"
+        )
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual([m["tier"] for m in res["matches"]], [1, 1])
+        self.assertEqual(res["total_score"], 100)
+        self.assertEqual(res["grade"], "S")
+
+    def test_same_affix_only_best_counts(self):
+        # 접두어 2줄이 들어와도 최고 1칸만 채점한다(매직 구조).
+        res = self.flask(mods=[
+            "회복량 78% 증가", "회복 속도 68% 증가", "충전 소모량 31% 감소"])
+        self.assertEqual(res["score"]["prefix_points"], 45)
+        self.assertEqual(res["total_score"], 90)
+        self.assertIn("칸 초과", " ".join(res["reasons"]))
+
+    def test_mana_flask_variant(self):
+        res = self.flask(base="궁극의 마나 플라스크", item_class="마나 플라스크",
+                         mods=["회복량 78% 증가", "충전량 65% 증가"])
+        self.assertEqual(res["canonical_class"], "Mana Flasks")
+        self.assertEqual(res["variant"], "mana")
+        self.assertEqual(res["grade"], "S")
 
 
 if __name__ == "__main__":
