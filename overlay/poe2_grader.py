@@ -548,13 +548,15 @@ def parse_item_text(text):
 
 
 def compute_total_resistances(item, include_runes=True):
-    """일반 옵션+인챈트(+룬) 줄의 저항 수치를 합산한다.
+    """일반 옵션+고정 속성+인챈트(+룬) 줄의 저항 수치를 합산한다.
 
     화면 표시용 `total_resistances` 는 기본값(include_runes=True)으로 룬까지 포함한 실전 수치다.
     저항 스택 보너스(resistance_stack_bonus) 임계치 계산은 반드시 include_runes=False 로 써서
-    **룬 제외 · 인챈트 포함**("일반/프랙처/데세크레이트/제작 + 인챈트") 기준으로 분리 계산한다.
+    **룬 제외 · 고정 속성·인챈트 포함** 기준으로 분리 계산한다. 베이스 고정 저항도
+    실제 저항합을 만드는 수치라 스택 임계치에 포함한다(감사 8차).
     최대 저항(maximum resistance)은 실제 저항 합에 넣지 않는다. 모든 원소 저항은
-    화염/냉기/번개에, 모든 저항은 카오스까지 각각 더한다.
+    화염/냉기/번개에, 모든 저항은 카오스까지 각각 더하고, 쌍저항
+    (`화염 및 냉기 저항 +16%`)은 두 속성에 각각 더한다.
     """
     totals = {"fire": 0.0, "cold": 0.0, "lightning": 0.0, "chaos": 0.0}
     lines = (
@@ -578,11 +580,31 @@ def compute_total_resistances(item, include_runes=True):
         r"모든 저항\s*([+-]?\d+(?:\.\d+)?)\s*%",
         r"([+-]?\d+(?:\.\d+)?)\s*%\s*to all Resistances",
     ]
+    # 쌍저항 고정 속성(쌍보석 반지 등): `화염 및 냉기 저항 +16%`는 단일 패턴이
+    # 뒤 속성만 잡아 앞 속성이 누락됐다. 두 속성을 함께 더하고 단일 패턴은 건너뛴다.
+    _res_ko = {"화염": "fire", "냉기": "cold", "번개": "lightning", "카오스": "chaos"}
+    _res_en = {"fire": "fire", "cold": "cold", "lightning": "lightning", "chaos": "chaos"}
+    dual_patterns = [
+        (r"(화염|냉기|번개|카오스) 및 (화염|냉기|번개|카오스) 저항\s*([+-]?\d+(?:\.\d+)?)\s*%", _res_ko),
+        (r"([+-]?\d+(?:\.\d+)?)\s*%\s*to (Fire|Cold|Lightning|Chaos) and (Fire|Cold|Lightning|Chaos) Resistances", _res_en),
+    ]
     for raw in lines:
         line = clean_mod_line(raw)
         # 결속됨: 접두는 저항 문구 탐색에 방해되지 않지만, 콜론 뒤 문구만 남긴다.
         if line.startswith("결속됨:"):
             line = line.split(":", 1)[1].strip()
+        dual_hit = False
+        for pat, name_map in dual_patterns:
+            for m in re.finditer(pat, line, re.I):
+                dual_hit = True
+                if name_map is _res_ko:
+                    first, second, value = m.group(1), m.group(2), m.group(3)
+                else:
+                    value, first, second = m.group(1), m.group(2).lower(), m.group(3).lower()
+                totals[name_map[first]] += float(value)
+                totals[name_map[second]] += float(value)
+        if dual_hit:
+            continue
         for key, pats in patterns.items():
             for pat in pats:
                 for m in re.finditer(pat, line, re.I):
@@ -901,7 +923,9 @@ def _compile_segment(text):
         parts.append(_NUMCAP)
         pos = m.end()
     parts.append(re.escape(norm[pos:]))
-    rx = re.compile("^" + "".join(parts) + "$")
+    # 영문 클립보드 표기는 poe2db 문구와 대소문자가 다를 수 있다
+    # (예: `30% increased Block Chance` vs 룰셋 `Block chance`). 감사 8차.
+    rx = re.compile("^" + "".join(parts) + "$", re.I)
 
     # T1 초과 허용용: 괄호 범위뿐 아니라 고정값 숫자(예: 이동 속도 35% 증가)도 캡처한다.
     # desecrated/축성 등으로 43%가 되면 고정값 T1 문구와 정확히 같지 않아도 T1 이상으로 본다.
@@ -925,7 +949,7 @@ def _compile_segment(text):
         above_parts.append(_NUMCAP)
         pos = m.end()
     above_parts.append(re.escape(norm[pos:]))
-    above_rx = re.compile("^" + "".join(above_parts) + "$") if above_ranges else None
+    above_rx = re.compile("^" + "".join(above_parts) + "$", re.I) if above_ranges else None
     return {
         "regex": rx,
         "ranges": ranges,
@@ -1784,7 +1808,7 @@ DEFAULT_SCORING = {
         "IncreasedPhysicalDamageReductionRatingPercent",
     ],
     # 저항 스택 채점(확정: 2026-12-19 셋톡 #253~#263, 카오스 분리 2026-12-19 주인님 승인):
-    # 룬 제외·인챈트 포함 **원소 저항 합계**(화염+냉기+번개) 기준 2단계 보너스.
+    # 룬 제외·고정 속성·인챈트 포함 **원소 저항 합계**(화염+냉기+번개) 기준 2단계 보너스.
     # 카오스는 상한 밖에서 티어 점수를 그대로 받으므로, 스택 총합에도 넣으면 같은 줄이
     # 이중으로 보상받는다. 임계치 140/160도 원소 3줄(45×3=135 일반, 47×3=141 경계) 기준으로
     # 잡힌 값이라 원소 합계로 분리한다.
@@ -2212,11 +2236,14 @@ _DEFENCE_HEADER_LABELS = {
     "방어도": "armour", "armour": "armour", "armor": "armour",
     "회피": "evasion", "evasion": "evasion",
     "에너지 보호막": "energy_shield", "energy shield": "energy_shield",
+    # 방패 막기 확률은 노출용으로 파싱하되 베이스 방어 비율에는 넣지 않는다
+    # (같은 클래스 상위 베이스는 막기 확률이 같아 비율을 희석만 한다). 감사 8차.
+    "막기 확률": "block_chance", "block chance": "block_chance",
 }
 
 
 def compute_defence_header(text):
-    """헤더 방어 수치(방어도/회피/에너지 보호막) 파싱. 없으면 None."""
+    """헤더 방어 수치(방어도/회피/에너지 보호막/막기 확률) 파싱. 없으면 None."""
     out = {}
     for raw in (text or "").replace("\r\n", "\n").split("\n"):
         ln = strip_annotation(raw).strip()
@@ -2247,13 +2274,15 @@ def defence_base_ratio(header, top_bases):
                 continue
             label, val = prop.split(":", 1)
             key = _DEFENCE_HEADER_LABELS.get(label.strip().lower())
-            if not key:
+            if not key or key == "block_chance":
                 continue
             m = re.search(r"\d+(?:\.\d+)?", val)
             if m:
                 refs[key] = max(refs.get(key, 0.0), float(m.group(0)))
     ratios = [
-        header[k] / refs[k] for k in header if refs.get(k, 0) > 0
+        header[k] / refs[k]
+        for k in header
+        if k != "block_chance" and refs.get(k, 0) > 0
     ]
     if not ratios:
         return None
@@ -2273,7 +2302,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     - 방어군(defence_families)은 최고 점수 1줄만 풀점수, 나머지 줄은 defence_decay(0.5x) 감쇠 후
       합산이 defence_cap(45)을 넘으면 최대잔여법으로 45에 맞춰 축소한다(defence_decay / defence_cap 기록).
       종류(ES/회피/방어도) 구분 없이 방어군 전체를 합산한다.
-    - 저항 스택 보너스(resistance_stack_bonus): resistance_totals(룬 제외·인챈트 포함 **원소** 저항 합계)가
+    - 저항 스택 보너스(resistance_stack_bonus): resistance_totals(룬 제외·고정 속성·인챈트 포함 **원소** 저항 합계)가
       임계치를 넘으면 2단계(+20)·1단계(+10) 보너스를 총점에 더한다. 룬·카오스는 제외하고 인챈트는 포함한다
       (카오스는 상한 밖 풀점수로 이미 보상받으므로 스택 총합에서 빼 이중 보상을 막는다).
     - T5 이하 코어는 줄마다 감쇠(100%→50%→25%…) + 합산 상한(기본 8점).
@@ -2566,7 +2595,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         resistance_cap["total"] = round(sum(r["points"] for r in res_recs), 4)
         resistance_cap["capped"] = capped_rows
 
-    # ②-d 저항 스택 보너스(확정 #253~#263, 카오스 분리): 룬 제외·인챈트 포함 **원소** 저항 합계 기준 2단계(+20/+10).
+    # ②-d 저항 스택 보너스(확정 #253~#263, 카오스 분리): 룬 제외·고정 속성·인챈트 포함 **원소** 저항 합계 기준 2단계(+20/+10).
     # 카오스는 상한 밖 풀점수를 받으므로 스택 총합에서 제외한다(이중 보상 방지).
     stack_cfg = cfg.get("resistance_stack_bonus") or {}
     if not isinstance(stack_cfg, dict):
@@ -3325,6 +3354,8 @@ KEY_OPTION_NAMES = {
     "Intelligence": ("지능", "flat"),
     "AllAttributes": ("모든 능력치", "flat"),
     "IncreasedShieldBlockPercentage": ("막기 확률", "pct"),
+    "AdditionalArrows": ("추가 투사체 초과 확률", "pct"),
+    "AdditionalArrowFlat": ("추가 화살", "flat"),
     "BaseLocalDefences": ("방어도", "flat"),
     "IncreasedEvasionRating": ("회피", "flat"),
     "EvasionRatingPercent": ("회피%", "pct"),
@@ -3518,7 +3549,13 @@ def key_options(contributions, limit=2, resistance_totals=None, rarity_only=Fals
         cand = _rarity_display_candidate(contributions, resistance_totals)
         return [cand] if cand else []
     recs = [c for c in (contributions or []) if float(c.get("credited") or 0) > 0]
-    if not recs:
+    # 감사 8차: 화살통 추가 화살은 확정 고득점에서 제외(기여 0)되지만
+    # EE2에서 먼저 켜야 할 옵션이라 핵심 표시에는 display_only로 얹는다.
+    provisional_recs = [
+        c for c in (contributions or [])
+        if c.get("slot_provisional") and int(c.get("tier", 99)) <= 2
+    ]
+    if not recs and not provisional_recs:
         return []
     elem_recs = [c for c in recs if c.get("family") in ELEMENTAL_RESISTANCE_FAMILIES]
     other_recs = [c for c in recs if c.get("family") not in ELEMENTAL_RESISTANCE_FAMILIES]
@@ -3567,6 +3604,15 @@ def key_options(contributions, limit=2, resistance_totals=None, rarity_only=Fals
         cand = _rarity_display_candidate(contributions, resistance_totals)
         if cand:
             out.append(cand)
+    if provisional_recs:
+        prov = _key_candidate(
+            min(provisional_recs, key=lambda c: int(c.get("tier", 99))),
+            resistance_totals,
+        )
+        prov["display_only"] = True
+        # 젬 레벨 1순위 규칙은 유지하고, 그 다음 자리에 추가 화살을 넣는다.
+        insert_at = 1 if out and _is_gem_lead(out[0]) else 0
+        out = (out[:insert_at] + [prov] + out[insert_at:])[:limit]
     return out
 
 
@@ -3620,6 +3666,7 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
         "slot_weight_floor": state.get("slot_weight_floor"),
         "unmatched_floor": state.get("unmatched_floor"),
         "implicit_floor": state.get("implicit_floor"),
+        "provisional_floor": state.get("provisional_floor"),
         "contributions": best["contributions"],
         "key_options": key_opts,
         "key_summary": format_key_options(key_opts),
@@ -3805,7 +3852,11 @@ def detect_craft_base(rarity, item, matches, unmatched, contributions=None, core
         for c in contributions:
             if c.get("role") != "core" or float(c.get("credited") or 0) <= 0:
                 continue
-            if int(c.get("tier", 99)) > 3 or c.get("family") in seen:
+            # 감사 8차: 스킬 레벨 두 줄(모든 주문+화염 주문)은 같은 패밀리라도
+            # 옵션 칸 2개를 차지하는 핵심 2개다. 패밀리 dedup에서 제외한다.
+            if int(c.get("tier", 99)) > 3:
+                continue
+            if c.get("family") != "IncreaseSocketedGemLevel" and c.get("family") in seen:
                 continue
             seen.add(c.get("family"))
             core_recs.append({"family": c.get("family"), "tier": int(c.get("tier", 0))})
@@ -4072,7 +4123,20 @@ def grade_item(raw_text, rules):
     if rarity == "normal":
         bases = variant.get("top_bases") or []
         is_top = _is_top_base(item, bases)
-        if is_top:
+        if is_top and ilvl_below:
+            # 감사 8차: 상위 베이스라도 핵심 T2가 열리는 아이템 레벨 미만이면
+            # 제작해도 상위 티어가 붙지 않아 보관 가치가 없다.
+            grade = "C"
+            reasons.append(
+                "상위 베이스이나 ilvl %s < 핵심 T2 컷 iLvl %s — 제작용 보관 가치 없음"
+                % (ilvl, cut_t2)
+            )
+            actions.append("패스 — 버림/상점행")
+        elif is_top and item.get("corrupted"):
+            grade = "B"
+            reasons.append("상위 엔드게임 베이스(일반 등급·타락): 제작 불가 — 판매 가치만 확인")
+            actions.append("타락(제작 불가) — 판매/경매장 가치만 확인")
+        elif is_top:
             grade = "B"
             reasons.append("상위 엔드게임 베이스(일반 등급): 에센스/매직 제작용 베이스로 보관 가치")
             actions.append("상위 베이스 보관(에센스/매직 제작용)")
@@ -4244,18 +4308,47 @@ def grade_item(raw_text, rules):
         # 점수는 그대로 두고 B(시세 검색 후보) 하한만 적용한다.
         score_state["unmatched_floor"] = None
         score_state["implicit_floor"] = None
+        score_state["provisional_floor"] = None
         valuable_unmatched = _valuable_unknown_lines(out.get("unmatched_mods") or unmatched)
         if grade == "C" and rarity in ("rare", "magic") and valuable_unmatched:
             grade = "B"
             score_state["unmatched_floor"] = valuable_unmatched
-        if grade == "C" and rarity in ("rare", "magic"):
+        if grade == "C" and rarity in ("rare", "magic") and not sb.get("paired_gate_block"):
+            # 감사 8차: 고정 속성 저항은 키워드(모든 원소/카오스)만으로 걸면
+            # 단일 저항 +25%·쌍저항 +16%×2·모든 저항 +10%가 C로 묻힌다.
+            # 고정 속성만의 저항 총합이 20% 이상이면 같은 하한을 적용한다.
+            # 막기 확률 고정 속성(육척봉·부적 베이스)도 같은 취급이다.
+            implicit_res_total = compute_total_resistances(
+                {"implicit_lines": item.get("implicit_lines") or []},
+                include_runes=False,
+            )["total"]
             valuable_implicit = [
                 ln for ln in (item.get("implicit_lines") or [])
-                if any(k in ln for k in ("추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력 +", "모든 원소 저항", "카오스 저항"))
+                if any(k in ln for k in ("추가 투사체", "스킬 슬롯", "호신부 슬롯 3", "정신력 +", "모든 원소 저항", "카오스 저항", "막기 확률"))
+                or ("저항" in ln and implicit_res_total >= 20)
             ]
             if valuable_implicit and sb["total"] >= 15:
                 grade = "B"
                 score_state["implicit_floor"] = valuable_implicit
+        if grade == "C" and rarity in ("rare", "magic") and not sb.get("paired_gate_block"):
+            # 감사 8차(화살통 추가 화살): 확정 고득점 제외 정책은 유지하되
+            # (점수 0·A/S 승격 없음), 가이드 필수 옵션인 추가 화살 T1이
+            # 단독이라는 이유로 C(버림)가 되지는 않게 B 하한만 적용한다.
+            # 초과 확률 T2는 다른 코어 점수(15점 이상)가 받쳐줄 때만 하한이다.
+            provisional_hits = [
+                c for c in (sb.get("contributions") or [])
+                if c.get("slot_provisional")
+                and (
+                    int(c.get("tier", 99)) == 1
+                    or (int(c.get("tier", 99)) == 2 and sb["total"] >= 15)
+                )
+            ]
+            if provisional_hits:
+                grade = "B"
+                score_state["provisional_floor"] = [
+                    {"family": c.get("family"), "tier": int(c.get("tier", 0))}
+                    for c in provisional_hits
+                ]
         tagtxt = (" (%s)" % sb["tag"]) if sb.get("tag") else ""
         reasons = [
             "점수제 총점 %d점%s — 코어 %s + 서포트 인정 %s (서포트 합 %s, 상한 코어×%s) · 컷 S%d/A%d/B%d"
@@ -4304,6 +4397,14 @@ def grade_item(raw_text, rules):
             reasons.append(
                 "고정 속성 하한 적용: %s — 베이스 고정 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
                 % " | ".join(score_state["implicit_floor"])
+            )
+        if score_state.get("provisional_floor"):
+            reasons.append(
+                "미확정 옵션 하한 적용: %s — 확정 고득점에서는 제외하되 C(버림) 금지, B(시세 검색 후보)로 올림"
+                % ", ".join(
+                    "%s T%d" % (family_display_name(x["family"]), x["tier"])
+                    for x in score_state["provisional_floor"]
+                )
             )
         if sb.get("paired_gate_block"):
             gb = sb["paired_gate_block"]
@@ -4378,7 +4479,7 @@ def grade_item(raw_text, rules):
             th = rsb.get("threshold") or {}
             el_ko = {"fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스"}
             reasons.append(
-                "저항 스택 보너스 +%d 적용 (%d단계): 룬 제외·인챈트 포함 원소 저항합 %s%% / 단일 최대 %s %s%% — 기준 원소합 %s%% 또는 단일 %s%%"
+                "저항 스택 보너스 +%d 적용 (%d단계): 룬 제외·고정 속성·인챈트 포함 원소 저항합 %s%% / 단일 최대 %s %s%% — 기준 원소합 %s%% 또는 단일 %s%%"
                 % (
                     int(rsb.get("bonus", 0)),
                     int(rsb.get("tier", 0)),
@@ -4512,7 +4613,7 @@ def grade_item(raw_text, rules):
                 stack_max_key = k
         el_ko = {"fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스"}
         reasons.append(
-            "총 저항합 %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 인챈트·룬 포함) · 스택 기준 원소합(룬 제외·인챈트 포함·카오스 제외) %s%% (단일 최대 %s %s%%)"
+            "총 저항합 %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 고정 속성·인챈트·룬 포함) · 스택 기준 원소합(룬 제외·고정 속성·인챈트 포함·카오스 제외) %s%% (단일 최대 %s %s%%)"
             % (
                 _fmt_pts(total_res.get("total")),
                 _fmt_pts(total_res.get("fire")),
@@ -5125,7 +5226,7 @@ def _format_score_lines(res):
         th = rsb_line.get("threshold") or {}
         el_ko = {"fire": "화염", "cold": "냉기", "lightning": "번개", "chaos": "카오스"}
         lines.append(
-            "저항 스택 보너스: +%d (%d단계 — 룬 제외·인챈트 포함 원소 저항합 %s%% / 단일 최대 %s %s%%; 기준 원소합 %s%% 또는 단일 %s%%)"
+            "저항 스택 보너스: +%d (%d단계 — 룬 제외·고정 속성·인챈트 포함 원소 저항합 %s%% / 단일 최대 %s %s%%; 기준 원소합 %s%% 또는 단일 %s%%)"
             % (
                 int(rsb_line.get("bonus", 0)),
                 int(rsb_line.get("tier", 0)),
@@ -5272,7 +5373,7 @@ def format_result(res):
     total_res = res.get("total_resistances") or {}
     if total_res.get("total"):
         lines.append(
-            "총 저항합: %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 인챈트·룬 포함)"
+            "총 저항합: %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s; 고정 속성·인챈트·룬 포함)"
             % (
                 _fmt_pts(total_res.get("total")),
                 _fmt_pts(total_res.get("fire")),
@@ -5284,7 +5385,7 @@ def format_result(res):
         stack_res = res.get("resistance_stack_totals") or {}
         if stack_res.get("elemental_total") is not None and stack_res.get("total") != total_res.get("total"):
             lines.append(
-                "스택 기준 원소 저항합(룬 제외·인챈트 포함·카오스 제외): %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s)"
+                "스택 기준 원소 저항합(룬 제외·고정 속성·인챈트 포함·카오스 제외): %s%% (화염 %s / 냉기 %s / 번개 %s / 카오스 %s)"
                 % (
                     _fmt_pts(stack_res.get("elemental_total")),
                     _fmt_pts(stack_res.get("fire")),

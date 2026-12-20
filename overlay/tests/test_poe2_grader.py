@@ -2056,7 +2056,7 @@ class RealWorldBootsFixturesTests(unittest.TestCase):
         formatted = G.format_result(res)
         self.assertIn("총 저항합: 186%", formatted)
         self.assertIn("인챈트: 냉기 저항 +69% (enchant)", formatted)
-        self.assertIn("스택 기준 원소 저항합(룬 제외·인챈트 포함·카오스 제외): 168%", formatted)
+        self.assertIn("스택 기준 원소 저항합(룬 제외·고정 속성·인챈트 포함·카오스 제외): 168%", formatted)
         self.assertIn("저항 스택 보너스: +20 (2단계", formatted)
         self.assertIn("76점 S", formatted)
 
@@ -2310,7 +2310,7 @@ class DefenceDecayAndResistanceStackTests(unittest.TestCase):
         self.assertEqual(res["grade"], "A")
         out = G.format_result(res)
         self.assertIn("총 저항합: 142%", out)
-        self.assertIn("스택 기준 원소 저항합(룬 제외·인챈트 포함·카오스 제외): 120%", out)
+        self.assertIn("스택 기준 원소 저항합(룬 제외·고정 속성·인챈트 포함·카오스 제외): 120%", out)
         # 같은 저항에 인챈트 20%를 더하면(룬 제외 140%) 1단계 +10 → 70점 S
         txt_ench = txt.replace("결속됨: 냉기 저항 +22% (rune)", "냉기 저항 +20% (enchant)")
         res2 = G.grade_item(txt_ench, self.rules)
@@ -3466,8 +3466,9 @@ class SlotAffixGateTests(SlotAffixGateBase):
         self.assertEqual(arrow["role"], "other")
         self.assertEqual(arrow["credited"], 0)
         self.assertEqual(arrow["score_excluded_reason"], "slot_provisional_high_score_excluded")
-        self.assertNotIn("AdditionalArrows", [o["family"] for o in res["key_options"]])
-        self.assertNotIn("추가 투사체", res["key_summary"])
+        # 감사 8차: 점수 제외는 유지하되 EE2 검색 힌트로 핵심 표시에는 얹는다.
+        self.assertIn("AdditionalArrows", [o["family"] for o in res["key_options"]])
+        self.assertIn("추가 투사체 초과 확률 +55%", res["key_summary"])
         self.assertTrue(any("미확정 고득점 제외" in r for r in res["reasons"]))
 
         # +2 차단: 상한 1 초과 → 그 줄만 제외, 나머지 유효 옵션 보존
@@ -3496,9 +3497,12 @@ class SlotAffixGateTests(SlotAffixGateBase):
             self.assertEqual(contrib["role"], "other")
             self.assertEqual(contrib["credited"], 0)
             self.assertEqual(res["total_score"], 0)
-            self.assertEqual(res["grade"], "C")
+            # 감사 8차: 확정 고득점·단독 S/A 승격은 없지만, 가이드 필수 옵션인
+            # 추가 화살 T1 단독을 C(버림)로 두지 않고 B 하한만 적용한다.
+            self.assertEqual(res["grade"], "B")
             self.assertIsNone((res.get("score") or {}).get("standalone_floor"))
-            self.assertEqual(res["key_options"], [])
+            self.assertIsNotNone((res.get("score") or {}).get("provisional_floor"))
+            self.assertEqual([o["family"] for o in res["key_options"]], [fam])
 
 
 # 대표 케이스 6건 (2026-12-20 투들스 정리 · 셰리 확정)
@@ -4111,6 +4115,152 @@ class Audit7Tests(SlotAffixGateBase):
         ])
         self.assertEqual(res["unmatched_mods"], [])
         self.assertEqual(res["grade"], "C")
+
+
+class Audit8Tests(SlotAffixGateBase):
+    """감사 8차: 정책 판단 보류 항목 5종.
+
+    고정 속성 저항 / 스킬 레벨 두 줄 / 일반 상위 베이스 /
+    화살통 추가 화살 / 방패 막기.
+    """
+
+    def _with_implicit(self, item_class, base, mods, implicit):
+        text = self.make_item(item_class, base, mods)
+        return text.replace(
+            "Item Level: 82", "%s (implicit)\n--------\nItem Level: 82" % implicit
+        )
+
+    # --- 고정 속성 저항 -------------------------------------------------
+    def test_dual_resistance_implicit_counts_both_elements(self):
+        # 쌍보석 반지 `화염 및 냉기 저항 +16%`는 앞 속성(화염)이 누락됐었다.
+        totals = G.compute_total_resistances(
+            {"implicit_lines": ["화염 및 냉기 저항 +16% (implicit)"]}
+        )
+        self.assertEqual(
+            (totals["fire"], totals["cold"], totals["elemental_total"]),
+            (16, 16, 32),
+        )
+        en = G.compute_total_resistances(
+            {"implicit_lines": ["+16% to Fire and Cold Resistances (implicit)"]}
+        )
+        self.assertEqual((en["fire"], en["cold"]), (16, 16))
+
+    def test_implicit_resistance_floor_covers_single_and_dual(self):
+        for implicit in (
+            "화염 저항 +25%",
+            "화염 및 냉기 저항 +16%",
+            "모든 저항 +10%",
+        ):
+            with self.subTest(implicit=implicit):
+                text = self._with_implicit(
+                    "Rings", "Prismatic Ring", ["생명력 최대치 +99"], implicit
+                )
+                res = G.grade_item(text, self.rules)
+                self.assertEqual(res["total_score"], 15)
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["score"]["implicit_floor"])
+
+    def test_small_implicit_resistance_no_floor(self):
+        # 고정 저항 총합 20% 미만은 기존 정책대로 하한 대상이 아니다.
+        text = self._with_implicit(
+            "Rings", "Prismatic Ring", ["생명력 최대치 +99"], "화염 저항 +10%"
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["score"]["implicit_floor"])
+
+    # --- 스킬 레벨 두 줄 -------------------------------------------------
+    def test_skill_level_two_lines_craft_base_core_count(self):
+        res = self.grade("Wands", "Runic Fork", [
+            "모든 주문 스킬 레벨 +3", "모든 화염 주문 스킬 레벨 +4",
+        ])
+        self.assertEqual(res["total_score"], 52)
+        self.assertIsNotNone(res["craft_base"])
+        # 같은 패밀리라도 옵션 칸 2개를 차지하는 핵심 2개다.
+        self.assertEqual(res["craft_base"]["core_count"], 2)
+        self.assertEqual(res["craft_base"]["empty_slots"], 4)
+
+    # --- 일반 상위 베이스 -------------------------------------------------
+    def _normal(self, base, ilvl, extra_mods=None):
+        lines = [
+            "Item Class: Bows", "Rarity: Normal", base, "--------",
+            "Requires: Level 76", "--------", "Item Level: %d" % ilvl,
+        ]
+        if extra_mods:
+            lines += ["--------"] + list(extra_mods)
+        return G.grade_item("\n".join(lines), self.rules)
+
+    def test_normal_top_base_low_ilvl_not_held(self):
+        # 상위 베이스라도 핵심 T2 컷(iLvl 75) 미만이면 제작 가치가 없다.
+        low = self._normal("Fanatic Bow", 40)
+        self.assertEqual(low["grade"], "C")
+        high = self._normal("Fanatic Bow", 82)
+        self.assertEqual(high["grade"], "B")
+
+    def test_normal_top_base_corrupted_no_craft_claim(self):
+        res = self._normal("Fanatic Bow", 82, ["Corrupted"])
+        self.assertTrue(res["blocked"])
+        self.assertNotIn("에센스/매직 제작용 베이스로 보관", " ".join(res["reasons"]))
+
+    # --- 화살통 추가 화살 -------------------------------------------------
+    def test_quiver_additional_arrow_t1_floor_not_high_score(self):
+        for mods, key in (
+            (["활 공격 시 화살 1개 추가 발사"], "추가 화살 +1"),
+            (["활 공격 시 추가 투사체를 발사할 초과 확률 +60%"], "추가 투사체 초과 확률 +60%"),
+        ):
+            with self.subTest(mods=mods):
+                res = self.grade("Quivers", "Visceral Quiver", mods)
+                # 확정 고득점 제외 유지: 점수 0, A/S 승격 없음. C(버림)만 막는다.
+                self.assertEqual(res["total_score"], 0)
+                self.assertEqual(res["grade"], "B")
+                self.assertIsNotNone(res["score"]["provisional_floor"])
+                self.assertEqual(res["key_summary"], key)
+
+    def test_quiver_additional_arrow_t2_alone_still_c(self):
+        res = self.grade("Quivers", "Visceral Quiver", [
+            "활 공격 시 추가 투사체를 발사할 초과 확률 +40%",
+        ])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["score"]["provisional_floor"])
+
+    def test_quiver_additional_arrow_key_option_with_gem(self):
+        res = self.grade("Quivers", "Visceral Quiver", [
+            "활 공격 시 화살 1개 추가 발사", "모든 투사체 스킬 레벨 +1",
+        ])
+        self.assertEqual(res["key_summary"], "투사체 젬 +1, 추가 화살 +1")
+
+    # --- 방패 막기 ---------------------------------------------------------
+    def test_shield_block_english_case_insensitive(self):
+        # 영문 클립보드 `Block Chance` vs 룰셋 `Block chance` 대소문자 차이.
+        res = self.grade("Tower Shields", "Tawhoan Tower Shield", [
+            "30% increased Block Chance",
+        ])
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["total_score"], 30)
+
+    def test_shield_block_header_exposed_not_in_base_ratio(self):
+        text = self.make_item("Tower Shields", "Tawhoan Tower Shield", [
+            "생명력 최대치 +199", "막기 확률 30% 증가",
+        ])
+        text = text.replace(
+            "Item Level: 82",
+            "막기 확률: 26%\n방어도: 80\n--------\nItem Level: 82",
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["defence_header"]["block_chance"], 26.0)
+        # 막기 확률 비율(26/26=1)이 섞이면 방어도 비율이 희석돼 상한이 풀린다.
+        self.assertIn("defence_base_low", res["score"]["applied_caps"])
+        self.assertEqual(res["grade"], "B")
+
+    def test_implicit_block_chance_floor(self):
+        text = self._with_implicit(
+            "Tower Shields", "Tawhoan Tower Shield",
+            ["생명력 최대치 +159"], "막기 확률 +18%",
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["score"]["implicit_floor"])
 
 
 if __name__ == "__main__":
