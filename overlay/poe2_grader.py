@@ -600,6 +600,72 @@ EXTRA_FAMILIES = {
 # EXTRA_FAMILIES 패밀리는 아키타입 core 목록에 없어도 코어로 채점한다.
 EXTRA_CORE_FAMILIES = {"AdditionalArrowFlat", "MinionDamageIncrease"}
 
+# ---------------------------------------------------------------------------
+# 슬롯 게이트(slot_affix_gate) — 2026-12-20 셰리·투들스 승인(1.0 슬롯별 가능 옵션)
+# 파서·채점 앞단에서 슬롯상 붙을 수 없는 옵션과 상한 초과 스킬 레벨 표기만 걸러낸다.
+#   - 상한은 필수 조건이 아니다: 상한 미달(+1, +2 등)은 탈락이 아니라 정상 티어·채점.
+#   - 무효 옵션은 그 옵션 1줄만 제외하고, 아이템의 나머지 유효 옵션은 그대로 채점한다.
+#   - 점수·감점 수치는 표본 대조 전 미확정이므로 여기서 새 숫자를 만들지 않는다.
+# ---------------------------------------------------------------------------
+SLOT_AFFIX_GATE_RULES = {
+    # 집중구: 1.0 에서 개별 속성 주문 스킬 레벨은 붙지 않는다.
+    # 유효 스킬 레벨은 `모든 주문 스킬 레벨 +1` 과 아마나무(모독) `모든 소환수 스킬 레벨 +1` 뿐(상한 +1).
+    "Foci": {
+        "label": "집중구",
+        "skill_level_caps": {"all_spell": 1, "minion": 1},
+        "exclude_other_skill_level_scopes": True,
+        "provisional_families": [],
+    },
+    # 마법봉: 모든 주문 스킬 레벨 최대 +3 / 특정 속성 주문 스킬 레벨 최대 +4.
+    "Wands": {
+        "label": "마법봉",
+        "skill_level_caps": {"all_spell": 3, "attribute_spell": 4},
+        "exclude_other_skill_level_scopes": False,
+        "provisional_families": [],
+    },
+    # 지팡이: 모든 주문 스킬 레벨 최대 +4 / 특정 속성 주문 스킬 레벨 최대 +5.
+    "Staves": {
+        "label": "지팡이",
+        "skill_level_caps": {"all_spell": 4, "attribute_spell": 5},
+        "exclude_other_skill_level_scopes": False,
+        "provisional_families": [],
+    },
+    # 화살통: 모든 투사체 스킬 레벨 최대 +1.
+    # 추가 화살 계열(초과 확률·추가 화살)은 옵션 자체는 인식하되, 얼음 화살 파편 적용 여부
+    # 충돌로 표본 대조 전까지 확정 고득점·단독 승격에서 제외한다(새 가중치 숫자를 만들지 않고
+    # 코어/서포트 채점과 standalone_s 승격에서 뺀다 → role "other", 기여 0).
+    "Quivers": {
+        "label": "화살통",
+        "skill_level_caps": {"projectile": 1},
+        "exclude_other_skill_level_scopes": False,
+        "provisional_families": ["AdditionalArrows", "AdditionalArrowFlat"],
+    },
+}
+
+# 슬롯 식별자(클래스 키·한국어·영문 별칭) → 정규 슬롯 키
+SLOT_AFFIX_GATE_ALIASES = {
+    "foci": "Foci", "focus": "Foci", "집중구": "Foci",
+    "wands": "Wands", "wand": "Wands", "마법봉": "Wands",
+    "staves": "Staves", "staff": "Staves", "지팡이": "Staves",
+    "quivers": "Quivers", "quiver": "Quivers", "화살통": "Quivers",
+}
+
+# 슬롯 게이트가 유효 옵션으로 허용하지만 룰셋 JSON 에 아직 없는 1.0 옵션 보완.
+# 아마나무(모독, ilvl 65) `모든 소환수 스킬 레벨 +1` — poe2db.tw/kr 1.0 원문 확인.
+# 가중치/점수는 기존 IncreaseSocketedGemLevel T1 체계를 그대로 쓰고 새 숫자를 만들지 않는다.
+SLOT_GATE_EXTRA_TIERS = {
+    "Foci": [
+        {
+            "family": "IncreaseSocketedGemLevel",
+            "gen": None,
+            "tier": 1,
+            "ilvl": 65,
+            "kr": "모든 소환수 스킬 레벨 +1",
+            "en": "+1 to Level of all Minion Skills",
+        },
+    ],
+}
+
 
 class Rules:
     def __init__(self, data):
@@ -741,6 +807,36 @@ class Rules:
                         ],
                     }
                 )
+        # 슬롯 게이트 승인 옵션 보완(모든 소환수 스킬 레벨 +1 등) — 이미 같은 티어가 있으면 건너뛴다.
+        for extra in SLOT_GATE_EXTRA_TIERS.get(canonical, []):
+            if any(
+                m["family"] == extra["family"] and m["kr_text"] == extra["kr"]
+                for m in matchers
+            ):
+                continue
+            kr_text = extra["kr"]
+            en_text = extra.get("en")
+            matchers.append(
+                {
+                    "family": extra["family"],
+                    "gen": extra.get("gen"),
+                    "tier": extra["tier"],
+                    "ilvl": extra["ilvl"],
+                    "weight": None,
+                    "kr_text": kr_text,
+                    "en_text": en_text,
+                    "segments": [
+                        {
+                            "kr": _compile_segment(kr_text),
+                            "kr_alts": [],
+                            "en": _compile_segment(en_text) if en_text else None,
+                            "text_kr": kr_text,
+                            "texts": [kr_text],
+                            "text_en": en_text,
+                        }
+                    ],
+                }
+            )
         self._matcher_cache[key] = matchers
         return matchers
 
@@ -960,6 +1056,168 @@ def _added_damage_band_crossing(singles, line_norm):
             if worse:
                 return min(worse, key=lambda m: m["tier"])
     return None
+
+
+def resolve_slot_affix_gate_slot(slot):
+    """슬롯 식별자(정규 키·한국어·영문) → SLOT_AFFIX_GATE_RULES 키(모르면 None)."""
+    if not slot:
+        return None
+    raw = normalize_text_ws(str(slot))
+    if raw in SLOT_AFFIX_GATE_RULES:
+        return raw
+    return SLOT_AFFIX_GATE_ALIASES.get(raw.lower() if raw.isascii() else raw)
+
+
+_KO_SKILL_LEVEL_LINE_RE = re.compile(
+    r"^모든\s*(?P<scope>.*?)\s*(?:스킬\s*(?:젬\s*)?레벨|젬\s*레벨)\s*\+\s*(?P<level>\d+)$"
+)
+_EN_SKILL_LEVEL_LINE_RE = re.compile(
+    r"^\+\s*(?P<level>\d+)\s+to\s+level\s+of\s+all\s+(?P<scope>.+?)\s+(?:skill\s+gems?|skills?)$",
+    re.I,
+)
+
+_SKILL_SCOPE_KO = {
+    "all_spell": "모든 주문 스킬",
+    "attribute_spell": "속성별 주문 스킬",
+    "minion": "모든 소환수 스킬",
+    "projectile": "모든 투사체 스킬",
+    "other": "기타 스킬",
+}
+
+
+def _skill_level_scope_kind(scope_text, lang):
+    s = normalize_text_ws(scope_text or "")
+    if lang == "ko":
+        if s == "주문":
+            return "all_spell"
+        if s.endswith("주문"):
+            return "attribute_spell"
+        if s == "소환수":
+            return "minion"
+        if s == "투사체":
+            return "projectile"
+        return "other"
+    low = s.lower()
+    if low == "spell":
+        return "all_spell"
+    if low.endswith(" spell"):
+        return "attribute_spell"
+    if low == "minion":
+        return "minion"
+    if low == "projectile":
+        return "projectile"
+    return "other"
+
+
+def parse_skill_level_option(line):
+    """스킬 레벨 옵션 1줄 → {scope, scope_text, level, lang} 또는 None.
+
+    예: `모든 주문 스킬 레벨 +1` → all_spell/+1,
+        `모든 화염 주문 스킬 레벨 +4` → attribute_spell/+4,
+        `모든 소환수 스킬 레벨 +1` → minion/+1,
+        `모든 투사체 스킬 레벨 +1` → projectile/+1.
+    """
+    norm = normalize_text_ws(clean_mod_line(line))
+    if not norm:
+        return None
+    m = _KO_SKILL_LEVEL_LINE_RE.match(norm)
+    if m:
+        scope_text = (m.group("scope") or "").strip()
+        return {
+            "lang": "ko",
+            "scope_text": scope_text,
+            "scope": _skill_level_scope_kind(scope_text, "ko"),
+            "level": int(m.group("level")),
+        }
+    m = _EN_SKILL_LEVEL_LINE_RE.match(norm)
+    if m:
+        scope_text = (m.group("scope") or "").strip()
+        return {
+            "lang": "en",
+            "scope_text": scope_text,
+            "scope": _skill_level_scope_kind(scope_text, "en"),
+            "level": int(m.group("level")),
+        }
+    return None
+
+
+def slot_affix_gate(slot, mod_lines, mod_line_meta=None):
+    """슬롯 게이트 — 파서·채점 앞단에서 붙을 수 없는 옵션·상한 초과 표기만 걸러낸다.
+
+    반환 dict:
+      enabled / slot / label : 게이트 적용 여부와 슬롯
+      kept_lines, kept_meta, kept_indices : 통과한 모드 줄(순서 유지)
+      excluded : 제외된 줄 레코드 [{line, reason, scope, scope_text, level, cap, label}]
+                 reason 은 `slot_incompatible`(슬롯상 붙을 수 없음) 또는
+                 `slot_cap_exceeded`(슬롯 상한 초과)
+      provisional_families : 옵션은 인식하되 확정 고득점·단독 승격에서 제외할 패밀리
+
+    상한 미달(+1, +2 등)은 탈락시키지 않고 그대로 통과시켜 정상 티어·채점으로 보낸다.
+    제외된 줄은 그 줄만 빠지고 나머지 유효 옵션은 그대로 남는다.
+    """
+    canonical = resolve_slot_affix_gate_slot(slot)
+    lines = list(mod_lines or [])
+    metas = list(mod_line_meta or [])
+    result = {
+        "enabled": False,
+        "slot": canonical,
+        "label": None,
+        "kept_lines": [],
+        "kept_meta": [],
+        "kept_indices": [],
+        "excluded": [],
+        "provisional_families": [],
+    }
+    rules = SLOT_AFFIX_GATE_RULES.get(canonical) if canonical else None
+    if not rules:
+        result["kept_lines"] = lines
+        result["kept_meta"] = metas[: len(lines)] if metas else []
+        result["kept_indices"] = list(range(len(lines)))
+        return result
+
+    result["enabled"] = True
+    result["label"] = rules.get("label") or canonical
+    result["provisional_families"] = list(rules.get("provisional_families") or [])
+    caps = rules.get("skill_level_caps") or {}
+    for i, raw in enumerate(lines):
+        parsed = parse_skill_level_option(raw)
+        excluded = None
+        if parsed:
+            scope = parsed["scope"]
+            level = parsed["level"]
+            scope_text = parsed["scope_text"] or scope
+            if scope in caps:
+                cap = int(caps[scope])
+                if level > cap:
+                    excluded = {
+                        "line": raw,
+                        "reason": "slot_cap_exceeded",
+                        "scope": scope,
+                        "scope_text": scope_text,
+                        "level": level,
+                        "cap": cap,
+                        "label": "%s %s 상한 +%d 초과(+%d) — 이 옵션만 제외"
+                        % (result["label"], _SKILL_SCOPE_KO.get(scope, scope_text), cap, level),
+                    }
+            elif rules.get("exclude_other_skill_level_scopes"):
+                excluded = {
+                    "line": raw,
+                    "reason": "slot_incompatible",
+                    "scope": scope,
+                    "scope_text": scope_text,
+                    "level": level,
+                    "cap": None,
+                    "label": "%s에는 '%s 스킬 레벨 +%d' 옵션이 붙을 수 없음 — 이 옵션만 제외"
+                    % (result["label"], scope_text, level),
+                }
+        if excluded is not None:
+            result["excluded"].append(excluded)
+            continue
+        result["kept_indices"].append(i)
+        result["kept_lines"].append(raw)
+        if i < len(metas):
+            result["kept_meta"].append(metas[i])
+    return result
 
 
 def match_mod_lines(rules, canonical, variant_slug, mod_lines, mod_groups=None, mod_line_meta=None):
@@ -1192,6 +1450,9 @@ def _combo_ok(combo, matched_by_family, max_tier):
 def _standalone_hit(standalone_list, matched_by_family):
     for s in standalone_list or []:
         m = matched_by_family.get(s["family"])
+        if m and m.get("slot_provisional"):
+            # 슬롯 게이트의 미확정 고득점 제외 패밀리는 단독 승격하지 않는다.
+            continue
         if m and m["tier"] <= int(s.get("tier", 1)):
             return s, m
     return None, None
@@ -1750,6 +2011,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
                 "crafted": bool(m.get("crafted")),
                 "desecrated": bool(m.get("desecrated")),
                 "fractured": bool(m.get("fractured")),
+                "slot_provisional": bool(m.get("slot_provisional")),
             }
         )
 
@@ -1761,6 +2023,12 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         fam = rec["family"]
         tier = rec["tier"]
         rec["weight"] = _weight(fam)
+        if rec.get("slot_provisional"):
+            # 슬롯 게이트가 "옵션은 인식하되 확정 고득점에서 제외"로 표시한 패밀리(화살통 추가 화살 계열).
+            # 새 가중치 숫자를 만들지 않고 코어/서포트 채점과 단독 승격에서만 뺀다(기록은 유지).
+            rec["role"] = "other"
+            rec["score_excluded_reason"] = "slot_provisional_high_score_excluded"
+            continue
         demoted = role_demotions.get(fam) == "support" and fam in core_set
         if fam in ALWAYS_DEAD_FAMILIES:
             rec["role"] = "dead"
@@ -2763,6 +3031,12 @@ def grade_item(raw_text, rules):
         "canonical_class": None,
         "variant": None,
         "ilvl_cut": None,
+        "slot_affix_gate": {
+            "enabled": False,
+            "slot": None,
+            "excluded": [],
+            "provisional_families": [],
+        },
     }
     if not item.get("item_class") or not item.get("rarity"):
         out["reasons"].append("PoE2 아이템 텍스트가 아닙니다 (Item Class / Rarity 없음)")
@@ -2806,14 +3080,39 @@ def grade_item(raw_text, rules):
         out["reasons"].append("판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity))
         return out
 
+    # 슬롯 게이트 — 파서·채점 앞단에서 슬롯상 붙을 수 없는 옵션·상한 초과 스킬 레벨만 걸러낸다.
+    gate = slot_affix_gate(canonical, item["mod_lines"], item.get("mod_line_meta"))
+    out["slot_affix_gate"] = {
+        "enabled": gate["enabled"],
+        "slot": gate["slot"],
+        "excluded": gate["excluded"],
+        "provisional_families": gate["provisional_families"],
+    }
+    gated_lines = gate["kept_lines"]
+    gated_meta = gate["kept_meta"]
+    gated_groups = item.get("mod_groups")
+    if gate["excluded"]:
+        excluded_lines = {ex.get("line") for ex in gate["excluded"]}
+        gated_groups = [
+            g
+            for g in (gated_groups or [])
+            if not any(ln in excluded_lines for ln in (g.get("lines") or []))
+        ]
     matches, unmatched = match_mod_lines(
         rules,
         canonical,
         variant_slug,
-        item["mod_lines"],
-        item.get("mod_groups"),
-        item.get("mod_line_meta"),
+        gated_lines,
+        gated_groups,
+        gated_meta,
     )
+    provisional = set(gate.get("provisional_families") or [])
+    if provisional:
+        for m in matches:
+            if m.get("family") in provisional:
+                # 옵션 자체는 인식·기록하되 확정 고득점(코어/서포트)과 단독 승격에서는 제외한다.
+                m["slot_provisional"] = True
+                m["high_score_excluded"] = True
     out["matches"] = matches
     out["unmatched_mods"] = unmatched
     out["uncertain"] = any(m.get("uncertain") for m in matches)
@@ -3238,6 +3537,16 @@ def grade_item(raw_text, rules):
                 _fmt_pts(stack_max_val),
             )
         )
+
+    # --- 슬롯 게이트 기록 (제외된 옵션 · 미확정 고득점 제외 옵션) ---
+    for ex in (out.get("slot_affix_gate") or {}).get("excluded") or []:
+        reasons.append("슬롯 게이트 제외: %s — %s" % (ex.get("line"), ex.get("label")))
+    for m in matches:
+        if m.get("slot_provisional"):
+            reasons.append(
+                "미확정 고득점 제외: %s T%d — 옵션은 인식되나 표본 대조 전 확정 고득점·단독 승격에서 제외"
+                % (family_display_name(m.get("family")), int(m.get("tier", 0)))
+            )
 
     # --- 타락/분열 배지 분리 (X 등급 덮어쓰기 없음 — 등급은 아이템 자체 가치 유지) ---
     out["grade"] = grade
@@ -3920,6 +4229,14 @@ def format_result(res):
             lines.append("  - %s T%d (iLvl %s) : %s%s" % (family_display_name(m["family"]), m["tier"], m["ilvl"], m["tier_text_kr"], suffix))
     if res.get("unmatched_mods"):
         lines.append("미해석 옵션: " + " | ".join(res["unmatched_mods"]))
+    gate = res.get("slot_affix_gate") or {}
+    if gate.get("excluded"):
+        lines.append(
+            "슬롯 게이트 제외: "
+            + " | ".join(
+                "%s (%s)" % (x.get("line"), x.get("label")) for x in gate.get("excluded") or []
+            )
+        )
     total_res = res.get("total_resistances") or {}
     if total_res.get("total"):
         lines.append(

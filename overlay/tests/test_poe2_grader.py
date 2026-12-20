@@ -2923,8 +2923,10 @@ class TradeSampleRegressionTests(GraderTestBase):
 
     def test_trade_sample_scores_after_family_weights(self):
         # 가치 가중치 반영 후 점수 고정(2026-12-20): 등급은 유지되고 점수만 소폭 조정된다.
-        # 활 B35→B33(흡수 서포트 가중치), 화살통 S82→S80(정확도 가중치),
-        # 갑옷 B66→B59(기절 한계치 서포트 강등·가중치 + 방어% 가중치).
+        # 활 B35→B33(흡수 서포트 가중치), 갑옷 B66→B59(기절 한계치 서포트 강등·가중치 + 방어% 가중치).
+        # 화살통은 슬롯 게이트 승인 조건("추가 화살 계열은 확정 고득점에서 제외") 반영으로
+        # `활 공격 시 화살 1개 추가 발사`(AdditionalArrowFlat)가 코어 30점·단독 승격에서 빠져
+        # S80 → B50이 된다(옵션 자체는 matches에 남고 role "other"·기여 0).
         cases = [
             ("Bows", "강풍의 연발 사격", "연발 사격 대궁", 67, "Level 58, 67 Dex",
              ["최대 퀄리티 +20%", "투사체 사거리 50% 감소", "물리 피해 21~31 추가",
@@ -2936,7 +2938,7 @@ class TradeSampleRegressionTests(GraderTestBase):
             ("Quivers", "명예의 바늘", "맹독성 화살통", 74, "Level 52",
              ["활 공격 시 화살 1개 추가 발사", "공격 속도 9% 증가",
               "명중 시 화염 피해 8~12 추가", "명중 시 냉기 피해 9~13 추가",
-              "명중 시 번개 피해 1~36 추가", "정확도 +234", "치명타 확률 20% 증가"], "S", 80),
+              "명중 시 번개 피해 1~36 추가", "정확도 +234", "치명타 확률 20% 증가"], "B", 50),
             ("Body Armours", "솔 장막", "그늘진 의복", 81, "Level 67, 67 Dex, 67 Int",
              ["지능과 동일한 정확도 획득", "회피 및 에너지 보호막 42% 증가",
               "생명력 최대치 +247", "화염 저항 +38%", "기절 한계치 +215",
@@ -3160,6 +3162,396 @@ class FamilyDisplayNameTests(unittest.TestCase):
             self.assertIn(ko, out)
         for en in ("CriticalStrikeMultiplier", "BaseLocalDefences", "IncreasedMana", "LightningResistance"):
             self.assertNotIn(en, out)
+
+
+# ---------------------------------------------------------------------------
+# 슬롯 게이트(slot_affix_gate) — 2026-12-20 셰리·투들스 승인
+# ---------------------------------------------------------------------------
+class SlotAffixGateBase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def make_item(self, item_class, base, mods, ilvl=82, requires="Level 76, 163 Int", rarity="Rare"):
+        lines = [
+            "Item Class: %s" % item_class,
+            "Rarity: %s" % rarity,
+            "슬롯 게이트 시험",
+            base,
+            "--------",
+            "Requires: %s" % requires,
+            "--------",
+            "Item Level: %d" % ilvl,
+            "--------",
+        ]
+        lines += list(mods)
+        return "\n".join(lines)
+
+    def grade(self, item_class, base, mods, **kw):
+        return G.grade_item(self.make_item(item_class, base, mods, **kw), self.rules)
+
+    @staticmethod
+    def excluded_by_line(res):
+        return {e["line"]: e for e in (res.get("slot_affix_gate") or {}).get("excluded") or []}
+
+    @staticmethod
+    def contrib(res):
+        return {c["family"]: c for c in (res.get("score_contributions") or [])}
+
+    @staticmethod
+    def matched_families(res):
+        return {m["family"] for m in (res.get("matches") or [])}
+
+
+class SlotAffixGateTests(SlotAffixGateBase):
+    """파서·채점 앞단 슬롯 게이트 — 실제 통과 assertion 테스트(대표 케이스 2·3 포함)."""
+
+    def test_slot_gate_policy_config_matches_approval(self):
+        rules = G.SLOT_AFFIX_GATE_RULES
+        self.assertEqual(rules["Foci"]["skill_level_caps"], {"all_spell": 1, "minion": 1})
+        self.assertTrue(rules["Foci"]["exclude_other_skill_level_scopes"])
+        self.assertEqual(rules["Wands"]["skill_level_caps"], {"all_spell": 3, "attribute_spell": 4})
+        self.assertEqual(rules["Staves"]["skill_level_caps"], {"all_spell": 4, "attribute_spell": 5})
+        self.assertEqual(rules["Quivers"]["skill_level_caps"], {"projectile": 1})
+        self.assertEqual(
+            set(rules["Quivers"]["provisional_families"]), {"AdditionalArrows", "AdditionalArrowFlat"}
+        )
+
+    def test_slot_gate_direct_api_aliases_and_english(self):
+        # 한국어 슬롯명 별칭도 같은 게이트로 연결된다
+        gate = G.slot_affix_gate(
+            "집중구",
+            ["모든 화염 주문 스킬 레벨 +1", "모든 주문 스킬 레벨 +1", "시전 속도 26% 증가"],
+        )
+        self.assertTrue(gate["enabled"])
+        self.assertEqual(gate["slot"], "Foci")
+        self.assertEqual([e["line"] for e in gate["excluded"]], ["모든 화염 주문 스킬 레벨 +1"])
+        self.assertEqual(gate["kept_lines"], ["모든 주문 스킬 레벨 +1", "시전 속도 26% 증가"])
+        self.assertEqual(len(gate["kept_meta"]), 0)
+        # 슬롯 게이트 대상이 아닌 클래스는 줄을 그대로 통과시킨다
+        plain = G.slot_affix_gate("Bows", ["모든 투사체 스킬 레벨 +2"])
+        self.assertFalse(plain["enabled"])
+        self.assertEqual(plain["kept_lines"], ["모든 투사체 스킬 레벨 +2"])
+        self.assertEqual(plain["excluded"], [])
+        # 영문 표기도 같은 스코프로 해석한다
+        self.assertEqual(G.parse_skill_level_option("+1 to Level of all Spell Skills")["scope"], "all_spell")
+        self.assertEqual(G.parse_skill_level_option("+4 to Level of all Fire Spell Skills")["scope"], "attribute_spell")
+        self.assertEqual(G.parse_skill_level_option("+1 to Level of all Minion Skills")["scope"], "minion")
+        self.assertEqual(G.parse_skill_level_option("+1 to Level of all Projectile Skills")["scope"], "projectile")
+        # 메타(desecrated 등)도 제외되지 않고 유지된다
+        meta = [{"desecrated": False}, {"desecrated": True}, {"desecrated": False}]
+        gate2 = G.slot_affix_gate(
+            "Foci", ["모든 화염 주문 스킬 레벨 +1", "모든 소환수 스킬 레벨 +1", "시전 속도 26% 증가"], meta
+        )
+        self.assertEqual(gate2["kept_meta"], [{"desecrated": True}, {"desecrated": False}])
+
+    def test_foci_attribute_spell_level_excluded_and_other_options_kept(self):
+        """대표 케이스 2(게이트 부분): 집중구 속성별 주문 레벨은 그 줄만 제외, 나머지 유효 옵션 보존."""
+        mods = [
+            "모든 화염 주문 스킬 레벨 +1",
+            "시전 속도 26% 증가",
+            "에너지 보호막 최대치 +85",
+            "번개 저항 +38%",
+        ]
+        res = self.grade("Foci", "Tasalian Focus", mods)
+        excluded = self.excluded_by_line(res)
+        ex = excluded["모든 화염 주문 스킬 레벨 +1"]
+        self.assertEqual(ex["reason"], "slot_incompatible")
+        self.assertEqual(ex["scope"], "attribute_spell")
+        self.assertEqual(ex["level"], 1)
+        self.assertIsNone(ex["cap"])
+        self.assertNotIn("모든 화염 주문 스킬 레벨 +1", res["unmatched_mods"])
+        self.assertNotIn("IncreaseSocketedGemLevel", self.matched_families(res))
+        # 나머지 유효 옵션은 통째로 버리지 않고 정상 채점한다
+        c = self.contrib(res)
+        for fam in ("IncreasedCastSpeed", "BaseLocalDefences", "LightningResistance"):
+            self.assertIn(fam, c)
+            self.assertGreater(c[fam]["credited"], 0)
+        self.assertNotEqual(res["grade"], "C")
+        self.assertIn("슬롯 게이트 제외", G.format_result(res))
+        # 무효 줄만 뺀 것과 점수·등급이 같아야 한다(그 옵션만 제외, 나머지 보존)
+        base = self.grade("Foci", "Tasalian Focus", mods[1:])
+        self.assertEqual(res["total_score"], base["total_score"])
+        self.assertEqual(res["grade"], base["grade"])
+
+    def test_foci_attribute_spell_level_all_attributes_excluded(self):
+        lines = ["모든 %s 주문 스킬 레벨 +1" % el for el in ("화염", "냉기", "번개", "카오스", "물리")]
+        gate = G.slot_affix_gate("Foci", lines)
+        self.assertEqual(len(gate["excluded"]), 5)
+        self.assertTrue(all(e["reason"] == "slot_incompatible" for e in gate["excluded"]))
+        self.assertEqual(gate["kept_lines"], [])
+        # 상위 수치여도 속성별이면 집중구에서는 무효(상한 게이트 이전에 슬롯 무효)
+        gate_hi = G.slot_affix_gate("Foci", ["모든 카오스 주문 스킬 레벨 +4"])
+        self.assertEqual(gate_hi["excluded"][0]["reason"], "slot_incompatible")
+
+    def test_foci_all_spell_and_minion_plus_one_allowed_cap_one(self):
+        """대표 케이스 2(허용 부분): 모든 주문 +1 / 아마나무 모든 소환수 +1만 허용, +2는 상한 초과."""
+        other = ["시전 속도 26% 증가", "에너지 보호막 최대치 +85", "번개 저항 +38%"]
+        for line, expect_key in (
+            ("모든 주문 스킬 레벨 +1", "모든 주문 젬 +1"),
+            ("모든 소환수 스킬 레벨 +1", "소환수 젬 +1"),
+        ):
+            res = self.grade("Foci", "Tasalian Focus", [line] + other)
+            self.assertEqual(res["slot_affix_gate"]["excluded"], [])
+            self.assertNotIn(line, res["unmatched_mods"])
+            self.assertIn("IncreaseSocketedGemLevel", self.matched_families(res))
+            c = self.contrib(res)["IncreaseSocketedGemLevel"]
+            self.assertEqual(c["tier"], 1)
+            self.assertEqual(c["role"], "core")
+            self.assertGreater(c["credited"], 0)
+            self.assertIn(expect_key, res["key_summary"])
+            self.assertIn(res["grade"], ("S", "A"))
+        # +1 초과 표기는 상한 게이트에서 제외되고 나머지 옵션은 보존된다
+        for line in ("모든 주문 스킬 레벨 +2", "모든 소환수 스킬 레벨 +2"):
+            res = self.grade("Foci", "Tasalian Focus", [line] + other)
+            ex = self.excluded_by_line(res)[line]
+            self.assertEqual(ex["reason"], "slot_cap_exceeded")
+            self.assertEqual(ex["cap"], 1)
+            self.assertEqual(ex["level"], 2)
+            self.assertNotIn("IncreaseSocketedGemLevel", self.matched_families(res))
+            c = self.contrib(res)
+            for fam in ("IncreasedCastSpeed", "BaseLocalDefences", "LightningResistance"):
+                self.assertIn(fam, c)
+                self.assertGreater(c[fam]["credited"], 0)
+
+    def test_wands_skill_level_caps_and_below_cap_normal(self):
+        other = ["시전 속도 28% 증가", "주문 치명타 명중 확률 60% 증가", "주문 피해 50% 증폭"]
+        # 상한 이하: 모든 주문 +3 (T2), 특정 속성 +4 (T1), 미달 +1/+2도 정상 티어·채점
+        for line, expect_tier in (
+            ("모든 주문 스킬 레벨 +3", 2),
+            ("모든 화염 주문 스킬 레벨 +4", 1),
+            ("모든 주문 스킬 레벨 +1", 6),
+            ("모든 주문 스킬 레벨 +2", 4),
+            ("모든 냉기 주문 스킬 레벨 +2", 5),
+        ):
+            res = self.grade("Wands", "Attuned Wand", [line] + other)
+            self.assertEqual(res["slot_affix_gate"]["excluded"], [], line)
+            self.assertIn("IncreaseSocketedGemLevel", self.matched_families(res), line)
+            c = self.contrib(res)["IncreaseSocketedGemLevel"]
+            self.assertEqual(c["tier"], expect_tier, line)
+            self.assertGreater(c["credited"], 0, line)
+        # 상한 초과: 모든 주문 +4(상한 3), 특정 속성 +5(상한 4) → 그 줄만 제외
+        for line, cap, level in (
+            ("모든 주문 스킬 레벨 +4", 3, 4),
+            ("모든 화염 주문 스킬 레벨 +5", 4, 5),
+        ):
+            res = self.grade("Wands", "Attuned Wand", [line] + other)
+            ex = self.excluded_by_line(res)[line]
+            self.assertEqual(ex["reason"], "slot_cap_exceeded")
+            self.assertEqual((ex["cap"], ex["level"]), (cap, level))
+            self.assertNotIn("IncreaseSocketedGemLevel", self.matched_families(res))
+            self.assertNotIn(line, res["unmatched_mods"])
+            c = self.contrib(res)
+            for fam in ("IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease", "WeaponCasterDamagePrefix"):
+                self.assertIn(fam, c)
+                self.assertGreater(c[fam]["credited"], 0)
+            base = self.grade("Wands", "Attuned Wand", other)
+            self.assertEqual(res["total_score"], base["total_score"])
+
+    def test_staves_skill_level_caps(self):
+        other = ["시전 속도 43% 증가", "주문 치명타 명중 확률 90% 증가", "주문 피해 88% 증폭"]
+        # 상한 이하 허용: 모든 주문 +4, 특정 속성 +5, 미달 +2/+3도 정상
+        for line, expect_tier in (
+            ("모든 주문 스킬 레벨 +4", 1),
+            ("모든 번개 주문 스킬 레벨 +5", 1),
+            ("모든 주문 스킬 레벨 +2", 4),
+            ("모든 냉기 주문 스킬 레벨 +3", 3),
+        ):
+            res = self.grade("Staves", "Primitive Staff", [line] + other)
+            self.assertEqual(res["slot_affix_gate"]["excluded"], [], line)
+            self.assertIn("IncreaseSocketedGemLevel", self.matched_families(res), line)
+            c = self.contrib(res)["IncreaseSocketedGemLevel"]
+            self.assertEqual(c["tier"], expect_tier, line)
+            self.assertGreater(c["credited"], 0, line)
+        # 상한 초과: 모든 주문 +5(상한 4), 특정 속성 +6(상한 5)
+        for line, cap, level in (
+            ("모든 주문 스킬 레벨 +5", 4, 5),
+            ("모든 화염 주문 스킬 레벨 +6", 5, 6),
+        ):
+            res = self.grade("Staves", "Primitive Staff", [line] + other)
+            ex = self.excluded_by_line(res)[line]
+            self.assertEqual(ex["reason"], "slot_cap_exceeded")
+            self.assertEqual((ex["cap"], ex["level"]), (cap, level))
+            self.assertNotIn("IncreaseSocketedGemLevel", self.matched_families(res))
+            c = self.contrib(res)
+            for fam in ("IncreasedCastSpeed", "SpellCriticalStrikeChanceIncrease", "WeaponCasterDamagePrefix"):
+                self.assertIn(fam, c)
+                self.assertGreater(c[fam]["credited"], 0)
+            base = self.grade("Staves", "Primitive Staff", other)
+            self.assertEqual(res["total_score"], base["total_score"])
+
+    def test_quivers_projectile_level_cap_one_and_additional_arrows_non_high_score(self):
+        """대표 케이스 3: 투사체 +1 허용 / +2 차단 · 추가 투사체 초과 확률은 확정 고득점 제외."""
+        other = [
+            "활 스킬로 주는 피해 43% 증가",
+            "활 공격 시 추가 투사체를 발사할 초과 확률 +55%",
+            "공격 속도 15% 증가",
+        ]
+        # +1 허용: 매칭·코어 기여 유지, 추가 투사체 초과 확률은 인식하되 기여 0
+        res = self.grade("Quivers", "Blunt Arrow Quiver", ["모든 투사체 스킬 레벨 +1"] + other)
+        self.assertEqual(res["slot_affix_gate"]["excluded"], [])
+        self.assertEqual(res["slot_affix_gate"]["slot"], "Quivers")
+        self.assertIn("IncreaseSocketedGemLevel", self.matched_families(res))
+        c = self.contrib(res)
+        self.assertEqual(c["IncreaseSocketedGemLevel"]["tier"], 1)
+        self.assertGreater(c["IncreaseSocketedGemLevel"]["credited"], 0)
+        self.assertGreater(c["DamageWithWeaponTypeSkill"]["credited"], 0)
+        # 추가 투사체 초과 확률: 옵션 자체는 존재(matches)하되 고득점 가중치·단독 승격 없음
+        self.assertIn("AdditionalArrows", self.matched_families(res))
+        arrow = c["AdditionalArrows"]
+        self.assertEqual(arrow["role"], "other")
+        self.assertEqual(arrow["credited"], 0)
+        self.assertEqual(arrow["score_excluded_reason"], "slot_provisional_high_score_excluded")
+        self.assertNotIn("AdditionalArrows", [o["family"] for o in res["key_options"]])
+        self.assertNotIn("추가 투사체", res["key_summary"])
+        self.assertTrue(any("미확정 고득점 제외" in r for r in res["reasons"]))
+
+        # +2 차단: 상한 1 초과 → 그 줄만 제외, 나머지 유효 옵션 보존
+        res2 = self.grade("Quivers", "Blunt Arrow Quiver", ["모든 투사체 스킬 레벨 +2"] + other)
+        ex = self.excluded_by_line(res2)["모든 투사체 스킬 레벨 +2"]
+        self.assertEqual(ex["reason"], "slot_cap_exceeded")
+        self.assertEqual((ex["cap"], ex["level"]), (1, 2))
+        self.assertNotIn("IncreaseSocketedGemLevel", self.matched_families(res2))
+        self.assertNotIn("모든 투사체 스킬 레벨 +2", res2["unmatched_mods"])
+        c2 = self.contrib(res2)
+        self.assertGreater(c2["DamageWithWeaponTypeSkill"]["credited"], 0)
+        self.assertGreater(c2["IncreasedAttackSpeed"]["credited"], 0)
+        base = self.grade("Quivers", "Blunt Arrow Quiver", other)
+        self.assertEqual(res2["total_score"], base["total_score"])
+
+    def test_quiver_additional_arrows_alone_cannot_promote(self):
+        # 추가 투사체 초과 확률 T1 단독: 매칭은 되지만 코어 30점·standalone_s 승격은 없다
+        for line, fam in (
+            ("활 공격 시 추가 투사체를 발사할 초과 확률 +55%", "AdditionalArrows"),
+            ("활 공격 시 화살 1개 추가 발사", "AdditionalArrowFlat"),
+        ):
+            res = self.grade("Quivers", "Blunt Arrow Quiver", [line], requires="Level 52")
+            self.assertIn(fam, self.matched_families(res))
+            contrib = self.contrib(res)[fam]
+            self.assertTrue(contrib.get("slot_provisional"))
+            self.assertEqual(contrib["role"], "other")
+            self.assertEqual(contrib["credited"], 0)
+            self.assertEqual(res["total_score"], 0)
+            self.assertEqual(res["grade"], "C")
+            self.assertIsNone((res.get("score") or {}).get("standalone_floor"))
+            self.assertEqual(res["key_options"], [])
+
+
+# 대표 케이스 6건 (2026-12-20 투들스 정리 · 셰리 확정)
+# kind="gate"는 슬롯 게이트로 직접 갈려 실제 assertion 테스트가 있는 케이스,
+# kind="spec"은 군×속성×방어 단계 조합 분리·합산 금지처럼 아직 전체 조합 채점 구조가 없는
+# 명세 케이스다. 점수·감점 수치는 표본 대조 전 미확정이므로 spec 케이스에 숫자를 지어내지 않는다.
+SLOT_GATE_REPRESENTATIVE_CASES = [
+    {
+        "id": 1,
+        "kind": "spec",
+        "name": "근접 물리 무기 + 원소 추가 피해",
+        "rule": "근접×물리 조합에서는 물리 축만 보고 원소 추가 피해를 근접 공통 고득점으로 합산하지 않는다.",
+        "slots": ["근접 무기"],
+        "blocked_by": "군×속성×방어 단계 조합별 최고 1조합 채점 구조 미구현 (점수 미확정)",
+        "verified_by": [],
+    },
+    {
+        "id": 2,
+        "kind": "gate",
+        "name": "집중구 속성별 주문 스킬 레벨 제외 · 모든 주문 +1 / 아마나무 모든 소환수 +1",
+        "rule": "집중구는 속성별 주문 스킬 레벨을 슬롯 게이트에서 먼저 제외하고, 모든 주문 스킬 레벨 +1은 마법 조합, 아마나무의 모든 소환수 스킬 레벨 +1은 소환수 조합으로 분리한다.",
+        "slots": ["집중구"],
+        "verified_by": [
+            "SlotAffixGateTests.test_foci_attribute_spell_level_excluded_and_other_options_kept",
+            "SlotAffixGateTests.test_foci_attribute_spell_level_all_attributes_excluded",
+            "SlotAffixGateTests.test_foci_all_spell_and_minion_plus_one_allowed_cap_one",
+        ],
+        "spec_pending": "주문/소환수 조합 분리(아키타입·조합별 최고 1조합)는 전체 조합 채점 구조 미구현",
+    },
+    {
+        "id": 3,
+        "kind": "gate",
+        "name": "화살통 투사체 +1 허용 / +2 차단 · 추가 투사체 초과 확률 확정 고득점 제외",
+        "rule": "모든 투사체 스킬 레벨 +1은 정상 채점하고 +2 이상은 슬롯 게이트에서 제외한다. 활 공격 시 추가 투사체를 발사할 초과 확률 등 추가 화살 계열은 존재하되 확정 고득점·단독 승격에서 제외한다.",
+        "slots": ["화살통"],
+        "verified_by": [
+            "SlotAffixGateTests.test_quivers_projectile_level_cap_one_and_additional_arrows_non_high_score",
+            "SlotAffixGateTests.test_quiver_additional_arrows_alone_cannot_promote",
+        ],
+        "spec_pending": "레벨·활 피해를 얼음 화살 빌드 태그로 묶는 조합 분리는 전체 조합 채점 구조 미구현",
+    },
+    {
+        "id": 4,
+        "kind": "spec",
+        "name": "생명력 + 에너지 보호막 마법 장비 — 최고 1조합만 선택",
+        "rule": "얼음 폭발의 생명력+에너지 보호막 조합과 정수 흡수+전염의 카오스·에너지 보호막 조합 중 최고 한 조합만 등급에 쓰고, 카오스 면역 단계에서 무효인 생명력을 다른 조합 점수와 합산하지 않는다.",
+        "slots": ["마법 장비"],
+        "blocked_by": "군×속성×방어 단계 조합별 최고 1조합 채점 구조 미구현 (점수 미확정)",
+        "verified_by": [],
+    },
+    {
+        "id": 5,
+        "kind": "spec",
+        "name": "방패의 벽 장비 — 방패 방어도 배지 · 몸통 무효 · 무기 물리 DPS 비필수",
+        "rule": "방패 방어도는 베이스 배지/전용 축으로 분리하고, 몸통 옵션은 무효로 두며 무기 물리 DPS를 필수로 걸지 않는다.",
+        "slots": ["방패", "몸통", "무기"],
+        "blocked_by": "베이스 배지·하위 태그 분리 및 조합별 채점 구조 미구현 (점수 미확정)",
+        "verified_by": [],
+    },
+    {
+        "id": 6,
+        "kind": "spec",
+        "name": "소이 사격 석궁 + 냉기·번개 추가 피해 무효",
+        "rule": "소이 사격(물리·화염) 조합에서 냉기·번개 추가 피해는 무효로 두고 합산하지 않는다.",
+        "slots": ["석궁"],
+        "blocked_by": "군×속성×방어 단계 조합별 최고 1조합 채점 구조 미구현 (점수 미확정)",
+        "verified_by": [],
+    },
+]
+
+
+class RepresentativeCaseSpecTests(unittest.TestCase):
+    """대표 케이스 6건 — 게이트 통과 케이스와 명세(spec) 케이스 분리 등록 검증."""
+
+    def test_six_representative_cases_registered(self):
+        cases = SLOT_GATE_REPRESENTATIVE_CASES
+        self.assertEqual([c["id"] for c in cases], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(
+            {c["id"]: c["kind"] for c in cases},
+            {1: "spec", 2: "gate", 3: "gate", 4: "spec", 5: "spec", 6: "spec"},
+        )
+        for c in cases:
+            self.assertTrue(c["name"])
+            self.assertTrue(c["rule"])
+            self.assertTrue(c["slots"])
+            if c["kind"] == "gate":
+                self.assertTrue(c["verified_by"], c["id"])
+                for ref in c["verified_by"]:
+                    cls_name, method = ref.split(".", 1)
+                    owner = globals().get(cls_name)
+                    self.assertIsNotNone(owner, ref)
+                    self.assertTrue(hasattr(owner, method), ref)
+            else:
+                self.assertEqual(c["verified_by"], [])
+                self.assertTrue(c["blocked_by"])
+
+    def test_spec_cases_do_not_invent_scores(self):
+        forbidden = {"score", "total", "points", "weight", "penalty", "deficit", "bonus"}
+        for c in SLOT_GATE_REPRESENTATIVE_CASES:
+            if c["kind"] == "spec":
+                self.assertEqual(forbidden & set(c.keys()), set(), c["id"])
+
+    @unittest.skip("명세 케이스 1 — 군×속성 조합별 최고 1조합 채점 구조 미구현, 점수 미확정")
+    def test_c1_melee_physical_ignores_elemental_added_damage_for_high_score(self):
+        """근접 물리 무기에 원소 추가 피해가 섞여도 근접×물리 조합에서는 물리 축만 고득점으로 본다."""
+
+    @unittest.skip("명세 케이스 4 — 생명력/에너지 보호막 방어 단계 조합 채점 구조 미구현, 점수 미확정")
+    def test_c4_life_and_es_magic_gear_uses_best_single_combination_only(self):
+        """생명력+에너지 보호막 마법 장비는 최고 한 조합만 등급에 쓰고 무효 생명력을 합산하지 않는다."""
+
+    @unittest.skip("명세 케이스 5 — 베이스 배지/하위 태그 분리 구조 미구현, 점수 미확정")
+    def test_c5_shield_wall_shield_armour_badge_body_invalid_weapon_dps_not_required(self):
+        """방패의 벽은 방패 방어도를 베이스 배지로, 몸통 옵션은 무효, 무기 물리 DPS는 비필수로 둔다."""
+
+    @unittest.skip("명세 케이스 6 — 군×속성 조합별 최고 1조합 채점 구조 미구현, 점수 미확정")
+    def test_c6_incendiary_shot_crossbow_ignores_cold_lightning_added_damage(self):
+        """소이 사격 석궁의 냉기·번개 추가 피해는 물리·화염 조합에서 무효로 두고 합산하지 않는다."""
 
 
 if __name__ == "__main__":
