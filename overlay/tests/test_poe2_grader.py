@@ -3906,5 +3906,60 @@ class RingSkillTagAuditTests(SlotAffixGateBase):
         self.assertEqual(sorted(c["credited"] for c in gem), [0, 30])
 
 
+class CraftBaseTests(GraderTestBase):
+    """제작 베이스 별도 표시: 핵심 1~3개 + 빈 칸 많음. 등급·점수는 불변."""
+
+    def bow(self, mods, rarity="Rare", corrupted=False):
+        text = self.build_item("Bows", rarity, "Fanatic Bow", 82, mods, corrupted=corrupted)
+        return G.grade_item(text, self.rules)
+
+    def test_two_core_bow_is_craft_base(self):
+        res = self.bow([
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+            self.tier_text("Bows", "Bows", "PhysicalDamage", 1),
+        ])
+        self.assertIsNotNone(res["craft_base"])
+        self.assertEqual(res["craft_base"]["core_count"], 2)
+        self.assertEqual(res["craft_base"]["empty_slots"], 4)
+        # 등급 라벨/타락·분열 배지와 섞지 않고 별도 필드로 표시한다
+        self.assertFalse(any(b.startswith("제작 베이스") for b in res["craft_badges"]))
+        self.assertNotIn("제작 베이스", res["grade_label"])
+        self.assertIn("제작 베이스", G.format_result(res))
+
+    def test_single_t1_core_is_craft_base_but_t2_is_not(self):
+        t1 = self.bow([self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1)])
+        self.assertIsNotNone(t1["craft_base"])
+        t2 = self.bow([self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 2)])
+        self.assertIsNone(t2["craft_base"])
+
+    def test_full_item_is_not_craft_base(self):
+        res = self.bow([
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+            self.tier_text("Bows", "Bows", "PhysicalDamage", 1),
+            self.tier_text("Bows", "Bows", "IncreasedAttackSpeed", 1),
+            self.tier_text("Bows", "Bows", "CriticalStrikeChanceIncrease", 1),
+            self.tier_text("Bows", "Bows", "CriticalStrikeMultiplier", 1),
+        ])
+        self.assertIsNone(res["craft_base"])
+
+    def test_corrupted_is_not_craft_base(self):
+        res = self.bow([
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+            self.tier_text("Bows", "Bows", "PhysicalDamage", 1),
+        ], corrupted=True)
+        self.assertIsNone(res["craft_base"])
+        self.assertFalse(any(b.startswith("제작 베이스") for b in res["craft_badges"]))
+
+    def test_craft_base_does_not_change_grade_or_score(self):
+        mods = [
+            self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 1),
+            self.tier_text("Bows", "Bows", "PhysicalDamage", 1),
+        ]
+        res = self.bow(mods)
+        # 표시만 추가되고 등급/점수는 점수제 결과 그대로다
+        self.assertEqual(res["total_score"], res["score"]["total"])
+        self.assertIn(res["grade"], ("S", "A", "B", "C"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

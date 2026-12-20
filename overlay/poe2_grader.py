@@ -3595,6 +3595,58 @@ GRADE_LABELS_UI = {
 }
 
 
+def detect_craft_base(rarity, item, matches, unmatched, contributions=None, core_families=None):
+    """제작 베이스 별도 표시 판정(등급·점수에는 영향 없음).
+
+    핵심 유효 옵션(채택 아키타입 코어, T3 이하)이 1~3개뿐인데 빈 옵션 칸이
+    많으면(희귀 6칸 중 3칸 이상, 매직 2칸 중 1칸 이상) 제작 베이스로 본다.
+    단, 코어 1개뿐이면 T1이어야 하고, 무효(dead)·미해석 옵션이 칸을 차지하면
+    베이스로 보지 않는다. 타락·축성은 제작 자체가 막히므로 제외한다.
+    """
+    if rarity not in ("rare", "magic"):
+        return None
+    if item.get("corrupted") or item.get("sanctified"):
+        return None
+    if unmatched:
+        return None
+    max_slots = 6 if rarity == "rare" else 2
+    occupied = len(matches or [])
+    empty_slots = max_slots - occupied
+    min_empty = 3 if rarity == "rare" else 1
+    if empty_slots < min_empty or occupied == 0:
+        return None
+    core_recs = []
+    if contributions:
+        if any(c.get("role") == "dead" for c in contributions):
+            return None
+        seen = set()
+        for c in contributions:
+            if c.get("role") != "core" or float(c.get("credited") or 0) <= 0:
+                continue
+            if int(c.get("tier", 99)) > 3 or c.get("family") in seen:
+                continue
+            seen.add(c.get("family"))
+            core_recs.append({"family": c.get("family"), "tier": int(c.get("tier", 0))})
+    else:
+        core_set = set(core_families or [])
+        for m in matches or []:
+            if m.get("family") in core_set and int(m.get("tier", 99)) <= 3:
+                core_recs.append({"family": m.get("family"), "tier": int(m.get("tier", 0))})
+    if not (1 <= len(core_recs) <= 3):
+        return None
+    if len(core_recs) == 1 and core_recs[0]["tier"] > 1:
+        return None
+    label = "제작 베이스(핵심 %d개·빈 칸 %d개)" % (len(core_recs), empty_slots)
+    return {
+        "label": label,
+        "core_count": len(core_recs),
+        "core_options": core_recs,
+        "occupied_slots": occupied,
+        "empty_slots": empty_slots,
+        "max_slots": max_slots,
+    }
+
+
 def grade_item(raw_text, rules):
     """PoE2 아이템 텍스트 → 판정 결과 dict."""
     item = parse_item_text(raw_text)
@@ -3625,6 +3677,7 @@ def grade_item(raw_text, rules):
         "score_contributions": None,
         "key_options": [],
         "key_summary": "",
+        "craft_base": None,
         "item": {
             "item_class": item.get("item_class"),
             "rarity": item.get("rarity"),
@@ -4267,6 +4320,33 @@ def grade_item(raw_text, rules):
                 % (family_display_name(m.get("family")), int(m.get("tier", 0)))
             )
 
+    # --- 제작 베이스 별도 표시 (등급·점수 불변, 배지·이유·행동에만 추가) ---
+    craft_base = detect_craft_base(
+        rarity,
+        item,
+        matches,
+        unmatched,
+        contributions=(score_state["best"].get("contributions") if score_state else None),
+        core_families=core,
+    )
+    out["craft_base"] = craft_base
+    if craft_base and not blocked:
+        reasons.append(
+            "제작 베이스: 핵심 유효 옵션 %d개(%s)뿐이고 빈 칸 %d개 — 등급과 별개로 제작 베이스 가치"
+            % (
+                craft_base["core_count"],
+                ", ".join(
+                    "%s T%d" % (family_display_name(c["family"]), c["tier"])
+                    for c in craft_base["core_options"]
+                ),
+                craft_base["empty_slots"],
+            )
+        )
+        if grade == "C":
+            actions = ["제작 베이스로 보관 — 빈 칸 제작/시세 확인 (등급 C와 별개)"]
+        elif not any("제작" in a for a in actions):
+            actions = actions + ["제작 베이스로 보관 — 빈 칸 제작 판단"]
+
     # --- 타락/분열 배지 분리 (X 등급 덮어쓰기 없음 — 등급은 아이템 자체 가치 유지) ---
     out["grade"] = grade
     base_label = GRADE_LABELS_UI.get(
@@ -4684,6 +4764,8 @@ class GraderOverlay:
             tk.Label(body, text=sc_txt, bg=bg, fg="#ffd54f", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 13, "bold")).pack(fill="x", pady=(0, 5))
         if res.get("key_summary"):
             tk.Label(body, text="핵심: " + res["key_summary"], bg=bg, fg="#ffecb3", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
+        if res.get("craft_base"):
+            tk.Label(body, text=res["craft_base"].get("label", ""), bg=bg, fg="#80cbc4", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
         total_res = res.get("total_resistances") or {}
         small_bits = []
         if total_res.get("total"):
@@ -4914,6 +4996,8 @@ def format_result(res):
     if res.get("key_summary"):
         grade_line += " · 핵심: " + res["key_summary"]
     lines.append(grade_line)
+    if res.get("craft_base"):
+        lines.append("제작 베이스: " + res["craft_base"].get("label", ""))
     it = res.get("item", {})
     mode = "Ctrl+Alt+C 고급 복사" if res.get("copy_mode") == "ctrl_alt_c" else "Ctrl+C"
     lines.append("아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s | 입력 %s" % (it.get("base") or it.get("name"), res.get("canonical_class"), it.get("item_level"), it.get("corrupted"), it.get("fractured"), mode))
