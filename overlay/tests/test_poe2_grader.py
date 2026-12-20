@@ -5427,5 +5427,79 @@ class Audit14EnchantFloorTests(GraderTestBase):
         self.assertIsNotNone(res["enchant_floor"])
 
 
+class Audit15RuneSocketFloorTests(GraderTestBase):
+    """감사 15차: 영혼 핵(결속) 룬·2홈 이상은 점수에 안 들어가는 분리 불가
+    가치라 명시 옵션이 약해도 C(버림)로 내리지 않는다. 일반 룬·1홈은 제외."""
+
+    GLOVES = (
+        "아이템 종류: 장갑\n희귀도: 희귀\n시험 장갑\n으스스한 장갑\n"
+        "--------\n홈: S\n--------\n아이템 레벨: 82\n--------\n"
+        "%s--------\n발견하는 아이템 희귀도 5%% 증가\n명중 시 생명력 2 획득"
+    )
+    ARMOUR = (
+        "아이템 종류: 갑옷\n희귀도: 희귀\n시험 갑옷\n화려한 판금 갑옷\n"
+        "--------\n홈: %s\n--------\n아이템 레벨: 82\n--------\n정확도 +50"
+    )
+
+    def test_soul_core_rune_not_discarded_as_c(self):
+        text = self.GLOVES % (
+            "지정사수 속성 부여 가능 (rune)\n"
+            "결속됨: 투사체 피해 20% 증가 (rune)\n"
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["total_score"], 0)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(
+            res["rune_floor"],
+            ["지정사수 속성 부여 가능 (rune)", "결속됨: 투사체 피해 20% 증가 (rune)"],
+        )
+        self.assertEqual(res["score"]["rune_floor"], res["rune_floor"])
+        self.assertIn("룬 하한", res["verdict_reason"])
+        self.assertIn("룬 하한 적용", G.format_result(res))
+
+    def test_bonded_english_rune_floor(self):
+        text = self.GLOVES % "Bonded: 20% increased Projectile Damage (rune)\n"
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["rune_floor"])
+
+    def test_ordinary_rune_no_floor(self):
+        # 일반 룬(저항 등)은 싸고 흔해 후보 폭증 방지 위해 기존대로 C.
+        text = self.GLOVES % "냉기 저항 +18% (rune)\n"
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["rune_floor"])
+
+    def test_two_sockets_not_discarded_as_c(self):
+        res = G.grade_item(self.ARMOUR % "S S", self.rules)
+        self.assertEqual(res["total_score"], 0)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["socket_floor"], 2)
+        self.assertEqual(res["score"]["socket_floor"], 2)
+        self.assertIn("홈 하한", res["verdict_reason"])
+        self.assertIn("홈 하한 적용", G.format_result(res))
+
+    def test_one_socket_no_floor(self):
+        res = G.grade_item(self.ARMOUR % "S", self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["socket_floor"])
+
+    def test_corrupted_two_sockets_floor_keeps_sale_only_action(self):
+        # 타락으로 홈이 늘어난 경우: 등급 하한은 적용하되 제작 추천은 하지 않는다.
+        res = G.grade_item((self.ARMOUR % "S S") + "\n--------\n타락함", self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["blocked"])
+        self.assertTrue(any("판매/경매장 가치만 확인" in a for a in res["actions"]))
+
+    def test_normal_low_base_two_sockets_floor(self):
+        text = (
+            "아이템 종류: 갑옷\n희귀도: 일반\n낡은 갑옷\n"
+            "--------\n홈: S S\n--------\n아이템 레벨: 82"
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["socket_floor"], 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

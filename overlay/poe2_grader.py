@@ -389,6 +389,34 @@ def _valuable_enchant_lines(lines):
     return out
 
 
+def _valuable_rune_lines(lines):
+    """소켓에 박힌 영혼 핵(결속) 룬 줄만 반환한다.
+
+    감사 15차(거짓 음성): 룬 줄은 저항 총합 표시 외 점수에 전혀 들어가지
+    않아, 명시 옵션이 약하면 비싼 영혼 핵이 박힌 아이템도 C(버림)가 됐다
+    (예: `지정사수 속성 부여 가능 (rune)` + `결속됨: 투사체 피해 20% 증가`
+    장갑이 0점 C). 룬은 교체하면 기존 것이 파괴돼 분리해 팔 수 없으므로
+    가치가 아이템에 묶여 있다 — 인챈트(감사 14차)와 같은 취급이다.
+    단, 일반 룬(저항·생명력 등)은 싸고 흔해 전부 하한을 걸면 후보가
+    폭증하므로 제외한다. 영혼 핵은 `결속됨:`/`Bonded:` 줄이 함께 붙는
+    것으로 구분하고, 그 줄과 속성 부여 줄을 근거로 반환한다.
+    """
+    lines = [str(ln) for ln in (lines or []) if str(ln).strip()]
+    bonded = [
+        ln for ln in lines
+        if ln.strip().startswith("결속됨:")
+        or ln.strip().lower().startswith("bonded:")
+    ]
+    if not bonded:
+        return []
+    grants = [
+        ln for ln in lines
+        if ln not in bonded
+        and ("속성 부여 가능" in ln or ln.strip().lower().startswith("grants "))
+    ]
+    return grants + bonded
+
+
 _DPS_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-~–]\s*(\d+(?:\.\d+)?)")
 
 
@@ -6010,6 +6038,9 @@ def grade_item(raw_text, rules):
         "key_options": [],
         "key_summary": "",
         "craft_base": None,
+        "enchant_floor": None,
+        "rune_floor": None,
+        "socket_floor": None,
         "item": {
             "item_class": item.get("item_class"),
             "rarity": item.get("rarity"),
@@ -6985,6 +7016,35 @@ def grade_item(raw_text, rules):
         actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
     if isinstance(out.get("score"), dict):
         out["score"]["enchant_floor"] = out["enchant_floor"]
+    # 감사 15차(거짓 음성): 영혼 핵(결속) 룬과 2홈 이상은 점수에 안 들어가는
+    # 분리 불가 가치다. 룬은 교체 시 파괴되고 홈 추가는 장인 오브 비용이
+    # 들어, 명시 옵션이 약하다는 이유로 C(버림)로 내리면 그 가치가 묻힌다.
+    # 일반 룬·1홈은 흔해서 후보 폭증 방지 위해 제외한다(_valuable_rune_lines).
+    # 타락으로 홈이 늘어난 경우도 대표 사례라 blocked여도 하한을 적용한다
+    # (행동 안내는 아래 blocked 분기가 판매 가치 확인으로 덮는다).
+    valuable_rune = _valuable_rune_lines(item.get("rune_lines") or [])
+    out["rune_floor"] = valuable_rune if grade == "C" and valuable_rune else None
+    if out["rune_floor"]:
+        grade = "B"
+        reasons.append(
+            "룬 하한 적용: %s — 영혼 핵 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % " | ".join(valuable_rune)
+        )
+        actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    sockets = item.get("sockets")
+    out["socket_floor"] = (
+        sockets if grade == "C" and sockets is not None and sockets >= 2 else None
+    )
+    if out["socket_floor"]:
+        grade = "B"
+        reasons.append(
+            "홈 하한 적용: 홈 %d개 — 홈 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % sockets
+        )
+        actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    if isinstance(out.get("score"), dict):
+        out["score"]["rune_floor"] = out["rune_floor"]
+        out["score"]["socket_floor"] = out["socket_floor"]
     # 판정 사유 한 줄
     _core_txt = out.get("key_summary") or "핵심 없음"
     _why = []
@@ -6993,6 +7053,8 @@ def grade_item(raw_text, rules):
         _why.append("필수옵 선택 조합 대체")
     if score_state and score_state.get("standalone_floor"): _why.append("단독 핵심 하한")
     if out.get("enchant_floor"): _why.append("인챈트 하한")
+    if out.get("rune_floor"): _why.append("룬 하한")
+    if out.get("socket_floor"): _why.append("홈 하한")
     _profile = out.get("evaluation_profile") or {}
     if _profile.get("group") and _profile.get("group") != "기본":
         _why.append("평가 프로필 %s 최고점" % _profile["group"])
