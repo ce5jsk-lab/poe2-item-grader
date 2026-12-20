@@ -593,7 +593,7 @@ class CtrlAltCParserTests(GraderTestBase):
         self.assertIn("등급: B (애매·보류 (B))", out.stdout)
         self.assertIn("방어% T4", out.stdout)
         self.assertIn("기본 방어력 T6", out.stdout)
-        self.assertIn("hybrid", out.stdout)
+        self.assertIn("하이브리드", out.stdout)
         self.assertIn("등급 4 '무상한'", out.stdout)
         self.assertNotIn("1엑잘", out.stdout)
 
@@ -3203,6 +3203,24 @@ class FamilyDisplayNameTests(unittest.TestCase):
                     fams.update((var.get("families") or {}).keys())
         missing = sorted(f for f in fams if f not in G.FAMILY_DISPLAY_NAMES_KO)
         self.assertEqual(missing, [])
+
+    def test_code_only_families_and_class_names_have_korean_display(self):
+        # 감사 14차: 룰셋 밖 코드 상수에만 있는 패밀리(카오스 추가 피해)와
+        # 화면에 함께 나가는 클래스명·접두/접미 종류·영문 태그까지 전수 확인.
+        self.assertEqual(G.family_display_name("ChaosDamage"), "카오스 추가 피해")
+        self.assertEqual(G.ADDED_DAMAGE_KEY_NAMES["ChaosDamage"], "카오스 추가피해")
+        for fn in ("rules-scoring.json", "rules-draft.json"):
+            with open(os.path.join(ROOT, "rules", fn), encoding="utf-8") as fh:
+                data = json.load(fh)
+            for cls in data["classes"]:
+                self.assertIn(cls, G.CLASS_DISPLAY_NAMES_KO, cls)
+        for cls in ("Jewels", "Charms", "Life Flasks", "Mana Flasks",
+                    "Waystones", "Tablets"):
+            self.assertIn(cls, G.CLASS_DISPLAY_NAMES_KO, cls)
+        self.assertEqual(G.class_display_name("Foci"), "집중구")
+        self.assertEqual(G.AFFIX_DISPLAY_NAMES_KO["implicit"], "고정 속성")
+        self.assertEqual(G.tag_display_name("Energy Shield"), "에너지 보호막")
+        self.assertEqual(G.tag_display_name("공격"), "공격")
 
     def test_format_result_has_no_english_family_names(self):
         # 스크린샷 사례(집중구: 치명타 피해 배율/기본 방어력/최대 마나/번개 저항)와 같은

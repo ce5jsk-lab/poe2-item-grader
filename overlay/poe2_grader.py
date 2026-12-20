@@ -2611,6 +2611,7 @@ FAMILY_DISPLAY_NAMES_KO = {
     "BeltFlaskChargesUsed": "플라스크 충전 소모량 감소",
     "BeltFlaskRecoveryRate": "플라스크 생명력 회복 속도",
     "ChanceToPierce": "관통 초과 확률",
+    "ChaosDamage": "카오스 추가 피해",
     "ChaosResistance": "카오스 저항",
     "ColdDamage": "냉기 추가 피해",
     "ColdDamagePercentage": "냉기 피해%",
@@ -2715,6 +2716,56 @@ def family_display_name(family):
     if not family:
         return family
     return FAMILY_DISPLAY_NAMES_KO.get(str(family), family)
+
+# 감사 14차: 옵션 패밀리는 전수 매핑돼 있었으나, 화면에 함께 나가는
+# 클래스명(canonical_class)·접두/접미 종류·영문 클라이언트 태그가
+# 영어 내부 키 그대로 표시됐다. 표시 계층에서만 한국어로 바꾼다.
+CLASS_DISPLAY_NAMES_KO = {
+    "Bows": "활", "Crossbows": "쇠뇌", "Spears": "창",
+    "Quarterstaves": "육척봉", "One Hand Swords": "한손 검",
+    "Two Hand Swords": "양손 검", "One Hand Axes": "한손 도끼",
+    "Two Hand Axes": "양손 도끼", "One Hand Maces": "한손 철퇴",
+    "Two Hand Maces": "양손 철퇴", "Claws": "클로", "Daggers": "단검",
+    "Flails": "도리깨", "Wands": "마법봉", "Staves": "지팡이",
+    "Sceptres": "셉터", "Traps": "덫", "Talismans": "부적",
+    "Quivers": "화살통", "Tower Shields": "거대 방패", "Targes": "타지",
+    "Bucklers": "버클러", "Crest Shields": "문양 방패", "Foci": "집중구",
+    "Gloves": "장갑", "Boots": "장화", "Body Armours": "갑옷",
+    "Helmets": "투구", "Amulets": "목걸이", "Rings": "반지",
+    "Belts": "허리띠", "Jewels": "주얼", "Charms": "호신부",
+    "Life Flasks": "생명력 플라스크", "Mana Flasks": "마나 플라스크",
+    "Waystones": "경로석", "Tablets": "서판",
+}
+
+
+def class_display_name(canonical):
+    if not canonical:
+        return canonical
+    return CLASS_DISPLAY_NAMES_KO.get(str(canonical), canonical)
+
+
+AFFIX_DISPLAY_NAMES_KO = {
+    "prefix": "접두어", "suffix": "접미어", "implicit": "고정 속성",
+    "enchant": "인챈트", "corrupted": "타락", "fractured": "분열",
+    "rune": "각인", "crafted": "제작", "desecrated": "모독",
+}
+
+TAG_DISPLAY_NAMES_KO = {
+    "attack": "공격", "elemental": "원소", "damage": "피해",
+    "resistance": "저항", "life": "생명력", "physical": "물리",
+    "lightning": "번개", "fire": "화염", "cold": "냉기", "mana": "마나",
+    "attribute": "능력치", "armour": "방어도", "energy shield": "에너지 보호막",
+    "evasion": "회피", "critical": "치명타", "chaos": "카오스",
+    "speed": "속도", "ailment": "상태 이상", "caster": "시전",
+    "gem": "젬", "minion": "소환수", "charm": "호신부", "curse": "저주",
+    "aura": "오라", "projectile": "투사체", "melee": "근접",
+    "spell": "주문", "duration": "지속시간", "defence": "방어",
+    "defense": "방어",
+}
+
+
+def tag_display_name(tag):
+    return TAG_DISPLAY_NAMES_KO.get(str(tag).strip().lower(), tag)
 
 # 아이템 희귀도는 서포트 점수를 주지 않는다. 룰셋 아키타입에 서포트로 남아 있어도 무효로 고정한다.
 ALWAYS_DEAD_FAMILIES = {"ItemFoundRarityIncrease", "ItemFoundRarityIncreasePrefix"}
@@ -4180,6 +4231,7 @@ ADDED_DAMAGE_KEY_NAMES = {
     "FireDamage": "화염 추가피해",
     "ColdDamage": "냉기 추가피해",
     "LightningDamage": "번개 추가피해",
+    "ChaosDamage": "카오스 추가피해",
 }
 
 # 2번째 핵심 옵션으로 인정할 최소 기여점수(코어 T3 = 15점) — 그 미만은 1개만 표시.
@@ -5190,6 +5242,7 @@ def _grade_jewel(item, out, raw_text):
     rarity = item.get("rarity")
     out["canonical_class"] = "Jewels"
     out["variant"] = kind
+    out["variant_ko"] = {"basic": "일반 주얼", "time_lost": "오래된 주얼", "timeless": "무궁한 주얼"}.get(kind, kind)
     out["jewel"] = {
         "kind": kind,
         "base": base_name,
@@ -5668,6 +5721,7 @@ def _grade_flask_charm(item, out, raw_text):
     out["canonical_class"] = "Charms" if kind == "charm" else (
         "Mana Flasks" if variant == "mana" else "Life Flasks")
     out["variant"] = variant
+    out["variant_ko"] = {"life": "생명력", "mana": "마나", "charm": "호신부"}.get(variant, variant)
     rank, base_cap, base_label, base_known = _flask_base_gate(item, kind)
     quality = float(item.get("quality") or 0.0)
     quality_bonus = round(min(quality, 20.0) * FLASK_CHARM_QUALITY_PER_POINT, 2)
@@ -6188,6 +6242,7 @@ def _grade_waystone_tablet(item, out, raw_text):
     kind_ko = "경로석" if kind == "waystone" else "서판"
     out["canonical_class"] = "Waystones" if kind == "waystone" else "Tablets"
     out["variant"] = kind
+    out["variant_ko"] = kind_ko
     tier = _wt_parse_tier(item, raw_text) if kind == "waystone" else None
     uses = _wt_parse_uses(item, raw_text) if kind == "tablet" else None
     if kind == "waystone":
@@ -6611,6 +6666,7 @@ def grade_item(raw_text, rules):
     variant = cls["variants"][variant_slug]
     out["canonical_class"] = canonical
     out["variant"] = variant_slug
+    out["variant_ko"] = variant.get("name_kr") or variant_slug
     out["ilvl_cut"] = variant.get("ilvl_cut")
     rarity = item["rarity"]
 
@@ -6677,6 +6733,7 @@ def grade_item(raw_text, rules):
             variant_slug = slug
             variant = cls["variants"][variant_slug]
             out["variant"] = variant_slug
+            out["variant_ko"] = variant.get("name_kr") or variant_slug
             out["ilvl_cut"] = variant.get("ilvl_cut")
     provisional = set(gate.get("provisional_families") or [])
     if provisional:
@@ -8043,7 +8100,7 @@ class GraderOverlay:
             tag = (" (%s)" % sc["archetype_tag"]) if sc.get("archetype_tag") else ""
             score_badge = " · %s%d점%s" % (
                 "" if sc.get("applied", True) else "참고 ", sc.get("total", 0), tag)
-        sub = "%s · %s · iLvl %s%s" % (item.get("base") or item.get("name") or "?", res.get("canonical_class") or "", item.get("item_level"), score_badge)
+        sub = "%s · %s · iLvl %s%s" % (item.get("base") or item.get("name") or "?", class_display_name(res.get("canonical_class")) or "", item.get("item_level"), score_badge)
         tk.Label(head, text="%s\n%s" % (title, sub), bg=bg, fg="#ffffff", justify="left", font=("Malgun Gothic", 14, "bold")).pack(side="left", padx=(12, 0))
         body = tk.Frame(outer, bg=bg)
         body.pack(fill="x", padx=14, pady=(4, 12))
@@ -8347,12 +8404,12 @@ def format_result(res):
         )
     it = res.get("item", {})
     mode = "Ctrl+Alt+C 고급 복사" if res.get("copy_mode") == "ctrl_alt_c" else "Ctrl+C"
-    lines.append("아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s | 입력 %s" % (it.get("base") or it.get("name"), res.get("canonical_class"), it.get("item_level"), it.get("corrupted"), it.get("fractured"), mode))
+    lines.append("아이템: %s | %s | iLvl %s | 타락 %s / 분열 %s | 입력 %s" % (it.get("base") or it.get("name"), class_display_name(res.get("canonical_class")), it.get("item_level"), it.get("corrupted"), it.get("fractured"), mode))
     dps = res.get("weapon_dps")
     if dps:
         lines.append("DPS: 총 %.1f | 물리 %.1f | 원소 %.1f | 카오스 %.1f (공속 %.2f)" % (dps["total"], dps["pdps"], dps["edps"], dps.get("cdps", 0.0), dps["aps"]))
     if res.get("variant"):
-        lines.append("변형: %s" % res.get("variant"))
+        lines.append("변형: %s" % (res.get("variant_ko") or res.get("variant")))
     if res.get("ilvl_cut"):
         lines.append("ilvl 컷: %s / %s" % (res["ilvl_cut"].get("core_t1"), res["ilvl_cut"].get("core_t2")))
     lines.extend(_format_score_lines(res))
@@ -8363,13 +8420,13 @@ def format_result(res):
         for m in res["matches"]:
             flags = []
             if m.get("hybrid"):
-                flags.append("hybrid")
+                flags.append("하이브리드")
             if m.get("affix"):
-                affix_ko = {"prefix": "접두어", "suffix": "접미어"}.get(m["affix"], m["affix"])
+                affix_ko = AFFIX_DISPLAY_NAMES_KO.get(m["affix"], m["affix"])
                 tier_txt = m.get("header_tier") if m.get("header_tier") is not None else m["tier"]
                 flags.append("%s 등급 %s%s" % (affix_ko, tier_txt, (" '%s'" % m["affix_name"]) if m.get("affix_name") else ""))
             if m.get("tags"):
-                flags.append("태그: " + ", ".join(m["tags"]))
+                flags.append("태그: " + ", ".join(tag_display_name(t) for t in m["tags"]))
             if m.get("fractured"):
                 flags.append("분열")
             if m.get("uncertain"):
