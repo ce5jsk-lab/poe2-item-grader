@@ -1311,6 +1311,29 @@ def _refresh_dedicated_key_options(out):
     return out
 
 
+def _dedicated_base_floor_label(out):
+    """감사 43차: 일반 등급이면 B/A인 전용 베이스의 표시명, 아니면 None.
+
+    경로석 13등급 이상(일반 B, 16등급 A)과 다이아몬드 주얼(일반 B)은
+    베이스 자체가 제작/판매 재료 가치라, 매직·희귀 옵션이 약하거나
+    위험 옵션뿐이어도 그 가치가 사라지지 않는다(카오스 재굴림·제작
+    베이스·판매). 그런데 옵션 점수만 보면 전부 C(버림)였다.
+    일반 등급은 전용 판정이 이미 베이스로 판정하므로 제외하고,
+    플라스크·호신부처럼 매직 저롤이 흔하고 재굴림이 어려운 베이스와
+    낮은 등급 경로석·일반 주얼 베이스는 후보 폭증을 막으려 제외한다.
+    """
+    if (out.get("item") or {}).get("rarity") not in ("magic", "rare"):
+        return None
+    wt = out.get("waystone_tablet") or {}
+    if wt.get("kind") == "waystone" and (wt.get("tier") or 0) >= 13:
+        return "%d등급 경로석 베이스" % wt["tier"]
+    jewel = out.get("jewel") or {}
+    if normalize_text_ws(str(jewel.get("base") or "")).lower() in (
+            "다이아몬드", "diamond"):
+        return "다이아몬드 주얼 베이스"
+    return None
+
+
 def _apply_dedicated_separable_floors(item, out, include_enchant=True):
     """전용 판정(주얼·플라스크/호신부·경로석/서판) 결과에 분리 불가 가치 하한 적용.
 
@@ -1388,6 +1411,18 @@ def _apply_dedicated_separable_floors(item, out, include_enchant=True):
                 % " | ".join(fractured),
                 "분열 하한",
             ))
+    # 감사 43차: 일반 등급이면 B/A인 전용 베이스(13등급+ 경로석·
+    # 다이아몬드 주얼)는 매직·희귀 옵션이 약해도 베이스 가치가
+    # 남으므로 B 하한. 낮은 베이스 게이트 상한 C 대상은 위 조건에
+    # 걸리지 않아 의도된 정책이 그대로 유지된다.
+    base_floor = _dedicated_base_floor_label(out)
+    if base_floor:
+        floors.append((
+            "base_floor", base_floor,
+            "베이스 하한 적용: %s — 일반 등급이면 보관 대상인 베이스라 "
+            "옵션이 약해도 C(버림) 금지, B(시세 검색 후보)로 올림" % base_floor,
+            "베이스 하한",
+        ))
     if not floors:
         return out
     out["grade"] = "B"
@@ -7851,6 +7886,7 @@ def grade_item(raw_text, rules):
         "quality_floor": None,
         "implicit_floor": None,
         "weapon_dps_floor": None,
+        "base_floor": None,
         "item": {
             "item_class": item.get("item_class"),
             "rarity": item.get("rarity"),

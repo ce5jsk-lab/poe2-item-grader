@@ -5147,7 +5147,9 @@ class Audit10IntegrationTests(GraderTestBase):
         self.assertEqual(dup["total_score"], 18)
         neg = self.grade(base + "몬스터의 효율 -15% 증폭\n")
         self.assertLess(neg["total_score"], 0)
-        self.assertEqual(neg["grade"], "C")
+        # 감사 43차: 15등급 베이스 가치가 남아 B 하한(점수는 음수 유지).
+        self.assertEqual(neg["grade"], "B")
+        self.assertEqual(neg["base_floor"], "15등급 경로석 베이스")
 
     def test_tablet_negative_prefix_and_magic_slot_limit(self):
         base = ("아이템 종류: 서판\n희귀도: 매직\n균열 선구자 서판\n--------\n"
@@ -5795,8 +5797,10 @@ class Audit18DedicatedSeparableFloorTests(GraderTestBase):
         )
         # 감사 26차: 인챈트 섹션 뒤 명시 옵션(정확도 위험 -3)도 채점된다.
         self.assertEqual(enchant["total_score"], 17)
-        self.assertEqual(enchant["grade"], "C")
+        # 감사 43차: 인챈트 하한은 없지만 15등급 베이스 하한으로 B.
+        self.assertEqual(enchant["grade"], "B")
         self.assertIsNone(enchant["enchant_floor"])
+        self.assertEqual(enchant["base_floor"], "15등급 경로석 베이스")
 
 
 class Audit19AllocateEnchantCharmSlotTests(GraderTestBase):
@@ -8573,6 +8577,73 @@ class Audit42JewelCoreT1FloorTests(GraderTestBase):
         self.assertEqual(res["grade"], "B")
         self.assertTrue(any("판매/경매장 가치만 확인" in a
                             for a in res["actions"]))
+
+
+class Audit43DedicatedBaseFloorTests(GraderTestBase):
+    """감사 43차: 일반 등급이면 B/A인 전용 베이스(13등급+ 경로석·
+    다이아몬드 주얼)가 약한/위험 옵션만으로 C(버림)였다.
+    베이스 가치는 옵션과 무관하게 남으므로 B 하한으로 남긴다."""
+
+    def dedicated(self, cls, rarity, base, mods, extra=()):
+        lines = ["아이템 종류: %s" % cls, "희귀도: %s" % rarity,
+                 "시험", base, "--------", "요구 사항: 레벨 65", "--------"]
+        lines += list(extra)
+        lines += ["아이템 레벨: 82", "--------"] + list(mods)
+        return G.grade_item("\n".join(lines), self.rules)
+
+    def test_high_waystone_danger_only_floored_b(self):
+        for tier in (13, 15, 16):
+            res = self.dedicated(
+                "경로석", "매직", "경로석 (등급 %d)" % tier,
+                ["몬스터 피해 30% 증가"],
+                extra=["경로석 등급: %d" % tier])
+            self.assertEqual(res["grade"], "B", tier)
+            self.assertEqual(
+                res["base_floor"], "%d등급 경로석 베이스" % tier, tier)
+            self.assertEqual(res["score"]["base_floor"], res["base_floor"])
+            self.assertIn("베이스 하한", res["verdict_reason"], tier)
+
+    def test_low_waystone_danger_only_stays_c(self):
+        res = self.dedicated(
+            "경로석", "매직", "경로석 (등급 12)",
+            ["몬스터 피해 30% 증가"], extra=["경로석 등급: 12"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["base_floor"])
+
+    def test_diamond_jewel_weak_mods_floored_b(self):
+        for rarity, mods in (
+                ("매직", ["화염 저항 +15%"]),
+                ("희귀", ["화염 저항 +15%", "냉기 저항 +15%"])):
+            res = self.dedicated("주얼", rarity, "다이아몬드", mods)
+            self.assertEqual(res["grade"], "B", rarity)
+            self.assertEqual(res["base_floor"], "다이아몬드 주얼 베이스")
+
+    def test_plain_jewel_base_weak_mods_stays_c(self):
+        res = self.dedicated("주얼", "매직", "루비", ["화염 저항 +15%"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["base_floor"])
+
+    def test_flask_and_charm_low_roll_stay_c(self):
+        # 플라스크·호신부는 매직 저롤이 흔하고 재굴림이 어려워
+        # 후보 폭증 방지 위해 베이스 하한에서 제외한다.
+        res = self.dedicated(
+            "생명력 플라스크", "매직", "궁극의 생명력 플라스크",
+            ["회복량 41% 증가"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["base_floor"])
+        res = self.dedicated(
+            "호신부", "매직", "황금 호신부", ["지속시간 16% 증가"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["base_floor"])
+
+    def test_corrupted_high_waystone_still_floored_b(self):
+        # 타락해도 16등급 경로석 자체는 사용/판매 가치가 남아 버리지 않는다.
+        res = self.dedicated(
+            "경로석", "희귀", "경로석 (등급 16)",
+            ["몬스터 피해 30% 증가", "--------", "타락됨"],
+            extra=["경로석 등급: 16"])
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["base_floor"], "16등급 경로석 베이스")
 
 
 if __name__ == "__main__":
