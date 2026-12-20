@@ -4166,7 +4166,8 @@ class Audit7Tests(SlotAffixGateBase):
             [(m["family"], m["tier"]) for m in res["matches"]],
             [("BaseLocalDefencesAndDefencePercent", 1)],
         )
-        self.assertEqual(res["total_score"], 22)
+        # 감사 16차: 총점 22.5는 0.5 올림으로 23 표시·판정
+        self.assertEqual(res["total_score"], 23)
         self.assertEqual(res["unmatched_mods"], [])
 
     def test_magic_valuable_unmatched_not_discarded_as_c(self):
@@ -5260,10 +5261,11 @@ class Audit12SupportNearMissTests(GraderTestBase):
             self.rules,
         )
         self.assertEqual(res["grade"], "B")
-        self.assertTrue(res["score"]["support_near_miss_b"])
+        # 감사 16차: 코어 29.5는 표시 반올림(30)과 같은 기준으로 B컷에
+        # 닿으므로 근접 예외 없이도 B다.
+        self.assertFalse(res["score"]["support_near_miss_b"])
         self.assertNotIn("support_no_breakthrough_b",
                          [c["code"] for c in res["score"]["caps"]])
-        self.assertTrue(any("서포트 근접 예외" in r for r in res["reasons"]))
 
     def test_total_just_above_b_cut_still_c(self):
         # 표본 마음의 몰이 막대(10엑잘 장화): 코어 29로 근접하지만
@@ -6452,6 +6454,39 @@ class PerformanceAudit15Tests(GraderTestBase):
         res = G.grade_item(item + "\n" + "잡줄\n" * 20000, self.rules)
         self.assertTrue(res["truncated"])
         self.assertNotEqual(res["grade"], "?")
+
+
+class BoundaryAudit16Tests(unittest.TestCase):
+    """감사 16차: 컷 경계 반올림이 컷 짝·홀에 따라 달라지지 않아야 한다."""
+
+    def test_half_point_rounds_up_at_every_cut(self):
+        for cuts in (G.DEFAULT_SCORING["cuts"], G.JEWEL_CUTS,
+                     G.FLASK_CHARM_CUTS, G.WAYSTONE_TABLET_CUTS,
+                     {"S": 80, "A": 60, "B": 30}, {"S": 75, "A": 55, "B": 30},
+                     {"S": 65, "A": 55, "B": 30}):
+            for grade, cut in cuts.items():
+                self.assertEqual(G.grade_from_total(cut - 0.5, cuts), grade, (cuts, grade))
+                below = {"S": "A", "A": "B", "B": "C"}[grade]
+                self.assertEqual(G.grade_from_total(cut - 0.51, cuts), below, (cuts, grade))
+                self.assertEqual(G.grade_from_total(cut, cuts), grade, (cuts, grade))
+
+    def test_fmt_pts_matches_grade_rounding(self):
+        self.assertEqual(G._fmt_pts(54.96), "55")
+        self.assertEqual(G._fmt_pts(54.5), "54.5")
+        self.assertEqual(G._round_half_up(-0.5), -1)
+
+    def test_jewel_pseudo_tier_boundaries(self):
+        self.assertEqual(G._jewel_pseudo_tier(0.8), 1)
+        self.assertEqual(G._jewel_pseudo_tier(0.7999), 2)
+        self.assertEqual(G._jewel_pseudo_tier(0.55), 2)
+        self.assertEqual(G._jewel_pseudo_tier(0.3), 3)
+        self.assertEqual(G._jewel_pseudo_tier(0.2999), 4)
+
+    def test_waystone_gate_boundaries(self):
+        self.assertEqual(G._waystone_gate(7)[0], "C")
+        self.assertEqual(G._waystone_gate(8)[0], "B")
+        self.assertEqual(G._waystone_gate(11)[0], "A")
+        self.assertIsNone(G._waystone_gate(14)[0])
 
 
 if __name__ == "__main__":

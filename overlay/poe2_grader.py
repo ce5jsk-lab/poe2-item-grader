@@ -3001,10 +3001,18 @@ def support_credit(core_score, support_sum, ratio=0.6):
     return min(support_sum, core_score * float(ratio))
 
 
+def _round_half_up(v):
+    """0.5는 항상 올리는 반올림. 파이썬 round()의 은행가 반올림은 컷이
+    짝수(70·30)면 69.5·29.5가 통과하고 홀수(55·35)면 54.5·34.5가
+    떨어져 경계 동작이 컷마다 달라지므로 쓰지 않는다."""
+    v = float(v or 0.0)
+    return int(math.floor(v + 0.5)) if v >= 0 else int(math.ceil(v - 0.5))
+
+
 def grade_from_total(total, cuts=None):
     """총점 → 점수제 등급(S/A/B/C). 표시 총점(반올림 정수)과 같은 값으로 판정한다."""
     cuts = cuts or DEFAULT_SCORING["cuts"]
-    t = float(int(round(float(total or 0.0))))
+    t = float(_round_half_up(total))
     if t >= float(cuts.get("S", 70)):
         return "S"
     if t >= float(cuts.get("A", 55)):
@@ -3618,7 +3626,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
                 "other_core_credited": round(other_core, 4),
                 "independent_pass": independent,
                 "min_score": min_score,
-                "total": int(round(total_exact)),
+                "total": _round_half_up(total_exact),
                 "passed": passed,
             }
             gate_records.append(state)
@@ -3632,7 +3640,7 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         "support_credit": round(credit, 4),
         "resistance_stack_bonus_total": float(stack_bonus),
         "total_exact": round(total_exact, 4),
-        "total": int(round(total_exact)),
+        "total": _round_half_up(total_exact),
         "contributions": records,
         "defence_decay": defence_decay,
         "defence_cap": defence_cap,
@@ -4069,9 +4077,10 @@ def _rank_grade_after_caps(result, cfg, canonical, rarity, matches, unmatched, r
     if len(credited) >= 2 and all(c.get("family") in crit_families for c in credited):
         caps.append("B")
     cuts = cuts_for_slot(cfg, canonical)
-    core_side = float(result.get("core") or 0.0) + float(
-        (result.get("resistance_stack_bonus") or {}).get("bonus") or 0.0
-    )
+    core_side = float(_round_half_up(
+        float(result.get("core") or 0.0)
+        + float((result.get("resistance_stack_bonus") or {}).get("bonus") or 0.0)
+    ))
     if core_side < float(cuts.get("B", 30)) and not result.get("allowlist_promoted") and grade in ("S", "A", "B"):
         caps.append("C")
     elif core_side < float(cuts.get("A", 55)) and grade in ("S", "A"):
@@ -4977,7 +4986,7 @@ def apply_grade_caps(grade, caps):
 def _fmt_pts(v):
     v = float(v or 0.0)
     if abs(v - round(v)) < 0.05:
-        return "%d" % int(round(v))
+        return "%d" % _round_half_up(v)
     return ("%.1f" % v).rstrip("0").rstrip(".")
 
 
@@ -5538,7 +5547,7 @@ def _grade_jewel(item, out, raw_text):
             "support_raw": round(support_sum, 2),
             "support_credit": round(credit, 2),
             "total_exact": round(total_exact, 2),
-            "total": int(round(total_exact)),
+            "total": _round_half_up(total_exact),
             "contributions": contribs,
         })
     arch_results.sort(key=lambda a: (a["total"], a["core"]), reverse=True)
@@ -5930,7 +5939,7 @@ def _grade_flask_charm(item, out, raw_text):
         if base_cap and GRADE_RANK.get(grade, 0) > GRADE_RANK.get(base_cap, 0):
             grade = base_cap
         out["grade"] = grade
-        out["total_score"] = int(round(quality_bonus))
+        out["total_score"] = _round_half_up(quality_bonus)
         out["craft_badges"] = badges
         base_grade_label = GRADE_LABELS_UI.get(grade, grade)
         out["grade_label"] = ("%s · %s" % (base_grade_label, " / ".join(badges))) if badges else base_grade_label
@@ -5997,7 +6006,7 @@ def _grade_flask_charm(item, out, raw_text):
             })
     mod_total = prefix_points + suffix_points
     total_exact = mod_total + quality_bonus
-    total = int(round(total_exact))
+    total = _round_half_up(total_exact)
     grade = grade_from_total(total, FLASK_CHARM_CUTS)
 
     affix_ko = {"prefix": "접두어", "suffix": "접미어"}
@@ -6511,7 +6520,7 @@ def _grade_waystone_tablet(item, out, raw_text):
         head_reason = (
             "경로석 전용 컷 S%d/A%d/B%d · 총점 %d점 — 보상 %s - 위험 감점 %s (%s)"
             % (WAYSTONE_TABLET_CUTS["S"], WAYSTONE_TABLET_CUTS["A"],
-               WAYSTONE_TABLET_CUTS["B"], int(round(total_exact)),
+               WAYSTONE_TABLET_CUTS["B"], _round_half_up(total_exact),
                _fmt_pts(reward_points), _fmt_pts(danger_penalty), gate_label))
     else:
         # 접두/접미 각 합산 상한 55 — 희귀 서판(2+2)도 한쪽만으로 S를 만들지 않는다.
@@ -6547,10 +6556,10 @@ def _grade_waystone_tablet(item, out, raw_text):
         head_reason = (
             "서판 전용 컷 S%d/A%d/B%d · 총점 %d점 — 접두어 %s + 접미어 %s (%s)"
             % (WAYSTONE_TABLET_CUTS["S"], WAYSTONE_TABLET_CUTS["A"],
-               WAYSTONE_TABLET_CUTS["B"], int(round(total_exact)),
+               WAYSTONE_TABLET_CUTS["B"], _round_half_up(total_exact),
                _fmt_pts(prefix_points), _fmt_pts(suffix_points), gate_label))
 
-    total = int(round(total_exact))
+    total = _round_half_up(total_exact)
     grade = grade_from_total(total, WAYSTONE_TABLET_CUTS)
     reasons = [head_reason]
     role_ko = {"reward": "보상", "danger": "위험", "prefix": "접두어", "suffix": "접미어"}
@@ -7140,7 +7149,7 @@ def grade_item(raw_text, rules):
         core_pts = float(sb.get("core", 0.0))
         stack_info = sb.get("resistance_stack_bonus") or {}
         stack_bonus = float(stack_info.get("bonus") or 0.0)
-        core_side_pts = core_pts + stack_bonus
+        core_side_pts = float(_round_half_up(core_pts + stack_bonus))
         # 감사 12차(표본 180건·후보 비율 대조): B 경계만 절벽이 거짓 음성을
         # 만든다. 코어 29.5+서포트 총점 36(장갑 생명력 T1·저항·마나 흡수)이
         # C(버림)인데 코어 30 단독은 B다. 서포트 인정은 이미 코어×0.6 상한에
