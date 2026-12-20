@@ -8449,5 +8449,59 @@ class Audit40WeaponDpsFloorTests(GraderTestBase):
         self.assertIsNone(res["weapon_dps_floor"])
 
 
+class Audit41CraftBaseJunkSlotTests(GraderTestBase):
+    """감사 41차(거짓 음성): 무효(dead) 옵션과 가치 없는 미해석 잡옵션이
+    하나라도 있으면 제작 베이스 표시가 사라져, 방어 T1 두 개가 붙은
+    장갑도 C(버림/상점행)로 안내됐다. 잡옵션은 차지한 칸 수로만 세고
+    빈 칸이 기준 이상 남으면 제작 베이스로 본다. 가치 있는 미해석
+    옵션은 판정 불가 B 하한이 따로 걸리므로 기존대로 제외한다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _gloves(self, mods):
+        lines = [
+            "아이템 종류: 장갑", "희귀도: 희귀", "시험 장갑", "사이렌비늘 장갑",
+            "--------", "요구 사항: 레벨 80, 100 지능", "--------",
+            "에너지 보호막: 220", "--------", "아이템 레벨: 82", "--------",
+        ] + mods
+        return G.grade_item("\n".join(lines), self.rules)
+
+    def test_junk_unmatched_and_dead_do_not_block_craft_base(self):
+        core = ["에너지 보호막 100% 증가", "에너지 보호막 최대치 +60"]
+        # 지능 변형 장갑의 힘 +5는 미해석 잡옵션, 희귀도는 무효 옵션.
+        for junk in ("힘 +5", "발견하는 아이템 희귀도 18% 증가"):
+            res = self._gloves(core + [junk])
+            self.assertEqual(res["grade"], "C", junk)
+            self.assertIsNotNone(res["craft_base"], junk)
+            self.assertEqual(res["craft_base"]["core_count"], 2, junk)
+            self.assertEqual(res["craft_base"]["occupied_slots"], 3, junk)
+            self.assertEqual(res["craft_base"]["empty_slots"], 3, junk)
+            self.assertTrue(any("제작 베이스로 보관" in a
+                                for a in res["actions"]), junk)
+
+    def test_full_of_junk_is_not_craft_base(self):
+        # 잡옵션이 칸을 다 채우면 빈 칸이 없어 제작 베이스가 아니다.
+        res = self._gloves([
+            "에너지 보호막 100% 증가", "에너지 보호막 최대치 +60",
+            "힘 +5", "힘 +6", "힘 +7", "힘 +8",
+        ])
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["craft_base"])
+        self.assertTrue(any("버림/상점행" in a for a in res["actions"]))
+
+    def test_valuable_unknown_still_excluded_but_floored_b(self):
+        # 가치 있는 미해석 옵션은 핵심일 수 있어 제작 베이스에서 빼되,
+        # 판정 불가 B 하한으로 버리지 않는다.
+        res = self._gloves([
+            "에너지 보호막 100% 증가", "에너지 보호막 최대치 +60",
+            "모든 스킬 젬 레벨 +1",
+        ])
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNone(res["craft_base"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

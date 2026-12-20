@@ -5995,8 +5995,15 @@ def detect_craft_base(
 
     핵심 유효 옵션(채택 아키타입 코어, T3 이하)이 1~3개뿐인데 빈 옵션 칸이
     많으면(희귀 6칸 중 3칸 이상, 매직 2칸 중 1칸 이상) 제작 베이스로 본다.
-    단, 코어 1개뿐이면 T1이어야 하고, 무효(dead)·미해석 옵션이 칸을 차지하면
-    베이스로 보지 않는다. 타락·축성·복제는 제작 자체가 막히므로 제외한다.
+    단, 코어 1개뿐이면 T1이어야 한다. 타락·축성·복제는 제작 자체가
+    막히므로 제외한다.
+
+    감사 41차(거짓 음성): 무효(dead) 옵션과 가치 없는 미해석 잡옵션
+    (예: 지능 변형 장갑의 힘 +5)은 칸 하나를 차지할 뿐인데, 하나라도
+    있으면 제작 베이스 표시 자체가 사라져 방어 T1 두 개가 붙은 장갑도
+    C(버림/상점행)로 안내됐다. 잡옵션은 차지한 칸 수로만 세고, 빈 칸이
+    기준 이상 남으면 베이스로 본다. 가치 있는 미해석 옵션은 핵심일 수
+    있어 판정 불가 B 하한이 따로 걸리므로 기존대로 제외한다.
 
     ilvl 컷(핵심 T2 컷)은 표시를 지우는 조건이 아니라 별도 상태로 분리한다.
     컷 미달이면 빈 칸에 상위 티어를 붙일 수 없어 보관 우선순위가 낮지만,
@@ -6006,18 +6013,19 @@ def detect_craft_base(
         return None
     if item.get("corrupted") or item.get("sanctified") or item.get("mirrored"):
         return None
-    if unmatched:
+    if _valuable_unknown_lines(unmatched or []):
         return None
     max_slots = 6 if rarity == "rare" else 2
-    occupied = len(matches or [])
+    # 미해석 잡옵션 줄도 옵션 칸을 차지한다(하이브리드 2줄이면 보수적으로
+    # 2칸으로 세어 빈 칸을 과대평가하지 않는다).
+    occupied = len(matches or []) + len(unmatched or [])
     empty_slots = max_slots - occupied
     min_empty = 3 if rarity == "rare" else 1
     if empty_slots < min_empty or occupied == 0:
         return None
     core_recs = []
     if contributions:
-        if any(c.get("role") == "dead" for c in contributions):
-            return None
+        # 무효(dead) 옵션도 차지한 칸 수(matches에 이미 포함)로만 센다.
         seen = set()
         for c in contributions:
             if c.get("role") != "core" or float(c.get("credited") or 0) <= 0:
