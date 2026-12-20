@@ -4772,6 +4772,176 @@ class RequiredSubstitutionGuideVersionCommonOverlayTests(GraderTestBase):
             common["core_families"],
         )
 
+class WaystoneTabletGradingTests(GraderTestBase):
+    """경로석·서판 판정: 등급/잔여 횟수 게이트·보상-위험·접두/접미·고유 배지."""
+
+    def waystone(self, tier=15, mods=(), rarity="희귀", name="불타는 경로석",
+                 corrupted=False):
+        lines = ["아이템 종류: 경로석", "희귀도: %s" % rarity, name, "--------",
+                 "경로석 등급: %s" % tier, "몬스터 레벨: %s" % (64 + tier),
+                 "부활 횟수: 1", "--------",
+                 "아이템 레벨: %s" % (64 + tier), "--------"]
+        lines += list(mods)
+        if corrupted:
+            lines += ["--------", "타락함"]
+        return G.grade_item("\n".join(lines) + "\n", self.rules)
+
+    def tablet(self, uses=10, mods=(), rarity="매직", base="균열 선구자 서판",
+               name=None):
+        lines = ["아이템 종류: 서판", "희귀도: %s" % rarity]
+        if name:
+            lines.append(name)
+        lines += [base, "--------", "지도에 균열 추가",
+                  "잔여 횟수 %s회" % uses, "--------",
+                  "아이템 레벨: 79", "--------"]
+        lines += list(mods)
+        return G.grade_item("\n".join(lines) + "\n", self.rules)
+
+    GOOD_WAYSTONE_MODS = [
+        "몬스터가 화염 피해 24%를 추가 화염 피해로 줌",
+        "이 지역에서 발견하는 아이템의 희귀도 18% 증폭",
+        "몬스터의 공격, 시전, 이동 속도 10% 증가",
+        "무리 규모 10% 증폭",
+        "몬스터의 정확도 40% 증가",
+        "마법 및 희귀 몬스터 28% 증폭",
+        "몬스터의 기절 축적 100% 증가",
+        "몬스터의 효율 15% 증폭",
+        "몬스터가 장갑을 착용함",
+        "지역에서 발견하는 경로석 250% 증폭",
+        "몬스터의 원소 저항 +35%",
+        "이 지역에서 발견하는 아이템의 수량 12% 증폭",
+    ]
+
+    def test_waystone_reward_minus_danger_s(self):
+        res = self.waystone(mods=self.GOOD_WAYSTONE_MODS)
+        self.assertEqual(res["canonical_class"], "Waystones")
+        self.assertEqual(res["score"]["cuts"], {"S": 80, "A": 60, "B": 35})
+        self.assertEqual(res["score"]["tier"], 15)
+        self.assertIsNone(res["score"]["gate_cap"])
+        self.assertGreater(res["score"]["reward_points"], 100)
+        self.assertGreater(res["score"]["danger_penalty"], 0)
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(res["grade"], "S")
+
+    def test_waystone_danger_penalty_lethal(self):
+        mods = [
+            "플레이어의 최대 원소 저항 10% 감소",
+            "이 지역에서 발견하는 아이템의 희귀도 18% 증폭",
+            "무리 규모 10% 증폭",
+        ]
+        res = self.waystone(mods=mods)
+        self.assertEqual(res["score"]["danger_penalty"], 15)
+        self.assertIn("치명 위험", " ".join(res["reasons"]))
+
+    def test_waystone_tier_gate_caps(self):
+        self.assertEqual(self.waystone(tier=13, mods=self.GOOD_WAYSTONE_MODS)["grade"], "A")
+        self.assertEqual(self.waystone(tier=10, mods=self.GOOD_WAYSTONE_MODS)["grade"], "B")
+        low = self.waystone(tier=5, mods=self.GOOD_WAYSTONE_MODS)
+        self.assertEqual(low["grade"], "C")
+        self.assertEqual(low["score"]["applied_caps"], ["waystone_gate"])
+        self.assertIn("등급 게이트", " ".join(low["reasons"]))
+        self.assertIsNone(self.waystone(tier=14, mods=self.GOOD_WAYSTONE_MODS)["score"]["gate_cap"])
+
+    def test_waystone_normal_craft_base_and_corrupted_t16(self):
+        self.assertEqual(self.waystone(tier=16, rarity="일반", corrupted=True)["grade"], "A")
+        self.assertEqual(self.waystone(tier=15, rarity="일반")["grade"], "B")
+        self.assertEqual(self.waystone(tier=5, rarity="일반")["grade"], "C")
+
+    def test_waystone_english(self):
+        txt = (
+            "Item Class: Waystones\nRarity: Rare\nBurning Waystone\n--------\n"
+            "Waystone Tier: 15\nMonster Level: 79\nRevives Available: 1\n--------\n"
+            "Item Level: 79\n--------\n"
+            "Monsters deal 24% of Damage as Extra Fire\n"
+            "18% more Rarity of Items found in this Area\n"
+            "10% more Pack Size\n"
+            "28% more Magic and Rare Monsters\n"
+            "250% more Waystones found in Area\n"
+        )
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["canonical_class"], "Waystones")
+        self.assertEqual(res["score"]["tier"], 15)
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertIn(res["grade"], ("A", "S"))
+
+    def test_tablet_prefix_suffix_s(self):
+        res = self.tablet(mods=[
+            "지도에서 발견하는 아이템의 희귀도 15% 증가",
+            "지도에 무작위 속성 2개 추가",
+        ])
+        self.assertEqual(res["canonical_class"], "Tablets")
+        self.assertEqual(res["score"]["uses_remaining"], 10)
+        self.assertEqual(res["score"]["prefix_points"], 45)
+        self.assertEqual(res["score"]["suffix_points"], 45)
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["unmatched_mods"], [])
+
+    def test_tablet_numericless_suffix_kept(self):
+        # 숫자 없는 접미어(추가 정수)도 Ctrl+C에서 잃지 않는다.
+        res = self.tablet(mods=[
+            "지도에서 발견하는 아이템의 희귀도 14% 증가",
+            "지도에 추가 정수 포함",
+        ])
+        self.assertEqual(res["score"]["suffix_points"], 38)
+        self.assertEqual(res["grade"], "S")
+
+    def test_tablet_uses_gate_caps(self):
+        mods = ["지도에서 발견하는 아이템의 희귀도 15% 증가",
+                "지도에 무작위 속성 2개 추가"]
+        self.assertEqual(self.tablet(uses=8, mods=mods)["grade"], "A")
+        self.assertEqual(self.tablet(uses=5, mods=mods)["grade"], "B")
+        low = self.tablet(uses=2, mods=mods)
+        self.assertEqual(low["grade"], "C")
+        self.assertEqual(low["score"]["applied_caps"], ["tablet_gate"])
+        self.assertIn("잔여 횟수 게이트", " ".join(low["reasons"]))
+
+    def test_tablet_normal_and_rare_side_cap(self):
+        self.assertEqual(self.tablet(uses=10, rarity="일반")["grade"], "B")
+        self.assertEqual(self.tablet(uses=2, rarity="일반")["grade"], "C")
+        # 희귀 서판 2+2: 접두/접미 각 합산 상한 55
+        res = self.tablet(rarity="희귀", mods=[
+            "지도에서 발견하는 아이템의 희귀도 15% 증가",
+            "지도에서 발견하는 아이템의 수량 7% 증가",
+            "지도에 무작위 속성 2개 추가",
+            "지도에 추가 아즈메리 정령 포함",
+        ])
+        self.assertEqual(res["score"]["prefix_points"], 55)
+        self.assertEqual(res["score"]["suffix_points"], 55)
+        self.assertEqual(res["grade"], "S")
+
+    def test_unique_waystone_tablet_badges(self):
+        res = self.waystone(rarity="고유", name="특별한 경로석",
+                            mods=["무리 규모 10% 증폭"])
+        self.assertEqual(res["grade"], "고유")
+        self.assertIn("고유 경로석", res["craft_badges"])
+        res2 = self.tablet(rarity="고유", name="잊힌 시간", uses=5,
+                           mods=["지도에 추가 정수 포함"])
+        self.assertEqual(res2["grade"], "고유")
+        self.assertIn("고유 서판", res2["craft_badges"])
+        self.assertIn("고유 서판", G.format_result(res2))
+
+    def test_unknown_mod_not_discarded(self):
+        res = self.waystone(mods=["알 수 없는 신규 옵션 7% 증가"])
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["indeterminate"])
+        res2 = self.tablet(mods=["알 수 없는 신규 옵션 7% 증가"])
+        self.assertEqual(res2["grade"], "B")
+        self.assertTrue(res2["indeterminate"])
+
+    def test_ctrl_alt_c_header_affix(self):
+        txt = (
+            "아이템 종류: 서판\n희귀도: 매직\n균열 선구자 서판\n--------\n"
+            "지도에 균열 추가\n잔여 횟수 10회\n--------\n"
+            "아이템 레벨: 79\n--------\n"
+            "{ 접두어 속성 부여 \"빛나는\" (등급: 1) }\n"
+            "지도에서 발견하는 아이템의 희귀도 15(10-15)% 증가\n"
+            "{ 접미어 속성 부여 \"정수의\" (등급: 1) }\n"
+            "지도에 추가 정수 포함\n"
+        )
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual([m["affix"] for m in res["matches"]], ["prefix", "suffix"])
+        self.assertEqual(res["grade"], "S")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

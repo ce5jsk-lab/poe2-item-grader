@@ -5272,6 +5272,528 @@ def _grade_flask_charm(item, out, raw_text):
     return out
 
 
+# ---------------------------------------------------------------------------
+# 경로석·서판 판정 (2026-12-20 설계)
+# - 경로석: 등급 게이트(T14+ 상한 없음 · T11~13 A · T8~10 B · T7- C)
+#   + 보상 점수(희귀도·수량·무리·마법/희귀·효율·경로석 출현 등 정규화)
+#   - 위험 감점(최대 저항 감소 등 심각도별). 전용 컷 S80/A60/B35.
+# - 서판: 잔여 횟수 게이트(10+ 상한 없음 · 7~9 A · 4~6 B · 1~3 C)
+#   + 접두어 점수(지도 보상 정규화, 칸당 최대 45·합산 상한 55)
+#   + 접미어 점수(콘텐츠 추가·기믹 강화, 칸당 최대 45·합산 상한 55).
+# - 고유 경로석·서판은 등급 대신 고유 배지로 분리한다.
+# 보상/위험 수치는 1.0 옵션 전형 최대치 기준 정규화 추정치다.
+# ---------------------------------------------------------------------------
+WAYSTONE_TABLET_CUTS = {"S": 80, "A": 60, "B": 35}
+
+# (정규식, 표시명, 전형 최대치, 경로석 만점) — 값/최대치 비율로 정규화한다.
+_WT_REWARD_PATTERNS = [
+    (r"경로석.*(?:발견|출현)|(?:발견|출현).*경로석|waystones? found", "경로석 출현", 250.0, 16.0),
+    (r"아이템.*희귀도|rarity of items", "아이템 희귀도", 18.0, 20.0),
+    (r"아이템.*수량|quantity of items", "아이템 수량", 12.0, 20.0),
+    (r"무리 규모|pack size", "무리 규모", 10.0, 20.0),
+    (r"마법 및 희귀 몬스터|magic and rare monsters|희귀 몬스터.*(?:증폭|증가|속성)|rare monsters", "마법·희귀 몬스터", 28.0, 20.0),
+    (r"몬스터.*효율|monster effectiveness", "몬스터 효율", 15.0, 18.0),
+    (r"골드|gold found", "골드", 40.0, 10.0),
+    (r"경험치|experience gain", "경험치", 25.0, 10.0),
+]
+
+# (정규식, 심각도 표시명, 감점) — 위에서부터 먼저 맞는 심각도를 쓴다.
+_WT_DANGER_PATTERNS = [
+    (r"최대.*저항.*(?:감소|-)|저항 최대치.*-|maximum.*resistances?.*(?:reduced|-)|반사|reflect",
+     "치명 위험", 15.0),
+    (r"추가.*(?:화염|냉기|번개|카오스).*피해|extra.*damage|damage as extra|치명타|critical|관통|penetrat|"
+     r"몬스터.*피해.*(?:증가|증폭)|increased monster damage|플레이어.*저주|players? are cursed|저주에 걸림",
+     "고위험", 9.0),
+    (r"속도|speed|몬스터.*생명력.*(?:증폭|증가)|more monster life|원소 저항|elemental resistances|"
+     r"상태 이상|ailment|지대|ground|에너지 보호막|energy shield|회복.*감소|less recovery|플라스크.*감소",
+     "중위험", 6.0),
+    (r"정확도|accuracy|기절|stun|장갑|armoured|회피하는|evasive|방어도 파괴|break armour|"
+     r"출혈|중독|bleeding|poison",
+     "저위험", 3.0),
+]
+
+# 서판 접미어: (정규식, 표시명, 고정 점수 or None, 정규화 최대치 or None)
+_TABLET_SUFFIX_PATTERNS = [
+    (r"무작위 속성|random modifiers?", "추가 무작위 속성", 45.0, None),
+    (r"아즈메리|azmeri", "추가 아즈메리 정령", 40.0, None),
+    (r"추가.*(?:정수|상자|성소)|additional (?:essence|strongbox|shrine)|정수.*포함|상자.*포함|성소.*포함",
+     "추가 콘텐츠", 38.0, None),
+    (r"보스.*(?:희귀도|수량|경험치|경로석)|boss.*(?:rarity|quantity|experience|waystone)",
+     "보스 보상", None, 25.0),
+    (r"유물|artifact|파편|splinter|공물|tribute|균열|breach|환영|delirium|의식|ritual|원정|expedition",
+     "기믹 강화", None, 25.0),
+    (r"추가|additional|포함|contain", "추가 콘텐츠", 30.0, None),
+]
+
+_WT_PROPERTY_PATTERNS = [
+    r"경로석 등급|waystone tier|몬스터 레벨|monster level|부활 횟수|revives",
+    r"잔여 횟수|uses remaining|사용 횟수",
+    r"지도 장치|map device|개인 지도|선도자 탑|범위 내 지도|maps in range",
+    r"^지도에 (?:균열|환영|원정|의식|조사|감독관) 추가$|^adds (?:a |an )?(?:breach|delirium|expedition|ritual|irradiated|overseer).* to a map$",
+    r"^요구 레벨|^requires level",
+]
+
+
+def _waystone_tablet_kind(item):
+    """('waystone'|'tablet'|None) — 클래스 우선, 베이스명 보조."""
+    cls = normalize_text_ws(item.get("item_class") or "").lower()
+    names = " ".join(str(x or "") for x in (
+        item.get("base"), item.get("name")) + tuple(item.get("header_lines") or [])).lower()
+    if "경로석" in cls or "waystone" in cls:
+        return "waystone"
+    if "서판" in cls or "tablet" in cls:
+        return "tablet"
+    if "경로석" in names or "waystone" in names:
+        return "waystone"
+    if "서판" in names or re.search(r"\btablet\b", names):
+        return "tablet"
+    return None
+
+
+def _is_waystone_tablet_item(item):
+    return _waystone_tablet_kind(item) is not None
+
+
+def _wt_parse_tier(item, raw_text):
+    """경로석 등급: 속성 줄 우선, 없으면 이름/베이스 표기."""
+    text = raw_text or item.get("raw") or ""
+    for rx in (r"(?:경로석\s*등급|Waystone\s*Tier|Tier)\s*:\s*(\d+)",
+               r"(\d+)\s*등급\s*경로석", r"[Tt]ier\s*(\d+)\s*[Ww]aystone",
+               r"경로석\s*\(?\s*(?:등급\s*)?(\d+)\s*\)?"):
+        m = re.search(rx, text, re.I)
+        if m:
+            tier = int(m.group(1))
+            if 1 <= tier <= 20:
+                return tier
+    return None
+
+
+def _wt_parse_uses(item, raw_text):
+    """서판 잔여 횟수: 고정 속성/속성 줄에서 읽는다."""
+    text = raw_text or item.get("raw") or ""
+    for rx in (r"잔여\s*횟수\s*:?\s*(\d+)", r"사용\s*횟수\s*:?\s*(\d+)",
+               r"(\d+)\s*uses?\s*remaining", r"uses?\s*remaining\s*:?\s*(\d+)"):
+        m = re.search(rx, text, re.I)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _waystone_gate(tier):
+    """등급 게이트: (등급 상한 or None, 표시명)."""
+    if tier is None:
+        return None, "등급 미확인"
+    if tier >= 14:
+        return None, "%d등급 경로석" % tier
+    if tier >= 11:
+        return "A", "%d등급 경로석" % tier
+    if tier >= 8:
+        return "B", "%d등급 경로석" % tier
+    return "C", "%d등급 경로석" % tier
+
+
+def _tablet_gate(uses):
+    """잔여 횟수 게이트: (등급 상한 or None, 표시명)."""
+    if uses is None:
+        return None, "잔여 횟수 미확인"
+    if uses >= 10:
+        return None, "잔여 %d회" % uses
+    if uses >= 7:
+        return "A", "잔여 %d회" % uses
+    if uses >= 4:
+        return "B", "잔여 %d회" % uses
+    return "C", "잔여 %d회" % uses
+
+
+def _wt_entries(item):
+    """옵션 항목: Ctrl+Alt+C 그룹 우선, 없으면 아이템 레벨 섹션 다음 섹션 줄.
+
+    서판 접미어처럼 숫자 없는 옵션(추가 정수 등)도 Ctrl+C에서 잃지 않기 위해
+    mod_lines가 아니라 섹션을 직접 읽는다.
+    """
+    groups = item.get("mod_groups") or []
+    if groups:
+        entries = []
+        for g in groups:
+            for ln, ranges in zip(g.get("lines") or [], g.get("ranges") or []):
+                entries.append({
+                    "line": ln, "ranges": ranges,
+                    "header_tier": g.get("tier"), "affix": g.get("affix"),
+                    "tags": g.get("tags") or [],
+                    "fractured": bool(g.get("fractured")),
+                })
+        return entries
+    sections = item.get("sections") or []
+    ilvl_idx = next(
+        (i for i, sec in enumerate(sections)
+         if any(_FIELD_RE["item_level"].match(x) for x in sec)),
+        None,
+    )
+    if ilvl_idx is not None and ilvl_idx + 1 < len(sections):
+        cand_sections = [sections[ilvl_idx + 1]]
+    else:
+        cand_sections = [
+            sec for sec in sections
+            if not any(_FIELD_RE["rarity"].match(x) or _FIELD_RE["item_class"].match(x)
+                       for x in sec)
+            and any(re.search(r"\d", x) and ":" not in x for x in sec)
+        ]
+    entries = []
+    for sec in cand_sections:
+        for ln in sec:
+            s = ln.strip()
+            if not s or ":" in s or "：" in s:
+                continue
+            if s.lower() in ("corrupted", "타락함", "타락", "타락됨", "fractured",
+                             "분열됨", "분열", "mirrored", "복제됨", "복제"):
+                continue
+            if parse_mod_header(s) is not None:
+                continue
+            entries.append({
+                "line": strip_inline_ranges(strip_annotation(s)),
+                "ranges": extract_inline_ranges(s),
+                "header_tier": None, "affix": None, "tags": [], "fractured": False,
+            })
+    return entries
+
+
+def _wt_first_value(text):
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*%", text)
+    if m:
+        return abs(float(m.group(1)))
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)", text)
+    return abs(float(m.group(1))) if m else None
+
+
+def _wt_pseudo_tier(ratio):
+    if ratio >= 0.9:
+        return 1
+    if ratio >= 0.7:
+        return 2
+    if ratio >= 0.5:
+        return 3
+    return 4
+
+
+def _wt_classify_waystone(line):
+    """경로석 옵션 1줄 → 보상/위험 분류. 속성 줄이면 'property', 모르면 None."""
+    text = normalize_text_ws(clean_mod_line(line))
+    low = text.lower()
+    for rx in _WT_PROPERTY_PATTERNS:
+        if re.search(rx, low, re.I):
+            return "property"
+    for rx, label, typical_max, max_points in _WT_REWARD_PATTERNS:
+        if re.search(rx, low, re.I):
+            value = _wt_first_value(text)
+            ratio = min(1.15, (value or 0.0) / typical_max) if typical_max else 1.0
+            return {"line": text, "label": label, "role": "reward",
+                    "value": value, "ratio": ratio,
+                    "points": round(ratio * max_points, 2),
+                    "tier": _wt_pseudo_tier(ratio)}
+    for rx, label, penalty in _WT_DANGER_PATTERNS:
+        if re.search(rx, low, re.I):
+            return {"line": text, "label": label, "role": "danger",
+                    "value": _wt_first_value(text), "ratio": None,
+                    "points": -float(penalty),
+                    "tier": {15.0: 1, 9.0: 2, 6.0: 3, 3.0: 4}[penalty]}
+    if re.search(r"몬스터|monster|플레이어|player", low) and re.search(
+            r"증가|감소|증폭|increased|reduced|more|less", low):
+        return {"line": text, "label": "기타 위험", "role": "danger",
+                "value": _wt_first_value(text), "ratio": None,
+                "points": -6.0, "tier": 3}
+    return None
+
+
+def _wt_classify_tablet(line, header_affix=None):
+    """서판 옵션 1줄 → 접두/접미 분류. 속성 줄이면 'property', 모르면 None."""
+    text = normalize_text_ws(clean_mod_line(line))
+    low = text.lower()
+    for rx in _WT_PROPERTY_PATTERNS:
+        if re.search(rx, low, re.I):
+            return "property"
+    # 접미어(보스·기믹·추가 콘텐츠)를 먼저 본다 — 보스 희귀도 같은 줄이
+    # 접두어 보상 패턴에 먼저 걸리지 않게 한다.
+    if header_affix != "prefix":
+        for rx, label, flat, typical_max in _TABLET_SUFFIX_PATTERNS:
+            if re.search(rx, low, re.I):
+                value = _wt_first_value(text)
+                if flat is not None:
+                    points = flat
+                    ratio = flat / 45.0
+                else:
+                    ratio = min(1.15, (value or 0.0) / typical_max)
+                    points = round(ratio * 40.0, 2)
+                return {"line": text, "label": label, "role": "suffix",
+                        "affix": "suffix", "value": value, "ratio": ratio,
+                        "points": points, "tier": _wt_pseudo_tier(ratio)}
+    if header_affix != "suffix":
+        tablet_max = {"아이템 희귀도": 15.0, "아이템 수량": 7.0, "무리 규모": 7.0,
+                      "마법·희귀 몬스터": 25.0, "골드": 15.0, "경험치": 10.0}
+        for rx, label, typical_max, _max_points in _WT_REWARD_PATTERNS:
+            if re.search(rx, low, re.I):
+                value = _wt_first_value(text)
+                ratio = min(1.15, (value or 0.0) / tablet_max.get(label, typical_max))
+                return {"line": text, "label": label, "role": "prefix",
+                        "affix": "prefix", "value": value, "ratio": ratio,
+                        "points": round(min(45.0, ratio * 45.0), 2),
+                        "tier": _wt_pseudo_tier(ratio)}
+    if header_affix in ("prefix", "suffix"):
+        # 헤더로 칸은 알지만 패턴이 없는 옵션: 0점으로 버리지 않고 미해석으로 남긴다.
+        return None
+    return None
+
+
+def _grade_waystone_tablet(item, out, raw_text):
+    """경로석·서판 전용 판정. out 골격에 결과를 채워 반환한다."""
+    kind = _waystone_tablet_kind(item)
+    rarity = item.get("rarity")
+    kind_ko = "경로석" if kind == "waystone" else "서판"
+    out["canonical_class"] = "Waystones" if kind == "waystone" else "Tablets"
+    out["variant"] = kind
+    tier = _wt_parse_tier(item, raw_text) if kind == "waystone" else None
+    uses = _wt_parse_uses(item, raw_text) if kind == "tablet" else None
+    if kind == "waystone":
+        gate_cap, gate_label = _waystone_gate(tier)
+    else:
+        gate_cap, gate_label = _tablet_gate(uses)
+    out["waystone_tablet"] = {
+        "kind": kind, "tier": tier, "uses_remaining": uses,
+        "gate_cap": gate_cap, "gate_label": gate_label,
+        "cuts": dict(WAYSTONE_TABLET_CUTS),
+    }
+    badges = []
+    if item.get("corrupted"):
+        badges.append("타락")
+    if item.get("fractured"):
+        badges.append("분열")
+    if item.get("sanctified"):
+        badges.append("축성")
+    if item.get("mirrored"):
+        badges.append("복제")
+    if rarity == "unique":
+        badges.insert(0, "고유 %s" % kind_ko)
+        out["grade"] = "고유"
+        out["craft_badges"] = badges
+        out["grade_label"] = "고유 아이템 · " + " / ".join(badges)
+        out["reasons"] = ["고유 %s는 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인" % kind_ko]
+        out["actions"] = ["고유 창고 보관 / 시세 확인"]
+        out["verdict_reason"] = "고유 %s · %s" % (kind_ko, item.get("base") or "")
+        return out
+    if rarity not in ("normal", "magic", "rare"):
+        out["grade"] = "-"
+        out["grade_label"] = "판정 대상 아님"
+        out["craft_badges"] = badges
+        out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
+        return out
+
+    if rarity == "normal":
+        # 제작 베이스 가치: 고등급 경로석/잔여 횟수 많은 서판만 보관 후보.
+        if kind == "waystone":
+            grade = "A" if (tier or 0) >= 16 else ("B" if (tier or 0) >= 13 else "C")
+        else:
+            grade = "B" if (uses or 0) >= 7 else "C"
+        if gate_cap and GRADE_RANK.get(grade, 0) > GRADE_RANK.get(gate_cap, 0):
+            grade = gate_cap
+        indeterminate = []
+        if (kind == "waystone" and tier is None) or (kind == "tablet" and uses is None):
+            indeterminate.append(gate_label)
+            if grade == "C":
+                grade = "B"
+        out["grade"] = grade
+        out["total_score"] = 0
+        out["craft_badges"] = badges
+        out["indeterminate"] = bool(indeterminate)
+        out["indeterminate_reasons"] = indeterminate
+        base_grade_label = GRADE_LABELS_UI.get(grade, grade)
+        out["grade_label"] = ("%s · %s" % (base_grade_label, " / ".join(badges))) if badges else base_grade_label
+        out["reasons"] = [
+            "일반 등급 %s(%s)%s" % (
+                kind_ko, gate_label,
+                " — 제작용 보관 가치" if grade in ("A", "B") else " — 패스 대상"),
+        ]
+        if gate_cap:
+            out["reasons"].append("게이트: %s는 최대 %s등급" % (gate_label, gate_cap))
+        out["actions"] = ["제작 베이스 보관"] if grade in ("A", "B") else ["패스 — 버림/상점행"]
+        out["verdict_reason"] = "%s등급 · %s %s" % (grade, kind_ko, gate_label)
+        out["score"] = {
+            "applied": True, "engine": kind, "total": 0,
+            "tier": tier, "uses_remaining": uses, "gate_cap": gate_cap,
+            "cuts": dict(WAYSTONE_TABLET_CUTS), "contributions": [],
+        }
+        return out
+
+    classified = []
+    unmatched = []
+    for e in _wt_entries(item):
+        if kind == "waystone":
+            c = _wt_classify_waystone(e["line"])
+        else:
+            c = _wt_classify_tablet(e["line"], e.get("affix"))
+        if c == "property":
+            continue
+        if c is None:
+            unmatched.append(normalize_text_ws(clean_mod_line(e["line"])))
+            continue
+        c.update({"tags": e.get("tags") or [], "header_tier": e.get("header_tier"),
+                  "fractured": bool(e.get("fractured")),
+                  "affix": c.get("affix") or e.get("affix")})
+        if e.get("header_tier"):
+            c["tier"] = min(8, max(1, int(e["header_tier"])))
+        classified.append(c)
+    out["unmatched_mods"] = unmatched
+    out["matches"] = [
+        {
+            "family": c["label"], "tier": c["tier"], "ilvl": item.get("item_level"),
+            "tier_text_kr": c["line"], "lines": [c["line"]],
+            "affix": c.get("affix"), "header_tier": c.get("header_tier"),
+            "tags": c.get("tags") or [], "fractured": c.get("fractured"),
+            "uncertain": False, "role": "core" if c["points"] > 0 else "dead",
+            "roll_percentile": (round(c["ratio"], 4) if c.get("ratio") is not None else None),
+        }
+        for c in classified
+    ]
+
+    contributions = []
+    if kind == "waystone":
+        reward_points = sum(c["points"] for c in classified if c["role"] == "reward")
+        danger_penalty = -sum(c["points"] for c in classified if c["role"] == "danger")
+        total_exact = reward_points - danger_penalty
+        prefix_points = suffix_points = None
+        for c in classified:
+            contributions.append({
+                **c, "family": c["label"], "wt_role": c["role"],
+                "role": "core" if c["role"] == "reward" else "dead",
+                "credited": c["points"], "lines": [c["line"]],
+            })
+        score_detail = {"reward_points": round(reward_points, 2),
+                        "danger_penalty": round(danger_penalty, 2)}
+        head_reason = (
+            "경로석 전용 컷 S%d/A%d/B%d · 총점 %d점 — 보상 %s - 위험 감점 %s (%s)"
+            % (WAYSTONE_TABLET_CUTS["S"], WAYSTONE_TABLET_CUTS["A"],
+               WAYSTONE_TABLET_CUTS["B"], int(round(total_exact)),
+               _fmt_pts(reward_points), _fmt_pts(danger_penalty), gate_label))
+    else:
+        # 접두/접미 각 합산 상한 55 — 희귀 서판(2+2)도 한쪽만으로 S를 만들지 않는다.
+        side_raw = {"prefix": 0.0, "suffix": 0.0}
+        for c in classified:
+            side_raw[c["affix"]] += c["points"]
+        side_cap = 55.0
+        prefix_points = min(side_cap, side_raw["prefix"])
+        suffix_points = min(side_cap, side_raw["suffix"])
+        reward_points = prefix_points + suffix_points
+        danger_penalty = 0.0
+        total_exact = reward_points
+        for c in classified:
+            credited = c["points"]
+            if side_raw[c["affix"]] > side_cap and side_raw[c["affix"]] > 0:
+                credited = round(c["points"] * side_cap / side_raw[c["affix"]], 2)
+            contributions.append({
+                **c, "family": c["label"], "wt_role": c["role"], "role": "core",
+                "credited": credited, "lines": [c["line"]],
+            })
+        score_detail = {"prefix_points": round(prefix_points, 2),
+                        "suffix_points": round(suffix_points, 2),
+                        "prefix_raw": round(side_raw["prefix"], 2),
+                        "suffix_raw": round(side_raw["suffix"], 2)}
+        head_reason = (
+            "서판 전용 컷 S%d/A%d/B%d · 총점 %d점 — 접두어 %s + 접미어 %s (%s)"
+            % (WAYSTONE_TABLET_CUTS["S"], WAYSTONE_TABLET_CUTS["A"],
+               WAYSTONE_TABLET_CUTS["B"], int(round(total_exact)),
+               _fmt_pts(prefix_points), _fmt_pts(suffix_points), gate_label))
+
+    total = int(round(total_exact))
+    grade = grade_from_total(total, WAYSTONE_TABLET_CUTS)
+    reasons = [head_reason]
+    role_ko = {"reward": "보상", "danger": "위험", "prefix": "접두어", "suffix": "접미어"}
+    for c in contributions:
+        sign = "+" if c["credited"] >= 0 else ""
+        reasons.append("%s [%s·%s] %s%s" % (
+            c["line"], role_ko.get(c.get("wt_role"), c.get("wt_role")), c["label"],
+            sign, _fmt_pts(c["credited"])))
+    if not classified:
+        reasons.append("유효 옵션 없음")
+
+    caps = []
+    applied_caps = []
+    if gate_cap:
+        gate_name = "등급 게이트" if kind == "waystone" else "잔여 횟수 게이트"
+        caps.append({"code": "%s_gate" % kind, "grade": gate_cap,
+                     "label": "%s: %s는 최대 %s등급" % (gate_name, gate_label, gate_cap)})
+        if GRADE_RANK.get(grade, 0) > GRADE_RANK.get(gate_cap, 0):
+            grade = gate_cap
+            applied_caps.append("%s_gate" % kind)
+            reasons.append(caps[-1]["label"] + " — 상한 적용")
+
+    indeterminate = []
+    if unmatched:
+        indeterminate.append("미등록·미해석 옵션")
+        reasons.append("미해석 옵션: " + " | ".join(unmatched))
+    if (kind == "waystone" and tier is None) or (kind == "tablet" and uses is None):
+        indeterminate.append(gate_label)
+    out["indeterminate"] = bool(indeterminate)
+    out["indeterminate_reasons"] = indeterminate
+    if grade == "C" and indeterminate and gate_cap != "C":
+        grade = "B"
+        reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림"
+                       % ", ".join(indeterminate))
+
+    key_opts = [
+        {"family": c["label"], "families": [c["label"]], "tier": c["tier"],
+         "role": "core", "credited": c["credited"],
+         "label": c["line"] if len(c["line"]) <= 24 else c["line"][:23] + "…",
+         "lines": [c["line"]]}
+        for c in sorted(
+            (x for x in contributions if float(x.get("credited") or 0) > 0),
+            key=lambda x: -float(x["credited"]))[:2]
+    ] if grade in ("S", "A", "B") else []
+    out["key_options"] = key_opts
+    out["key_summary"] = format_key_options(key_opts)
+    out["total_score"] = total
+    out["archetype_tag"] = kind_ko
+    out["score_contributions"] = contributions
+    out["score"] = {
+        "applied": True,
+        "engine": kind,
+        "total": total,
+        "total_exact": round(total_exact, 2),
+        "core": round(reward_points, 2),
+        "support_raw": 0.0,
+        "support_credit": 0.0,
+        "tier": tier,
+        "uses_remaining": uses,
+        "gate_cap": gate_cap,
+        "gate_label": gate_label,
+        "base_grade": grade_from_total(total, WAYSTONE_TABLET_CUTS),
+        "archetype": kind,
+        "archetype_tag": kind_ko,
+        "archetype_explicit": True,
+        "required_families": [],
+        "missing_required": [],
+        "caps": caps,
+        "applied_caps": applied_caps,
+        "cuts": dict(WAYSTONE_TABLET_CUTS),
+        "slot_cuts": {out["canonical_class"]: dict(WAYSTONE_TABLET_CUTS)},
+        "contributions": contributions,
+        "key_options": key_opts,
+        "key_summary": out["key_summary"],
+    }
+    out["score"].update(score_detail)
+    out["grade"] = grade
+    out["craft_badges"] = badges
+    base_grade_label = GRADE_LABELS_UI.get(grade, grade)
+    out["grade_label"] = ("%s · %s" % (base_grade_label, " / ".join(badges))) if badges else base_grade_label
+    out["verdict_reason"] = "%s등급 · 총점 %d점 · %s · %s" % (
+        grade, total, gate_label, out["key_summary"] or "핵심 없음")
+    out["reasons"] = reasons
+    if grade in ("S", "A"):
+        out["actions"] = ["시세 검색 후보 — 시세 확인 후 판매/사용 판단"]
+    elif grade == "B":
+        out["actions"] = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    else:
+        out["actions"] = ["패스 — 버림/상점행"]
+    return out
+
+
 def grade_item(raw_text, rules):
     """PoE2 아이템 텍스트 → 판정 결과 dict."""
     item = parse_item_text(raw_text)
@@ -5351,6 +5873,10 @@ def grade_item(raw_text, rules):
     # 플라스크·호신부는 전용 판정(전용 컷·접두/접미 코어·퀄리티 보정·베이스 게이트·고유 배지).
     if _is_flask_charm_item(item):
         return _grade_flask_charm(item, out, raw_text)
+
+    # 경로석·서판은 전용 판정(등급/잔여 횟수 게이트·보상-위험·접두/접미·고유 배지).
+    if _is_waystone_tablet_item(item):
+        return _grade_waystone_tablet(item, out, raw_text)
 
     # 고유/화폐/젬은 클래스 지원 여부와 무관하게 판정 대상 아님으로 먼저 가른다.
     # (고유 주얼·플라스크가 '지원하지 않는 종류 ?'로 뭉개지면 고유 창고행 안내를 놓친다. 감사 9차)
