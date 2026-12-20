@@ -3613,8 +3613,10 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
             # 게이트 취지는 약한 단독 코어의 B 승격 방지다. 게이트 대상을 빼고도
             # 나머지 코어만으로 B컷(30)에 닿는 아이템은 독립 가치가 있으므로
             # 짝 목록에 없다는 이유만으로 A/S 점수를 C로 버리지 않는다.
+            # 감사 27차: 기준이 55(A컷)로 잡혀 있어 나머지 코어 30~54점인
+            # 아이템(활 물리% T2+화염 플랫 T1 합산 52점)이 C로 버려졌다.
             other_core = sum(r["credited"] for r in core_recs if r is not rec)
-            independent = other_core >= 55
+            independent = other_core >= 30
             passed = (bool(pairs) and total_exact >= min_score) or independent
             state = {
                 "family": fam,
@@ -7401,7 +7403,7 @@ def grade_item(raw_text, rules):
             gb = sb["paired_gate_block"]
             pairs_txt = ", ".join(family_display_name(p) for p in (gb.get("pairs") or [])) or "없음"
             reasons.append(
-                "짝 조건 미충족: %s T%d — 짝(%s) + 합산 %d점(기준 %d점 이상) → C (paired_core_gates: %s)"
+                "짝 조건 미충족: %s T%d — 짝(%s) + 합산 %d점(기준 %d점 이상) → 점수 판정 C (하한 적용 시 B 유지, paired_core_gates: %s)"
                 % (
                     family_display_name(gb.get("family")),
                     int(gb.get("tier", 0)),
@@ -8498,7 +8500,7 @@ def _format_score_lines(res):
     if sc.get("paired_gate_block"):
         gb = sc["paired_gate_block"]
         lines.append(
-            "짝 조건 미충족: %s T%d → C (필수 짝: %s · 합산 %d점/%d점)"
+            "짝 조건 미충족: %s T%d → 점수 판정 C (필수 짝: %s · 합산 %d점/%d점)"
             % (
                 family_display_name(gb.get("family")),
                 int(gb.get("tier", 0)),

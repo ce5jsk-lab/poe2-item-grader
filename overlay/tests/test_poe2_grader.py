@@ -6660,5 +6660,69 @@ class RulesetIntegrityAudit17Tests(unittest.TestCase):
         self.assertEqual([f for f in refs if f not in universe], [])
 
 
+class Audit27PairedGateIndependentTests(GraderTestBase):
+    """감사 27차: 짝 조건 게이트 독립 통과 기준 55→30.
+
+    게이트 취지는 약한 단독 코어의 B 승격 방지인데, 독립 통과 기준이
+    나머지 코어 55점(A컷)으로 잡혀 있어 짝 목록에 없는 코어가 단독으로
+    B컷(30)에 닿는 아이템까지 C로 막혔다. 실측: 활 물리 피해% T2(22)
+    + 화염 플랫 T1(30, 짝 목록 밖) 합산 52점이 C(버림)였다. 주석의
+    원래 의도대로 나머지 코어만으로 B컷에 닿으면 독립 가치를 인정한다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.full_rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def test_other_core_at_b_cut_passes_gate_independently(self):
+        score = G.compute_score(
+            [
+                {"family": "SpellDamage", "tier": 2, "hybrid": False},
+                {"family": "IncreasedLife", "tier": 1, "hybrid": False},
+            ],
+            {"SpellDamage", "IncreasedLife"},
+            [],
+            cfg=G.DEFAULT_SCORING,
+        )
+        self.assertEqual(score["total"], 52)
+        self.assertIsNone(score["paired_gate_block"])
+        gate = score["paired_core_gates"][0]
+        self.assertTrue(gate["passed"])
+        self.assertTrue(gate["independent_pass"])
+        self.assertEqual(gate["other_core_credited"], 30.0)
+        self.assertEqual(gate["pairs"], [])
+
+    def test_other_core_below_b_cut_still_blocked(self):
+        # 나머지 코어 22점(생명력 T2)은 단독으로 B에 못 닿으므로 짝 없으면 C 유지
+        score = G.compute_score(
+            [
+                {"family": "SpellDamage", "tier": 2, "hybrid": False},
+                {"family": "IncreasedLife", "tier": 2, "hybrid": False},
+            ],
+            {"SpellDamage", "IncreasedLife"},
+            [],
+            cfg=G.DEFAULT_SCORING,
+        )
+        self.assertEqual(score["total"], 44)
+        self.assertIsNotNone(score["paired_gate_block"])
+        self.assertFalse(score["paired_core_gates"][0]["independent_pass"])
+
+    def test_bow_phys_percent_with_elemental_flat_not_discarded(self):
+        text = self.build_item(
+            "Bows", "Rare", "Fanatic Bow", 82,
+            [
+                self.tier_text("Bows", "Bows", "LocalPhysicalDamagePercent", 2),
+                self.tier_text("Bows", "Bows", "FireDamage", 1),
+            ],
+            requires="Level 76, 163 Dex",
+        )
+        res = G.grade_item(text, self.full_rules)
+        self.assertEqual(res["total_score"], 52)
+        self.assertIsNone(res["score"]["paired_gate_block"])
+        self.assertEqual(res["grade"], "B")
+        self.assertFalse(any("짝 조건 미충족" in r for r in res["reasons"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
