@@ -2529,6 +2529,16 @@ _MELEE_CLASSES = {
     "Claws", "Daggers", "Flails",
 }
 _SHIELD_CLASSES = {"Tower Shields", "Targes", "Bucklers", "Crest Shields"}
+# 로컬 물리%와 원소 추가 피해가 함께 붙는 무기군 — 물리 축과 원소 축을
+# 한 조합에 합산하지 않는다(가이드 15개 조합표: 근접·얼음 화살·소이 사격·
+# 십자 베기 부적·덫). 마법봉/지팡이의 '추가 피해로 획득'과 화살통·장갑·반지의
+# 공격 추가 피해는 원소끼리 겹쳐 먹는 축이라 제외한다.
+_WEAPON_ELEMENTAL_PREFIX = {
+    "Bows": "활",
+    "Crossbows": "석궁",
+    "Talismans": "부적",
+    "Traps": "덫",
+}
 _ELEMENTAL_ADDED = {"FireDamage": "화염", "ColdDamage": "냉기", "LightningDamage": "번개"}
 _PHYSICAL_FAMILIES = {
     "LocalPhysicalDamagePercent",
@@ -2563,14 +2573,19 @@ def _slot_gate_combo_variants(canonical, matches):
             "badges": list(badges),
         })
 
-    if canonical in _MELEE_CLASSES or canonical == "Crossbows":
+    if canonical in _MELEE_CLASSES or canonical in _WEAPON_ELEMENTAL_PREFIX:
         present = [f for f in _ELEMENTAL_ADDED if f in fams]
         if len(present) >= 2:
-            prefix = "소이 사격" if canonical == "Crossbows" else "근접"
+            prefix = _WEAPON_ELEMENTAL_PREFIX.get(canonical, "근접")
             add("%s×물리" % prefix, dead=set(_ELEMENTAL_ADDED) | {"IncreasedWeaponElementalDamagePercent"})
             for fam, ko in _ELEMENTAL_ADDED.items():
                 if fam in present:
-                    name = "소이 사격(물리·화염)" if canonical == "Crossbows" and fam == "FireDamage" else "%s×물리·%s" % (prefix, ko)
+                    if canonical == "Crossbows" and fam == "FireDamage":
+                        name = "소이 사격(물리·화염)"
+                    elif canonical == "Crossbows" and fam == "ColdDamage":
+                        name = "영구 결빙 볼트(물리·냉기)"
+                    else:
+                        name = "%s×물리·%s" % (prefix, ko)
                     add(name, dead=set(_ELEMENTAL_ADDED) - {fam})
             add("%s×원소" % prefix, dead=set(_PHYSICAL_FAMILIES))
 
@@ -2587,18 +2602,35 @@ def _slot_gate_combo_variants(canonical, matches):
                     minion_lines.append(line)
                 elif parsed["scope"] in ("all_spell", "attribute_spell"):
                     spell_lines.append(line)
-        if spell_lines and minion_lines:
+        # 한쪽만 있어도 조합 태그는 그쪽으로 붙인다(소환수 집중구가
+        # 공격 아키타입 태그로 나가는 오표기 방지). 양쪽이면 서로 제외해 분리.
+        if spell_lines:
             add("마법(주문) 조합", excluded_lines=minion_lines)
+        if minion_lines:
             add("소환수 조합", excluded_lines=spell_lines)
+
+    # 방어 단계 분리: 생명력+ES(얼음 폭발)와 ES 전용(정수 흡수·전기불꽃 전환,
+    # 생명력 무효)을 따로 계산한다. 카오스 저항 유무와 무관하게 갈라야 하며,
+    # 방어도/회피 플랫(BaseLocalDefences 등)은 ES가 아니므로 줄 문구로 확인한다.
+    def _is_es_match(m):
+        fam = m.get("family")
+        if fam in ("IncreasedEnergyShield", "EnergyShieldPercent"):
+            return True
+        if fam in _ES_FAMILIES or fam == "BaseLocalDefencesAndLife":
+            return any(
+                "에너지 보호막" in ln or "Energy Shield" in ln
+                for ln in (m.get("lines") or [])
+            )
+        return False
 
     if (
         fams & _LIFE_FAMILIES
-        and fams & _ES_FAMILIES
-        and "ChaosResistance" in fams
+        and any(_is_es_match(m) for m in matches or [])
         and canonical not in _SHIELD_CLASSES
     ):
         add("생명력+에너지 보호막 조합")
-        add("카오스·에너지 보호막 조합", dead=set(_LIFE_FAMILIES))
+        es_only = "카오스·에너지 보호막 조합" if "ChaosResistance" in fams else "에너지 보호막 조합"
+        add(es_only, dead=set(_LIFE_FAMILIES))
 
     if canonical in _SHIELD_CLASSES:
         badges = ["shield_armour_base"] if fams & _SHIELD_ARMOUR_FAMILIES else []

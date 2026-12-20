@@ -3719,5 +3719,74 @@ class RollAndBaseDefenceAuditTests(SlotAffixGateBase):
         self.assertNotIn("defence_base_mid", res["score"]["applied_caps"])
 
 
+class GuideComboAuditTests(SlotAffixGateBase):
+    """감사 4차: 가이드 15개 빌드 조합표와 코드의 어긋남.
+
+    로컬 물리%+원소 추가 피해 무기군은 근접·석궁만 조합 분리가 있었고
+    활(얼음 화살)·부적(십자 베기)·덫(인필트레이터)은 물리+원소 3종을
+    전부 합산했다. 집중구 단일 범위 태그와 생명력+ES 트리거도 함께 고정한다.
+    """
+
+    def test_bow_physical_and_tri_elemental_not_summed(self):
+        res = self.grade("Bows", "Fanatic Bow", [
+            "물리 피해 179% 증가", "화염 피해 101~154 추가",
+            "냉기 피해 81~123 추가", "번개 피해 12~234 추가",
+            "공격 속도 25% 증가",
+        ])
+        # 합산이면 150점. 최고 한 조합(활×원소 90 + 공속 30)만 채택한다.
+        self.assertEqual(res["total_score"], 120)
+        self.assertEqual(res["slot_affix_gate"]["combo"], "활×원소")
+        phys = [c for c in res["score_contributions"]
+                if c["family"] == "LocalPhysicalDamagePercent"][0]
+        self.assertEqual(phys["credited"], 0)
+
+    def test_talisman_and_trap_physical_elemental_split(self):
+        tal = self.grade("Talismans", "Wolf Talisman", [
+            "물리 피해 179% 증가", "화염 피해 101~154 추가",
+            "냉기 피해 81~123 추가", "번개 피해 12~234 추가",
+        ])
+        self.assertTrue(tal["slot_affix_gate"]["combo"].startswith("부적×"))
+        self.assertLess(tal["total_score"], 96)
+        trap = self.grade("Traps", "Fire Trap", [
+            "물리 피해 179% 증가", "화염 피해 187~216 추가",
+            "냉기 피해 154~173 추가", "번개 피해 18~328 추가",
+            "모든 덫 스킬 레벨 +5",
+        ])
+        self.assertTrue(trap["slot_affix_gate"]["combo"].startswith("덫×"))
+        self.assertLess(trap["total_score"], 150)
+
+    def test_crossbow_non_fire_combo_not_labelled_incendiary(self):
+        res = self.grade("Crossbows", "Siege Crossbow", [
+            "냉기 피해 81~123 추가", "번개 피해 12~234 추가",
+            "공격 속도 25% 증가",
+        ])
+        self.assertEqual(res["slot_affix_gate"]["combo"], "석궁×원소")
+
+    def test_foci_single_scope_combo_tag(self):
+        minion = self.grade("Foci", "Tasalian Focus", [
+            "모든 소환수 스킬 레벨 +1", "에너지 보호막 최대치 +90",
+        ])
+        self.assertEqual(minion["slot_affix_gate"]["combo"], "소환수 조합")
+        spell = self.grade("Foci", "Tasalian Focus", [
+            "모든 주문 스킬 레벨 +1", "에너지 보호막 최대치 +90",
+        ])
+        self.assertEqual(spell["slot_affix_gate"]["combo"], "마법(주문) 조합")
+
+    def test_armour_flat_is_not_es_combo(self):
+        res = self.grade("Body Armours", "Rusted Cuirass", [
+            "생명력 최대치 +199", "방어도 +400", "카오스 저항 +27%",
+        ], requires="Level 76, 163 Str")
+        self.assertIsNone(res["slot_affix_gate"]["combo"])
+
+    def test_life_es_combo_without_chaos_resistance(self):
+        res = self.grade("Amulets", "Solar Amulet", [
+            "생명력 최대치 +150", "에너지 보호막 최대치 +89",
+            "화염 저항 +45%",
+        ])
+        combos = {a["combo"] for a in res["score"]["archetypes"] if a.get("combo")}
+        self.assertIn("생명력+에너지 보호막 조합", combos)
+        self.assertIn("에너지 보호막 조합", combos)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
