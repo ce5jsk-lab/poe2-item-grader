@@ -8646,5 +8646,42 @@ class Audit43DedicatedBaseFloorTests(GraderTestBase):
         self.assertEqual(res["base_floor"], "16등급 경로석 베이스")
 
 
+class Audit44PureEnergyShieldFoundationTests(GraderTestBase):
+    """감사 44차: 방어 부위 순수 ES는 BaseLocalDefences·
+    DefencesPercent 패밀리로 들어오는데 기초 판정이 목걸이 전용
+    ES 패밀리명만 봐서 ES T1 장갑이 기초 부족 C 상한에 걸렸다."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def gloves(self, requires, mods):
+        lines = ["Item Class: Gloves", "Rarity: Rare", "시험 장갑",
+                 "--------", "Requires: %s" % requires, "--------",
+                 "Item Level: 82", "--------"] + list(mods)
+        return G.grade_item("\n".join(lines), self.rules)
+
+    def test_pure_es_gloves_not_foundation_capped(self):
+        for mods in (
+            ["에너지 보호막 최대치 +60", "에너지 보호막 100% 증가",
+             "화염 저항 +40%"],
+            ["에너지 보호막 최대치 +60", "화염 저항 +40%"],
+            ["+60 to maximum Energy Shield",
+             "100% increased Energy Shield", "+40% to Fire Resistance"],
+        ):
+            res = self.gloves("Level 80, 101 Int", mods)
+            self.assertEqual(res["grade"], "B", mods)
+            self.assertNotIn(
+                "armour_foundation_sparse", res["score"]["applied_caps"], mods)
+
+    def test_armour_only_gloves_still_foundation_capped(self):
+        # 같은 패밀리라도 방어도 변형은 ES 기초가 아니다.
+        res = self.gloves(
+            "Level 80, 101 Str", ["방어도 +200", "화염 저항 +40%"])
+        self.assertEqual(res["grade"], "C")
+        self.assertIn(
+            "armour_foundation_sparse", res["score"]["applied_caps"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

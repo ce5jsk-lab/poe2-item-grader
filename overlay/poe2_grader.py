@@ -5934,6 +5934,31 @@ def armour_foundation_caps(canonical, rarity, matches, unmatched, contributions,
     has_es = _has(
         ("IncreasedEnergyShield", "EnergyShieldPercent", "BaseLocalDefencesAndMana"), 4
     )
+    # 감사 44차(거짓 음성): 방어 부위 룰셋에는 IncreasedEnergyShield·
+    # EnergyShieldPercent 패밀리가 아예 없고(목걸이 전용), 순수 ES는
+    # BaseLocalDefences(flat)·DefencesPercent(%)로 들어온다. 패밀리명만
+    # 보면 ES flat T1+ES% T1+저항 T2 장갑(45점)도 "강한 ES 없음"으로
+    # 기초 부족 C 상한에 걸렸다. 같은 패밀리가 방어도/회피 변형에도
+    # 쓰이므로 실제 옵션 줄이 순수 ES일 때만 기초로 인정한다.
+    # 방어도+ES 하이브리드(주인님 투구 사례)는 기존대로 기초가 아니다.
+    if not has_es:
+        for m in matches or []:
+            if m.get("family") not in (
+                "BaseLocalDefences",
+                "DefencesPercent",
+                "BaseLocalDefencesAndDefencePercent",
+                "DefencesPercentAndStunThreshold",
+            ) or int(m.get("tier", 99)) > 4:
+                continue
+            text = " ".join(
+                [str(x) for x in (m.get("lines") or [])]
+                + [str(m.get("tier_text_kr") or ""), str(m.get("tier_text_en") or "")]
+            ).lower()
+            if ("에너지 보호막" in text or "energy shield" in text) and not any(
+                k in text for k in ("방어도", "회피", "armour", "evasion")
+            ):
+                has_es = True
+                break
     resist_total = _config_number(resistance_total, 0.0)
     min_resist = _config_number(spec.get("min_resistance_total", 70), 70)
     standout_min = _config_number(spec.get("standout_min_points", 22), 22)
