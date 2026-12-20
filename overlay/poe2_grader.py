@@ -765,6 +765,49 @@ def _valuable_rune_lines(lines):
     return grants + bonded
 
 
+# 감사 28차(거짓 음성): 홈 하한(15차)은 2홈 이상만 걸려 있어, 원래 홈이
+# 없는 슬롯(반지·목걸이·허리띠·화살통)에 타락 등으로 홈 1개가 붙은
+# 아이템은 명시 옵션이 약하면 C(버림)였다. 무기·방어구의 1홈은 흔해서
+# 제외하지만, 홈 없는 슬롯의 1홈은 그 자체가 분리 불가 가치다.
+_NO_SOCKET_CLASSES = frozenset({"Rings", "Amulets", "Belts", "Quivers"})
+
+
+def _socket_floor_value(item, canonical=None):
+    """홈 하한 대상이면 홈 수를, 아니면 None을 반환한다.
+
+    canonical이 None인 전용 판정(주얼·플라스크/호신부·경로석/서판)은
+    전부 원래 홈이 없는 종류라 1홈부터 하한 대상이다.
+    """
+    sockets = (item or {}).get("sockets")
+    if sockets is None:
+        return None
+    if sockets >= 2:
+        return sockets
+    if sockets >= 1 and (canonical is None or canonical in _NO_SOCKET_CLASSES):
+        return sockets
+    return None
+
+
+def _quality_floor_value(item):
+    """퀄리티 하한 대상이면 퀄리티를, 아니면 None을 반환한다.
+
+    감사 17차: 퀄리티 20 초과는 분리 불가 가치라 하한 대상이고 20 이하는
+    흔해서 제외했다. 단, 촉매 퀄리티(`퀄리티 (생명력 속성): +20%`)는
+    종류가 괄호로 붙어 일반 퀄리티와 구분되며, 최대치 20%까지 올리는 데
+    촉매 여러 개가 들어 가치가 아이템에 묶인다. 촉매 퀄리티 20%는
+    명시 옵션이 약해도 C(버림)로 내리지 않는다. 일반 퀄리티 20%는
+    기존대로 제외한다.
+    """
+    quality = (item or {}).get("quality")
+    if quality is None:
+        return None
+    if quality > 20:
+        return quality
+    if quality >= 20 and (item or {}).get("quality_type"):
+        return quality
+    return None
+
+
 def _state_badges(item):
     """타락·분열·축성·복제 상태 배지(등급과 분리해 표시)."""
     item = item or {}
@@ -871,20 +914,23 @@ def _apply_dedicated_separable_floors(item, out, include_enchant=True):
             % " | ".join(strong_implicit),
             "고정 속성 하한",
         ))
-    sockets = item.get("sockets")
-    if sockets is not None and sockets >= 2:
+    # 감사 28차: 전용 판정 종류는 원래 홈이 없어 1홈부터, 촉매 퀄리티
+    # 20%도 하한 대상이다(_socket_floor_value/_quality_floor_value 참조).
+    sockets = _socket_floor_value(item)
+    if sockets is not None:
         floors.append((
             "socket_floor", sockets,
             "홈 하한 적용: 홈 %d개 — 홈 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
             % sockets,
             "홈 하한",
         ))
-    quality = item.get("quality")
-    if quality is not None and quality > 20:
+    quality = _quality_floor_value(item)
+    if quality is not None:
         floors.append((
             "quality_floor", quality,
-            "퀄리티 하한 적용: 퀄리티 +%s%% — 20 초과 퀄리티 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
-            % _fmt_pts(quality),
+            "퀄리티 하한 적용: 퀄리티 +%s%% — %s 퀄리티 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % (_fmt_pts(quality),
+               "촉매" if item.get("quality_type") and quality <= 20 else "20 초과"),
             "퀄리티 하한",
         ))
     if not floors:
@@ -991,6 +1037,7 @@ def parse_item_text(text):
         # 깎으면 거짓 음성이 된다) 파싱해 결과에 노출한다 — 감사에서
         # "미반영"으로 지적된 항목이라 최소한 보이게는 한다.
         "quality": None,
+        "quality_type": None,
         "sockets": None,
     }
     cur_section = []
@@ -1027,12 +1074,15 @@ def parse_item_text(text):
             item["requires_line"] = m.group(1).strip()
             continue
         # 촉매 퀄리티는 `퀄리티 (생명력 속성): +20%`처럼 종류가 괄호로 붙는다.
+        # 감사 28차: 종류를 버리면 촉매 퀄리티 20%와 일반 퀄리티 20%를
+        # 구분할 수 없어 하한 판정이 안 되므로 quality_type에 남긴다.
         m = re.match(
-            r"^(?:퀄리티|Quality)(?:\s*\([^)]*\))?\s*:\s*\+?(\d+(?:\.\d+)?)\s*%",
+            r"^(?:퀄리티|Quality)(?:\s*\(([^)]*)\))?\s*:\s*\+?(\d+(?:\.\d+)?)\s*%",
             s, re.I,
         )
         if m and item["quality"] is None:
-            item["quality"] = float(m.group(1))
+            item["quality_type"] = (m.group(1) or "").strip() or None
+            item["quality"] = float(m.group(2))
             continue
         m = re.match(r"^(?:홈|Sockets)\s*:\s*(.+)$", s, re.I)
         if m and item["sockets"] is None:
@@ -6789,6 +6839,7 @@ def grade_item(raw_text, rules):
             "name": item.get("name"),
             "base": item.get("base"),
             "quality": item.get("quality"),
+            "quality_type": item.get("quality_type"),
             "sockets": item.get("sockets"),
         },
         "canonical_class": None,
@@ -7798,10 +7849,10 @@ def grade_item(raw_text, rules):
             % " | ".join(valuable_rune)
         )
         actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
-    sockets = item.get("sockets")
-    out["socket_floor"] = (
-        sockets if grade == "C" and sockets is not None and sockets >= 2 else None
-    )
+    # 감사 28차: 원래 홈이 없는 슬롯(반지·목걸이·허리띠·화살통)은
+    # 홈 1개부터 하한 대상이다(_socket_floor_value 참조).
+    sockets = _socket_floor_value(item, canonical)
+    out["socket_floor"] = sockets if grade == "C" else None
     if out["socket_floor"]:
         grade = "B"
         reasons.append(
@@ -7816,15 +7867,16 @@ def grade_item(raw_text, rules):
     # 분리 불가 가치다(최대 퀄리티 인챈트·축성 등). 명시 옵션이 약해도
     # 베이스 자체 가치가 있어 C(버림)로 내리지 않는다. 퀄리티 20 이하는
     # 흔해서 하한을 걸지 않는다(후보 폭증 방지).
-    quality = item.get("quality")
-    out["quality_floor"] = (
-        quality if grade == "C" and quality is not None and quality > 20 else None
-    )
+    # 감사 28차: 촉매 퀄리티 20%(종류 표기 있음)도 하한 대상이다
+    # (_quality_floor_value 참조). 일반 퀄리티 20%는 기존대로 제외.
+    quality = _quality_floor_value(item)
+    out["quality_floor"] = quality if grade == "C" else None
     if out["quality_floor"]:
         grade = "B"
         reasons.append(
-            "퀄리티 하한 적용: 퀄리티 +%s%% — 20 초과 퀄리티 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
-            % _fmt_pts(quality)
+            "퀄리티 하한 적용: 퀄리티 +%s%% — %s 퀄리티 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % (_fmt_pts(quality),
+               "촉매" if item.get("quality_type") and quality <= 20 else "20 초과")
         )
         actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
     if isinstance(out.get("score"), dict):

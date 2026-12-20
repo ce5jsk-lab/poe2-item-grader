@@ -6812,5 +6812,77 @@ class OverlayExecutionConfigErrorTests(unittest.TestCase):
         self.assertEqual(scheduled[0][0], G.GraderOverlay.POLL_MS)
 
 
+class Audit28NoSocketSlotAndCatalystQualityTests(GraderTestBase):
+    """감사 28차: 홈 없는 슬롯의 1홈·촉매 퀄리티 20%가 하한에서 빠져 C였다.
+
+    홈 하한(15차)은 2홈 이상만 걸려, 원래 홈이 없는 반지·목걸이·
+    허리띠·화살통에 타락 등으로 홈 1개가 붙어도 명시 옵션이 약하면
+    C(버림)였다. 퀄리티 하한(17차)은 20 초과만 걸려, 촉매 여러 개가
+    든 촉매 퀄리티 최대치 20%(`퀄리티 (생명력 속성): +20%`)도 일반
+    퀄리티 20%와 구분 없이 C였다. 무기·방어구 1홈과 일반 퀄리티
+    20%는 흔해서 기존대로 제외한다. 표본 180건 재채점 등급 분포
+    (C98/B73/A9)는 불변이다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def _grade(self, item_class, base, extra):
+        return G.grade_item(
+            "아이템 종류: %s\n희귀도: 희귀\n시험 아이템\n%s\n--------\n"
+            "%s\n--------\n아이템 레벨: 82\n--------\n힘 +5\n"
+            % (item_class, base, extra),
+            self.rules,
+        )
+
+    def test_one_socket_on_no_socket_slot_not_c(self):
+        for item_class, base in (
+            ("반지", "호박 반지"),
+            ("목걸이", "호박 목걸이"),
+            ("허리띠", "무거운 허리띠"),
+            ("화살통", "기민한 화살통"),
+        ):
+            with self.subTest(item_class=item_class):
+                res = self._grade(item_class, base, "홈: S")
+                self.assertEqual(res["grade"], "B")
+                self.assertEqual(res["socket_floor"], 1)
+                self.assertEqual(res["score"]["socket_floor"], 1)
+                self.assertIn("홈 하한", res["verdict_reason"])
+
+    def test_one_socket_on_armour_still_c(self):
+        # 무기·방어구 1홈은 흔해서 후보 폭증 방지 위해 기존대로 C.
+        for item_class, base in (
+            ("장갑", "고급 장갑"),
+            ("갑옷", "화려한 판금 갑옷"),
+        ):
+            with self.subTest(item_class=item_class):
+                res = self._grade(item_class, base, "홈: S")
+                self.assertEqual(res["grade"], "C")
+                self.assertIsNone(res["socket_floor"])
+
+    def test_catalyst_quality_20_not_c(self):
+        for extra in (
+            "퀄리티 (생명력 속성): +20%",
+            "Quality (Life Modifiers): +20%",
+        ):
+            with self.subTest(extra=extra):
+                res = self._grade("반지", "호박 반지", extra)
+                self.assertEqual(res["grade"], "B")
+                self.assertEqual(res["quality_floor"], 20.0)
+                self.assertEqual(res["score"]["quality_floor"], 20.0)
+                self.assertIn("퀄리티 하한", res["verdict_reason"])
+        res = self._grade("목걸이", "호박 목걸이", "퀄리티 (저항 속성): +20%")
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["item"]["quality_type"], "저항 속성")
+
+    def test_plain_quality_20_and_catalyst_19_still_c(self):
+        for extra in ("퀄리티: +20%", "퀄리티 (생명력 속성): +19%"):
+            with self.subTest(extra=extra):
+                res = self._grade("반지", "호박 반지", extra)
+                self.assertEqual(res["grade"], "C")
+                self.assertIsNone(res["quality_floor"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
