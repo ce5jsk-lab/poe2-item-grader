@@ -1691,6 +1691,8 @@ SLOT_CUTS = {
         "Amulets")},
     **{c: dict(_ARMOUR_CUTS) for c in ("Helmets", "Body Armours", "Gloves")},
     **{c: dict(_SMALL_CUTS) for c in ("Boots", "Belts", "Rings")},
+    # 주얼 전용 컷: 옵션 최대 4칸이라 코어 2개=A, 코어 3개급=S로 본다.
+    "Jewels": {"S": 80, "A": 60, "B": 35},
 }
 
 DEFAULT_SCORING = {
@@ -3885,6 +3887,506 @@ def detect_craft_base(rarity, item, matches, unmatched, contributions=None, core
     }
 
 
+# ---------------------------------------------------------------------------
+# 주얼 판정 (2026-12-20 설계)
+# - 전용 컷 S80/A60/B35, 굴림 위치 의사 티어, 같은 아키타입만 합산,
+#   서포트 인정 상한 코어×60%, 오래된(범위) 주얼은 잠정 판정,
+#   고유·무궁한 주얼은 배지로 분리한다.
+# 주얼 옵션은 룰셋 클래스 표에 없으므로 여기서 키워드 분류로 채점한다.
+# ---------------------------------------------------------------------------
+JEWEL_CUTS = {"S": 80, "A": 60, "B": 35}
+JEWEL_BASE_KINDS = {
+    "루비": "basic", "ruby": "basic",
+    "에메랄드": "basic", "emerald": "basic",
+    "사파이어": "basic", "sapphire": "basic",
+    "다이아몬드": "basic", "diamond": "basic",
+    "오래된 루비": "time_lost", "time-lost ruby": "time_lost", "time lost ruby": "time_lost",
+    "오래된 에메랄드": "time_lost", "time-lost emerald": "time_lost", "time lost emerald": "time_lost",
+    "오래된 사파이어": "time_lost", "time-lost sapphire": "time_lost", "time lost sapphire": "time_lost",
+    "오래된 다이아몬드": "time_lost", "time-lost diamond": "time_lost", "time lost diamond": "time_lost",
+    "무궁한 주얼": "timeless", "timeless jewel": "timeless",
+}
+JEWEL_ARCHETYPE_TAGS = {
+    "attack": "공격",
+    "spell": "주문",
+    "minion": "소환수",
+    "ailment": "상태 이상",
+    "defence": "방어·생존",
+    "utility": "유틸·범위",
+}
+
+# (정규식, 아키타입들, 역할, 가중치, 최고 티어 굴림 구간 lo/hi 또는 None, 표시명)
+# 구간은 1.0 주얼 옵션 최고 티어 범위(대략)이며 Ctrl+C에서 굴림 위치를 역추정할 때만 쓴다.
+_JEWEL_MOD_PATTERNS = [
+    (r"반경 내 (주요|소형) 패시브.*효과.*증가|notables? in radius|small passives in radius",
+     ("utility",), "core", 1.0, (16, 24), "반경 내 패시브 효과"),
+    (r"반경이 (중형|대형)으로 업그레이드|radius.*upgraded|upgrades radius",
+     ("utility",), "core", 1.0, None, "반경 업그레이드"),
+    (r"(화염|냉기|번개) 저항 최대치|maximum (fire|cold|lightning) resistance",
+     ("defence",), "core", 1.0, None, "저항 최대치"),
+    (r"저주 강도|curse effect|effect of your curses",
+     ("spell", "utility"), "core", 1.0, None, "저주 강도"),
+    (r"이동 속도.*증가|increased movement speed",
+     ("defence", "utility"), "core", 1.0, None, "이동 속도"),
+    (r"소환수.*(피해|생명력|공격|시전|치명타)|minions? (deal|have|increased)|increased minion",
+     ("minion",), "core", 1.0, None, "소환수"),
+    (r"반려수|companion",
+     ("minion",), "core", 1.0, (12, 18), "반려수"),
+    (r"토템.*피해|totem damage",
+     ("utility", "spell"), "core", 1.0, (12, 16), "토템 피해"),
+    (r"주문 피해|spell damage",
+     ("spell",), "core", 1.0, (8, 12), "주문 피해"),
+    (r"시전 속도|cast speed",
+     ("spell",), "core", 1.0, (1, 2), "시전 속도"),
+    (r"공격 속도|attack speed",
+     ("attack",), "core", 1.0, (1, 2), "공격 속도"),
+    (r"치명타 피해 보너스|critical damage bonus|critical strike multiplier",
+     ("attack", "spell"), "core", 1.0, (6, 9), "치명타 피해 보너스"),
+    (r"치명타.*확률|critical.*chance",
+     ("attack", "spell"), "core", 1.0, None, "치명타 확률"),
+    (r"(활|석궁|철퇴|창|검|단검|육척봉) 사용 시 피해|damage with (bows|crossbows|maces|spears|swords|daggers|quarterstaves)",
+     ("attack",), "core", 1.0, (9, 12), "무기 피해"),
+    (r"공격 피해|attack damage",
+     ("attack",), "core", 1.0, (8, 12), "공격 피해"),
+    (r"근접 피해|melee damage",
+     ("attack",), "core", 1.0, (8, 12), "근접 피해"),
+    (r"투사체 피해|projectile damage",
+     ("attack",), "core", 0.7, (1, 2), "투사체 피해"),
+    (r"원소 피해.*증가|increased elemental damage",
+     ("attack", "spell"), "core", 0.5, (1, 2), "원소 피해"),
+    (r"(화염|냉기|번개|카오스|물리) 피해.*증가|increased (fire|cold|lightning|chaos|physical) damage",
+     ("attack", "spell"), "core", 1.0, (8, 12), "속성 피해"),
+    (r"투사체 속도|projectile speed",
+     ("attack",), "support", 1.0, (4, 8), "투사체 속도"),
+    (r"정확도|accuracy",
+     ("attack",), "support", 1.0, (6, 9), "정확도"),
+    (r"저항 관통|penetrate.*resistance|resistance penetration",
+     ("spell", "attack"), "core", 1.0, None, "저항 관통"),
+    (r"(상태 이상|출혈|중독|점화|감전|꿰뚫기|위축|인화성).*강도|magnitude of|ailment magnitude",
+     ("ailment",), "core", 1.0, (8, 12), "상태 이상 강도"),
+    (r"동결 축적|freeze buildup",
+     ("ailment",), "support", 1.0, (6, 9), "동결 축적"),
+    (r"효과 범위|area of effect",
+     ("utility", "spell"), "support", 1.0, (4, 6), "효과 범위"),
+    (r"에너지 보호막 최대치|maximum energy shield",
+     ("defence",), "core", 1.0, (12, 18), "에너지 보호막 최대치"),
+    (r"(회피|방어도).*증가|increased (evasion|armour|armor)",
+     ("defence",), "support", 1.0, (12, 18), "방어"),
+    (r"막기 확률|block chance",
+     ("defence",), "core", 1.0, (4, 6), "막기 확률"),
+    (r"생명력 최대치|maximum life",
+     ("defence",), "core", 1.0, None, "생명력 최대치"),
+    (r"격노 최대치|maximum rage",
+     ("attack",), "support", 1.0, (1, 2), "격노 최대치"),
+    (r"피해.*증가|increased damage",
+     ("attack", "spell", "minion", "ailment"), "core", 0.8, None, "피해 증가"),
+]
+
+_JEWEL_SUPPORT_KEYWORDS = (
+    "지속시간", "duration", "충전량", "charges gained", "플라스크", "flask",
+    "호신부", "charm", "정확도", "accuracy", "투사체 속도", "projectile speed",
+    "재사용 대기시간", "cooldown", "재생", "regeneration", "흡수", "leech",
+    "기절 한계치", "stun threshold", "확률 증가", "chance to",
+)
+
+
+def _jewel_base_kind(item):
+    for cand in (item.get("base"), item.get("name")) + tuple(item.get("header_lines") or []):
+        if not cand:
+            continue
+        key = normalize_text_ws(str(cand)).lower()
+        if key in JEWEL_BASE_KINDS:
+            return JEWEL_BASE_KINDS[key], cand
+        for base_name, kind in JEWEL_BASE_KINDS.items():
+            if key.endswith(base_name):
+                return kind, cand
+    return None, item.get("base")
+
+
+def _is_jewel_item(item):
+    cls = normalize_text_ws(item.get("item_class") or "").lower()
+    if cls in ("주얼", "jewel", "jewels"):
+        return True
+    kind, _ = _jewel_base_kind(item)
+    return kind is not None
+
+
+def _jewel_pseudo_tier(percentile):
+    """굴림 위치(0=하한, 1=상한) → 의사 티어. 상한 근처일수록 T1."""
+    if percentile is None:
+        return 3
+    if percentile >= 0.8:
+        return 1
+    if percentile >= 0.55:
+        return 2
+    if percentile >= 0.3:
+        return 3
+    return 4
+
+
+def _jewel_classify_mod(line, ranges=None, header_tier=None):
+    """주얼 옵션 1줄 → 아키타입·역할·의사 티어·굴림 위치. 모르면 None."""
+    text = normalize_text_ws(clean_mod_line(line))
+    low = text.lower()
+    hit = None
+    for rx, archs, role, weight, band, label in _JEWEL_MOD_PATTERNS:
+        if re.search(rx, low, re.I):
+            hit = (archs, role, weight, band, label)
+            break
+    if hit is None:
+        # 키워드 폴백: 아키타입만이라도 잡히면 서포트로 본다.
+        archs = []
+        if any(k in low for k in ("소환수", "minion", "반려수", "companion")):
+            archs.append("minion")
+        if any(k in low for k in ("주문", "spell", "저주", "curse")):
+            archs.append("spell")
+        if any(k in low for k in ("공격", "attack", "근접", "melee", "투사체", "projectile")):
+            archs.append("attack")
+        if any(k in low for k in ("상태 이상", "ailment", "출혈", "bleed", "중독", "poison", "점화", "ignite", "감전", "shock", "동결", "freeze")):
+            archs.append("ailment")
+        if any(k in low for k in ("생명력", "life", "에너지 보호막", "energy shield", "회피", "evasion", "방어도", "armour", "armor", "저항", "resistance")):
+            archs.append("defence")
+        if not archs:
+            return None
+        hit = (tuple(archs), "support", 0.7, None, text[:24])
+    archs, role, weight, band, label = hit
+    if role == "core" and any(k in low for k in _JEWEL_SUPPORT_KEYWORDS):
+        # 지속시간·충전량 같은 보조 성격 줄은 코어 패턴에 걸려도 서포트로 내린다.
+        if not any(k in low for k in ("피해", "damage", "속도 증가", "speed")):
+            role = "support"
+    # 굴림 위치: Ctrl+Alt+C 범위 표기 > 알려진 최고 구간 대조 > 헤더 티어 > 미상(T3 잠정)
+    percentile = None
+    for r in ranges or []:
+        lo, hi, v = float(r["min"]), float(r["max"]), float(r["value"])
+        if hi > lo:
+            percentile = min(1.0, max(0.0, (v - lo) / (hi - lo)))
+            break
+    if percentile is None and band:
+        nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", text)]
+        # 줄 앞부분의 첫 숫자가 굴림값인 경우가 대부분이다(조건부 문구의 '최근 4초' 제외).
+        nums = [n for n in nums if n != 4 or band[0] <= 4]
+        if nums:
+            v = nums[0]
+            lo, hi = float(band[0]), float(band[1])
+            if v >= lo:
+                percentile = min(1.0, (v - lo) / (hi - lo)) if hi > lo else 1.0
+            else:
+                # 최고 구간 아래면 하위 티어 굴림으로 보고 위치를 낮게 잡는다.
+                percentile = max(0.0, 0.3 * v / lo) if lo > 0 else 0.0
+    if label in ("반경 업그레이드", "저항 최대치", "저주 강도", "이동 속도"):
+        # 고정값 옵션은 굴림 위치가 없으므로 최고 의사 티어로 본다.
+        percentile = 1.0
+        pseudo = 1
+    elif percentile is not None:
+        pseudo = _jewel_pseudo_tier(percentile)
+    elif header_tier:
+        pseudo = min(4, max(1, int(header_tier)))
+        percentile = {1: 0.9, 2: 0.65, 3: 0.4, 4: 0.15}[pseudo]
+    else:
+        pseudo = 3
+    return {
+        "line": text,
+        "label": label,
+        "archetypes": list(archs),
+        "role": role,
+        "weight": float(weight),
+        "tier": pseudo,
+        "pseudo_tier": pseudo,
+        "roll_percentile": (round(percentile, 4) if percentile is not None else None),
+        "roll_unknown": percentile is None,
+    }
+
+
+def _jewel_mod_entries(item):
+    """주얼 옵션 항목 목록: Ctrl+Alt+C 그룹(범위·티어 포함) 우선, 없으면 Ctrl+C 줄."""
+    entries = []
+    groups = item.get("mod_groups") or []
+    if groups:
+        for g in groups:
+            for ln, ranges in zip(g.get("lines") or [], g.get("ranges") or []):
+                entries.append({
+                    "line": ln,
+                    "ranges": ranges,
+                    "header_tier": g.get("tier"),
+                    "affix": g.get("affix"),
+                    "tags": g.get("tags") or [],
+                    "fractured": bool(g.get("fractured")),
+                })
+        return entries
+    seen = set()
+    for ln in item.get("mod_lines") or []:
+        entries.append({"line": ln, "ranges": extract_inline_ranges(ln),
+                        "header_tier": None, "affix": None, "tags": [], "fractured": False})
+        seen.add(normalize_text_ws(clean_mod_line(ln)))
+    # 숫자 없는 반경 옵션은 일반 파서가 버리므로 원본 섹션에서 건져낸다.
+    for sec in item.get("sections") or []:
+        for ln in sec:
+            s = normalize_text_ws(clean_mod_line(ln))
+            if not s or s in seen:
+                continue
+            if re.search(r"반경이 (중형|대형)으로 업그레이드|radius.*upgraded", s, re.I):
+                entries.append({"line": s, "ranges": [], "header_tier": None,
+                                "affix": None, "tags": [], "fractured": False})
+                seen.add(s)
+    return entries
+
+
+def _grade_jewel(item, out, raw_text):
+    """주얼 전용 판정. out 골격에 결과를 채워 반환한다."""
+    kind, base_name = _jewel_base_kind(item)
+    kind = kind or "basic"
+    rarity = item.get("rarity")
+    out["canonical_class"] = "Jewels"
+    out["variant"] = kind
+    out["jewel"] = {
+        "kind": kind,
+        "base": base_name,
+        "provisional": kind == "time_lost",
+        "timeless": kind == "timeless",
+        "cuts": dict(JEWEL_CUTS),
+    }
+    badges = []
+    if kind == "timeless":
+        badges.append("무궁한 주얼")
+    if kind == "time_lost":
+        badges.append("오래된 주얼(범위·잠정)")
+    if rarity == "unique":
+        badges.insert(0, "고유 주얼")
+        out["grade"] = "고유"
+        out["craft_badges"] = badges
+        out["grade_label"] = "고유 아이템 · " + " / ".join(badges)
+        out["reasons"] = ["고유 주얼은 등급 판정 대상이 아님 — 고유 창고에 넣고 시세만 확인"]
+        if kind == "timeless":
+            out["reasons"].append("무궁한 주얼: 범위 내 패시브를 정복하는 고유 전용 베이스 — 시세 확인 필수")
+        out["actions"] = ["고유 창고 보관 / 시세 확인"]
+        out["verdict_reason"] = "고유 주얼 · %s" % " / ".join(badges)
+        return out
+    if rarity not in ("normal", "magic", "rare"):
+        out["grade"] = "-"
+        out["grade_label"] = "판정 대상 아님"
+        out["craft_badges"] = badges
+        out["reasons"] = ["판정 대상이 아닌 희귀도: %s" % (item.get("rarity_raw") or rarity)]
+        return out
+
+    blocked = bool(item.get("corrupted") or item.get("sanctified") or item.get("mirrored"))
+    if item.get("corrupted"):
+        badges.append("타락(제작 불가)")
+    if item.get("fractured"):
+        badges.append("분열(고정%s)" % ("" if blocked else " · 제작 가능"))
+    if item.get("sanctified"):
+        badges.append("축성")
+    if item.get("mirrored"):
+        badges.append("복제(제작 불가)")
+
+    if rarity == "normal":
+        # 다이아몬드/오래된 베이스는 제작 재료 가치가 있어 버리지 않는다.
+        valuable_base = normalize_text_ws(str(base_name or "")).lower() in (
+            "다이아몬드", "diamond") or kind == "time_lost"
+        grade = "B" if valuable_base else "C"
+        out["grade"] = grade
+        out["craft_badges"] = badges
+        base_label = GRADE_LABELS_UI.get(grade, grade)
+        out["grade_label"] = ("%s · %s" % (base_label, " / ".join(badges))) if badges else base_label
+        out["reasons"] = [
+            "일반 등급 주얼 베이스(%s)%s" % (
+                base_name or kind,
+                " — 제작용 보관 가치" if valuable_base else " — 패스 대상"),
+        ]
+        if kind == "time_lost":
+            out["reasons"].append("오래된 주얼은 범위 효과라 슬롯 위치에 따라 가치가 갈림 — 잠정 판정")
+        out["actions"] = ["제작 베이스 보관"] if valuable_base else ["패스 — 버림/상점행"]
+        out["provisional"] = kind == "time_lost"
+        out["verdict_reason"] = "%s등급 · 주얼 베이스 %s" % (grade, base_name or kind)
+        return out
+
+    entries = _jewel_mod_entries(item)
+    classified = []
+    unmatched = []
+    for e in entries:
+        c = _jewel_classify_mod(e["line"], e.get("ranges"), e.get("header_tier"))
+        if c is None:
+            unmatched.append(e["line"])
+            continue
+        c.update({"affix": e.get("affix"), "tags": e.get("tags") or [],
+                  "header_tier": e.get("header_tier"),
+                  "fractured": bool(e.get("fractured"))})
+        classified.append(c)
+    out["unmatched_mods"] = unmatched
+    out["matches"] = [
+        {
+            "family": c["label"],
+            "tier": c["pseudo_tier"],
+            "pseudo_tier": c["pseudo_tier"],
+            "ilvl": item.get("item_level"),
+            "tier_text_kr": c["line"],
+            "lines": [c["line"]],
+            "affix": c.get("affix"),
+            "header_tier": c.get("header_tier"),
+            "tags": c.get("tags") or [],
+            "fractured": c.get("fractured"),
+            "uncertain": bool(c.get("roll_unknown")),
+            "archetypes": c["archetypes"],
+            "role": c["role"],
+            "roll_percentile": c.get("roll_percentile"),
+        }
+        for c in classified
+    ]
+
+    cfg = merge_scoring_config(None)
+    core_table = cfg.get("core_points") or {}
+    support_table = cfg.get("support_points") or {}
+
+    def _points(c):
+        table = core_table if c["role"] == "core" else support_table
+        pts = _tier_points(table, c["pseudo_tier"], 10 if c["role"] == "core" else 5)
+        return round(float(pts) * float(c["weight"]), 2)
+
+    # 같은 아키타입만 합산: 아키타입마다 따로 계산해 최고 1개만 채택한다.
+    arch_results = []
+    for arch, tag in JEWEL_ARCHETYPE_TAGS.items():
+        contribs = []
+        core_sum = 0.0
+        support_sum = 0.0
+        for c in classified:
+            if arch in c["archetypes"]:
+                pts = _points(c)
+                if c["role"] == "core":
+                    core_sum += pts
+                else:
+                    support_sum += pts
+                contribs.append({**c, "family": c["label"], "points": pts,
+                                 "credited": pts, "lines": [c["line"]]})
+            else:
+                contribs.append({**c, "family": c["label"], "points": 0.0,
+                                 "credited": 0.0, "role": "dead", "lines": [c["line"]]})
+        credit = support_credit(core_sum, support_sum, 0.6)
+        # 서포트 인정 상한(코어×60%)을 기여점수에 비례 배분한다.
+        if support_sum > 0 and credit < support_sum:
+            sup_idx = [i for i, x in enumerate(contribs)
+                       if x["role"] == "support" and x["points"] > 0]
+            alloc = _allocate_rounded([contribs[i]["points"] for i in sup_idx], credit, step=0.1)
+            for i, v in zip(sup_idx, alloc):
+                contribs[i]["credited"] = v
+        total_exact = core_sum + credit
+        arch_results.append({
+            "archetype": arch,
+            "tag": "주얼·" + tag,
+            "core": round(core_sum, 2),
+            "support_raw": round(support_sum, 2),
+            "support_credit": round(credit, 2),
+            "total_exact": round(total_exact, 2),
+            "total": int(round(total_exact)),
+            "contributions": contribs,
+        })
+    arch_results.sort(key=lambda a: (a["total"], a["core"]), reverse=True)
+    best = arch_results[0] if arch_results else {
+        "archetype": None, "tag": "주얼", "core": 0.0, "support_raw": 0.0,
+        "support_credit": 0.0, "total_exact": 0.0, "total": 0, "contributions": [],
+    }
+    grade = grade_from_total(best["total"], JEWEL_CUTS)
+
+    reasons = [
+        "주얼 전용 컷 S%d/A%d/B%d · 총점 %d점 (%s) — 코어 %s + 서포트 인정 %s (서포트 합 %s, 상한 코어×0.6)"
+        % (JEWEL_CUTS["S"], JEWEL_CUTS["A"], JEWEL_CUTS["B"], best["total"], best["tag"],
+           _fmt_pts(best["core"]), _fmt_pts(best["support_credit"]), _fmt_pts(best["support_raw"])),
+        "같은 아키타입만 합산: " + ", ".join(
+            "%s %d점" % (a["tag"], a["total"]) for a in arch_results if a["total"] > 0
+        ) if any(a["total"] > 0 for a in arch_results) else "같은 아키타입만 합산: 유효 옵션 없음",
+    ]
+    for c in best["contributions"]:
+        if c["role"] == "dead":
+            reasons.append("%s — 다른 아키타입이라 합산 제외" % c["line"])
+        else:
+            roll_txt = ("굴림 %d%%" % round(float(c["roll_percentile"]) * 100)
+                        if c.get("roll_percentile") is not None else "굴림 미상")
+            reasons.append(
+                "%s [의사 T%d·%s·%s] +%s" % (
+                    c["line"], c["pseudo_tier"], roll_txt,
+                    ROLE_KO.get(c["role"], c["role"]), _fmt_pts(c["credited"])))
+    if kind == "time_lost":
+        reasons.append("오래된 주얼(범위)은 슬롯 위치·반경 내 노드에 따라 가치가 갈려 잠정 판정 — 버리기 전 시세 확인")
+    if unmatched:
+        reasons.append("미해석 옵션: " + " | ".join(unmatched))
+
+    # 미해석·굴림 미상 옵션이 있으면 C(버림)로 묻지 않는다.
+    indeterminate = []
+    if unmatched:
+        indeterminate.append("미등록·미해석 옵션")
+    if any(c.get("roll_unknown") and c["role"] == "core" for c in classified):
+        indeterminate.append("굴림 위치 미상")
+    if kind == "time_lost":
+        indeterminate.append("오래된 주얼 잠정")
+    out["indeterminate"] = bool(indeterminate)
+    out["indeterminate_reasons"] = indeterminate
+    out["provisional"] = kind == "time_lost"
+    if grade == "C" and indeterminate and not blocked:
+        grade = "B"
+        reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림"
+                       % ", ".join(indeterminate))
+
+    key_opts = [
+        {"family": c["label"], "families": [c["label"]], "tier": c["pseudo_tier"],
+         "role": c["role"], "credited": c["credited"],
+         "label": c["line"] if len(c["line"]) <= 24 else c["line"][:23] + "…",
+         "lines": [c["line"]]}
+        for c in sorted(
+            (x for x in best["contributions"] if float(x.get("credited") or 0) > 0),
+            key=lambda x: -float(x["credited"]))[:2]
+    ] if grade in ("S", "A", "B") else []
+    out["key_options"] = key_opts
+    out["key_summary"] = format_key_options(key_opts)
+    out["total_score"] = best["total"]
+    out["archetype_tag"] = best["tag"]
+    out["score_contributions"] = best["contributions"]
+    out["score"] = {
+        "applied": True,
+        "engine": "jewel",
+        "total": best["total"],
+        "total_exact": best["total_exact"],
+        "core": best["core"],
+        "support_raw": best["support_raw"],
+        "support_credit": best["support_credit"],
+        "base_grade": grade_from_total(best["total"], JEWEL_CUTS),
+        "archetype": best["archetype"],
+        "archetype_tag": best["tag"],
+        "archetype_explicit": True,
+        "archetypes": [
+            {"name": a["archetype"], "tag": a["tag"], "total": a["total"],
+             "core": a["core"], "support_credit": a["support_credit"]}
+            for a in arch_results
+        ],
+        "required_families": [],
+        "missing_required": [],
+        "caps": [],
+        "applied_caps": [],
+        "cuts": dict(JEWEL_CUTS),
+        "slot_cuts": {"Jewels": dict(JEWEL_CUTS)},
+        "support_ratio": 0.6,
+        "contributions": best["contributions"],
+        "key_options": key_opts,
+        "key_summary": out["key_summary"],
+        "provisional": kind == "time_lost",
+        "jewel_kind": kind,
+    }
+    out["grade"] = grade
+    out["craft_badges"] = badges
+    base_label = GRADE_LABELS_UI.get(grade, grade)
+    out["grade_label"] = ("%s · %s" % (base_label, " / ".join(badges))) if badges else base_label
+    out["verdict_reason"] = "%s등급 · 총점 %d점 · %s%s" % (
+        grade, best["total"], out["key_summary"] or "핵심 없음",
+        " · 오래된 주얼 잠정" if kind == "time_lost" else "")
+    if blocked:
+        out["blocked"] = True
+        lock_name = "타락" if item.get("corrupted") else ("축성" if item.get("sanctified") else "복제")
+        out["block_reason"] = "%s(제작 불가): 제작 화폐 적용 불가 — 판매/경매장 가치만 확인" % lock_name
+        out["reasons"] = [out["block_reason"]] + reasons
+        out["actions"] = ["%s(제작 불가) — 판매/경매장 가치만 확인" % lock_name]
+        return out
+    out["reasons"] = reasons
+    out["actions"] = _score_actions(grade, rarity)
+    return out
+
+
 def grade_item(raw_text, rules):
     """PoE2 아이템 텍스트 → 판정 결과 dict."""
     item = parse_item_text(raw_text)
@@ -3954,6 +4456,10 @@ def grade_item(raw_text, rules):
         out["reasons"].append(HOLD_LABEL)
         out["actions"].append("임시 보관 — 기준표 추가 후 재판정 (시세는 별도 확인)")
         return out
+
+    # 주얼은 전용 판정(전용 컷·의사 티어·아키타입 분리·오래된 잠정·고유/무궁한 배지).
+    if _is_jewel_item(item):
+        return _grade_jewel(item, out, raw_text)
 
     # 고유/화폐/젬은 클래스 지원 여부와 무관하게 판정 대상 아님으로 먼저 가른다.
     # (고유 주얼·플라스크가 '지원하지 않는 종류 ?'로 뭉개지면 고유 창고행 안내를 놓친다. 감사 9차)

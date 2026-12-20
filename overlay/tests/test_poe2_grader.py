@@ -3118,8 +3118,11 @@ class FamilyWeightAndFoundationTests(unittest.TestCase):
         self.assertEqual(G.grade_from_total(70, G.cuts_for_slot(cfg, "Bows")), "A")
         self.assertEqual(G.grade_from_total(70, G.cuts_for_slot(cfg, "Rings")), "S")
         self.assertEqual(G.grade_from_total(70, G.cuts_for_slot(cfg, "Helmets")), "S")
-        for cuts in G.SLOT_CUTS.values():
+        for slot, cuts in G.SLOT_CUTS.items():
+            if slot == "Jewels":
+                continue  # 주얼 전용 컷 S80/A60/B35
             self.assertEqual(cuts["B"], 30)
+        self.assertEqual(G.cuts_for_slot(cfg, "Jewels"), {"S": 80, "A": 60, "B": 35})
 
     def test_slot_cuts_rules_match_code_defaults(self):
         cfg = G.merge_scoring_config(self.rules)
@@ -4317,10 +4320,10 @@ class Audit9EdgeTests(GraderTestBase):
     def test_rare_jewel_unsupported_not_discarded(self):
         txt = (
             "아이템 종류: 주얼\n희귀도: 희귀\n고통의 눈\n루비\n"
-            "--------\n아이템 레벨: 82\n--------\n화염 피해 15% 증가\n"
+            "--------\n아이템 레벨: 82\n--------\n화염 피해 12% 증가\n공격 피해 12% 증가\n"
         )
         res = G.grade_item(txt, self.rules)
-        self.assertEqual(res["grade"], "?")  # C(버림)로 뭉개지 않음
+        self.assertEqual(res["grade"], "A")  # 주얼 전용 판정으로 등급이 나옴
 
     def test_english_rare_ring(self):
         txt = (
@@ -4331,6 +4334,109 @@ class Audit9EdgeTests(GraderTestBase):
         res = G.grade_item(txt, self.rules)
         self.assertEqual(res["grade"], "A")
         self.assertEqual(res["unmatched_mods"], [])
+
+
+class JewelGradingTests(GraderTestBase):
+    """주얼 판정: 전용 컷·의사 티어·아키타입 분리·서포트 상한·오래된 잠정·배지."""
+
+    def jewel(self, base, mods, rarity="희귀", name="고통의 눈"):
+        return G.grade_item(
+            "아이템 종류: 주얼\n희귀도: %s\n%s\n%s\n--------\n아이템 레벨: 82\n--------\n%s\n"
+            % (rarity, name, base, "\n".join(mods)),
+            self.rules,
+        )
+
+    def test_jewel_cuts_and_same_archetype_s(self):
+        res = self.jewel("루비", [
+            "화염 피해 12% 증가", "공격 피해 12% 증가",
+            "근접 피해 12% 증가", "치명타 피해 보너스 9% 증가",
+        ])
+        self.assertEqual(res["canonical_class"], "Jewels")
+        self.assertEqual(res["score"]["cuts"], {"S": 80, "A": 60, "B": 35})
+        self.assertEqual(res["total_score"], 120)
+        self.assertEqual(res["grade"], "S")
+        self.assertEqual(res["archetype_tag"], "주얼·공격")
+
+    def test_jewel_mixed_archetypes_not_summed(self):
+        res = self.jewel("다이아몬드", [
+            "공격 피해 12% 증가", "근접 피해 12% 증가",
+            "주문 피해 12% 증가", "시전 속도 2% 증가",
+        ])
+        # 공격 60 / 주문 60 — 합치면 120(S)이지만 같은 아키타입만 합산해 A.
+        self.assertEqual(res["total_score"], 60)
+        self.assertEqual(res["grade"], "A")
+        self.assertIn("다른 아키타입이라 합산 제외", " ".join(res["reasons"]))
+
+    def test_jewel_support_capped_at_core_60pct(self):
+        res = self.jewel("에메랄드", [
+            "공격 피해 12% 증가", "투사체 속도 8% 증가",
+            "일반 정확도 9% 증가", "격노 최대치 +2",
+        ])
+        self.assertEqual(res["score"]["core"], 30)
+        self.assertGreater(res["score"]["support_raw"], 18)
+        self.assertEqual(res["score"]["support_credit"], 18)
+        self.assertEqual(res["total_score"], 48)
+        self.assertEqual(res["grade"], "B")
+
+    def test_jewel_roll_position_pseudo_tier(self):
+        high = self.jewel("루비", ["화염 피해 12% 증가", "공격 피해 12% 증가"])
+        low = self.jewel("루비", ["화염 피해 8% 증가", "공격 피해 8% 증가"])
+        self.assertEqual([m["pseudo_tier"] for m in high["matches"]], [1, 1])
+        self.assertEqual([m["pseudo_tier"] for m in low["matches"]], [4, 4])
+        self.assertEqual(high["grade"], "A")
+        self.assertLess(low["total_score"], 35)
+        self.assertEqual(low["grade"], "C")
+
+    def test_jewel_ctrl_alt_c_inline_range_roll(self):
+        txt = (
+            "아이템 종류: 주얼\n희귀도: 희귀\n고통의 눈\n루비\n--------\n"
+            "아이템 레벨: 82\n--------\n"
+            "{ 접두어 속성 부여 \"불타는\" (등급: 1) — 피해, 화염 }\n"
+            "화염 피해 12(8-12)% 증가\n"
+            "{ 접두어 속성 부여 \"맹렬한\" (등급: 1) — 피해, 공격 }\n"
+            "공격 피해 8(8-12)% 증가\n"
+        )
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual([m["pseudo_tier"] for m in res["matches"]], [1, 4])
+        self.assertEqual(res["total_score"], 40)
+        self.assertEqual(res["grade"], "B")
+
+    def test_time_lost_jewel_provisional_badge(self):
+        res = self.jewel("오래된 루비", [
+            "반경 내 주요 패시브 스킬 효과 24% 증가",
+            "반경이 중형으로 업그레이드",
+            "공격 피해 12% 증가",
+        ])
+        self.assertTrue(res["provisional"])
+        self.assertTrue(res["jewel"]["provisional"])
+        self.assertIn("오래된 주얼(범위·잠정)", res["craft_badges"])
+        self.assertIn("잠정 판정", " ".join(res["reasons"]))
+        self.assertIn("오래된 주얼(범위·잠정)", G.format_result(res))
+
+    def test_unique_and_timeless_jewel_badges(self):
+        res = self.jewel("무궁한 주얼", ["역사적인 순간"], rarity="고유", name="영웅적인 비극")
+        self.assertEqual(res["grade"], "고유")
+        self.assertEqual(res["craft_badges"], ["고유 주얼", "무궁한 주얼"])
+        res2 = self.jewel("루비", ["화염 피해 15% 증가"], rarity="고유", name="빛나는 보석")
+        self.assertEqual(res2["grade"], "고유")
+        self.assertEqual(res2["craft_badges"], ["고유 주얼"])
+
+    def test_jewel_b_cut_35_and_magic(self):
+        res = self.jewel("사파이어", ["주문 피해 12% 증가"], rarity="매직")
+        self.assertEqual(res["total_score"], 30)
+        self.assertEqual(res["grade"], "C")  # B컷 35 미만
+        res2 = self.jewel("사파이어", ["주문 피해 12% 증가", "시전 속도 2% 증가"], rarity="매직")
+        self.assertEqual(res2["grade"], "A")
+
+    def test_jewel_unknown_mod_not_discarded(self):
+        res = self.jewel("루비", ["알 수 없는 신규 옵션 7% 증가"])
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["indeterminate"])
+        self.assertEqual(res["unmatched_mods"], ["알 수 없는 신규 옵션 7% 증가"])
+
+    def test_jewel_normal_base(self):
+        self.assertEqual(self.jewel("다이아몬드", [], rarity="일반", name="다이아몬드")["grade"], "B")
+        self.assertEqual(self.jewel("루비", [], rarity="일반", name="루비")["grade"], "C")
 
 
 if __name__ == "__main__":
