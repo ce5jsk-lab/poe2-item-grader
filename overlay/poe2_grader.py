@@ -47,11 +47,14 @@ def guide_valid_options_info(rules=None, today=None):
     raw = None
     data = getattr(rules, "data", None)
     if isinstance(data, dict):
-        raw = (data.get("meta") or {}).get("guide_valid_options")
+        meta = data.get("meta")
+        if isinstance(meta, dict):
+            raw = meta.get("guide_valid_options")
         if raw is None:
-            raw = ((data.get("grading") or {}).get("scoring") or {}).get(
-                "guide_valid_options"
-            )
+            grading = data.get("grading")
+            scoring = grading.get("scoring") if isinstance(grading, dict) else None
+            if isinstance(scoring, dict):
+                raw = scoring.get("guide_valid_options")
     info = dict(GUIDE_VALID_OPTIONS_DEFAULT)
     if isinstance(raw, dict):
         for key in ("version", "date", "source"):
@@ -1317,7 +1320,7 @@ MAX_ITEM_TEXT_CHARS = 20000
 
 def looks_like_item_text(text):
     """클립보드 텍스트가 PoE2 아이템 텍스트인지 대략 판별."""
-    if not text or len(text) < 40 or len(text) > MAX_ITEM_TEXT_CHARS:
+    if not isinstance(text, str) or len(text) < 40 or len(text) > MAX_ITEM_TEXT_CHARS:
         return False
     t = text.replace("\r\n", "\n")
     has_class = bool(re.search(r"^\s*(?:Item Class|아이템\s*종류)\s*:", t, re.M | re.I))
@@ -1443,15 +1446,35 @@ SLOT_AFFIX_GATE_ALIASES = {
 # 코드 쪽 보완 매처를 따로 두지 않는다.
 
 
+class RulesLoadError(ValueError):
+    """규칙(설정) 파일을 읽을 수 없거나 구조가 잘못됐을 때."""
+
+
 class Rules:
     def __init__(self, data):
+        if not isinstance(data, dict):
+            raise RulesLoadError("규칙 파일 최상위가 객체(JSON object)가 아닙니다")
+        classes = data.get("classes")
+        class_index = data.get("class_index")
+        if not isinstance(classes, dict) or not classes:
+            raise RulesLoadError("규칙 파일에 classes 객체가 없거나 비어 있습니다")
+        if not isinstance(class_index, dict) or not class_index:
+            raise RulesLoadError("규칙 파일에 class_index 객체가 없거나 비어 있습니다")
+        for canonical, meta in classes.items():
+            if not isinstance(meta, dict) or not isinstance(meta.get("variants"), dict) or not meta["variants"]:
+                raise RulesLoadError("규칙 파일 클래스 %r 에 variants 객체가 없습니다" % (canonical,))
         self.data = data
-        self.classes = data["classes"]
-        self.class_index = data["class_index"]
+        self.classes = classes
+        self.class_index = class_index
         self._alias = {}
         for canonical, meta in self.class_index.items():
-            for a in meta.get("aliases", []) + [canonical, meta.get("name_kr", "")]:
-                if a:
+            if not isinstance(meta, dict):
+                continue
+            aliases = meta.get("aliases")
+            if not isinstance(aliases, list):
+                aliases = []
+            for a in aliases + [canonical, meta.get("name_kr", "")]:
+                if a and isinstance(a, str):
                     self._alias[self._norm(a)] = canonical
         self._matcher_cache = {}
         self._matcher_index_cache = {}
@@ -1462,8 +1485,30 @@ class Rules:
 
     @classmethod
     def load(cls, path=None):
-        with open(path or DEFAULT_RULES, encoding="utf-8") as f:
-            return cls(json.load(f))
+        target = path or DEFAULT_RULES
+        try:
+            # utf-8-sig: 윈도우 메모장 등으로 저장해 BOM이 붙은 설정 파일도 읽는다.
+            with open(target, encoding="utf-8-sig") as f:
+                data = json.load(f)
+        except FileNotFoundError:
+            raise RulesLoadError("규칙 파일을 찾을 수 없습니다: %s" % target) from None
+        except IsADirectoryError:
+            raise RulesLoadError("규칙 파일 경로가 폴더입니다: %s" % target) from None
+        except PermissionError:
+            raise RulesLoadError("규칙 파일을 읽을 권한이 없습니다: %s" % target) from None
+        except UnicodeDecodeError as exc:
+            raise RulesLoadError("규칙 파일 인코딩이 UTF-8이 아닙니다: %s (%s)" % (target, exc)) from None
+        except json.JSONDecodeError as exc:
+            raise RulesLoadError(
+                "규칙 파일 JSON 문법 오류: %s (%d행 %d열: %s)"
+                % (target, exc.lineno, exc.colno, exc.msg)
+            ) from None
+        except OSError as exc:
+            raise RulesLoadError("규칙 파일을 읽을 수 없습니다: %s (%s)" % (target, exc)) from None
+        try:
+            return cls(data)
+        except RulesLoadError as exc:
+            raise RulesLoadError("%s: %s" % (target, exc)) from None
 
     def canonical_class(self, raw_class):
         if not raw_class:
@@ -2945,9 +2990,12 @@ def merge_scoring_config(rules=None):
         for key in ("core_families", "support_families", "dead_families")
     }
     raw = None
-    if rules is not None:
-        grading = rules.data.get("grading") or {}
-        raw = grading.get("scoring") or rules.data.get("scoring")
+    if rules is not None and isinstance(getattr(rules, "data", None), dict):
+        grading = rules.data.get("grading")
+        if isinstance(grading, dict):
+            raw = grading.get("scoring")
+        if raw is None:
+            raw = rules.data.get("scoring")
     if isinstance(raw, dict):
         for k, v in raw.items():
             if k in ("single_core_b_allowlist", "paired_core_gates") and isinstance(v, (dict, list)):
@@ -2976,6 +3024,13 @@ def merge_scoring_config(rules=None):
                 cfg[k] = merged
             elif isinstance(v, list) and isinstance(cfg.get(k), list):
                 cfg[k] = list(v)
+            elif k in cfg and type(v) is not type(cfg[k]) and not (
+                isinstance(v, (int, float)) and isinstance(cfg[k], (int, float))
+                and not isinstance(v, bool) and not isinstance(cfg[k], bool)
+            ):
+                # 설정 파일 타입이 어긋난 값(예: cuts="bad")은 판정 중 크래시
+                # 대신 무시하고 기본값을 유지한다.
+                continue
             else:
                 cfg[k] = v
     return cfg
@@ -7846,9 +7901,11 @@ def grade_item(raw_text, rules):
     out["verdict_reason"] = "%s등급 · 총점 %s점 · %s%s" % (grade, out.get("total_score", "-"), _core_txt, (" · " + " / ".join(_why)) if _why else "")
     # --- 타락/분열 배지 분리 (X 등급 덮어쓰기 없음 — 등급은 아이템 자체 가치 유지) ---
     out["grade"] = grade
-    base_label = GRADE_LABELS_UI.get(
-        grade, rules.data["grading"]["grades"].get(grade, {}).get("label", grade)
-    )
+    _grading = rules.data.get("grading") if isinstance(rules.data, dict) else None
+    _grades = _grading.get("grades") if isinstance(_grading, dict) else None
+    _grade_meta = _grades.get(grade) if isinstance(_grades, dict) else None
+    _fallback_label = _grade_meta.get("label", grade) if isinstance(_grade_meta, dict) else grade
+    base_label = GRADE_LABELS_UI.get(grade, _fallback_label)
     out["craft_badges"] = craft_badges
     out["grade_label"] = ("%s · %s" % (base_label, " / ".join(craft_badges))) if craft_badges else base_label
     if blocked:
@@ -8240,19 +8297,25 @@ class GraderOverlay:
 
     def poll(self):
         try:
-            text = self.root.clipboard_get()
-        except Exception:
-            text = ""
-        if text and text != self.last_text and looks_like_item_text(text):
-            self.last_text = text
             try:
-                res = grade_item(text, self.rules)
-                it = res.get("item") or {}
-                print("[%s] %s | %s" % (res.get("grade"), it.get("base") or it.get("name") or "?", (res.get("actions") or [""])[0]), flush=True)
-                self.show_result(res)
-            except Exception as exc:  # noqa: BLE001
-                print("판정 오류:", exc, file=sys.stderr)
-        self.root.after(self.POLL_MS, self.poll)
+                text = self.root.clipboard_get()
+            except Exception:
+                text = ""
+            if text and text != self.last_text and looks_like_item_text(text):
+                self.last_text = text
+                try:
+                    res = grade_item(text, self.rules)
+                    it = res.get("item") or {}
+                    print("[%s] %s | %s" % (res.get("grade"), it.get("base") or it.get("name") or "?", (res.get("actions") or [""])[0]), flush=True)
+                    self.show_result(res)
+                except Exception as exc:  # noqa: BLE001
+                    print("판정 오류:", exc, file=sys.stderr)
+        finally:
+            # 표시·판정에서 무슨 오류가 나도 감시 루프는 끊기지 않는다.
+            try:
+                self.root.after(self.POLL_MS, self.poll)
+            except Exception:
+                pass
 
     def show_result(self, res):
         tk = self.tk
@@ -8683,22 +8746,38 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="결과를 JSON으로 출력")
     ap.add_argument("--gui", action="store_true", help="Tkinter 클립보드 감시 GUI 실행")
     args = ap.parse_args(argv)
+    if args.gui and (args.text is not None or args.stdin):
+        ap.error("--gui 는 --text/--stdin 과 함께 쓸 수 없습니다")
+    if args.json and args.text is None and not args.stdin:
+        ap.error("--json 은 --text 또는 --stdin 과 함께 써야 합니다")
 
     rules_path = args.rules
     if rules_path is None:
         scoring_path = os.path.normpath(os.path.join(HERE, "..", "rules", "rules-scoring.json"))
         if os.path.exists(scoring_path):
             rules_path = scoring_path
-    rules = Rules.load(rules_path)
+    try:
+        rules = Rules.load(rules_path)
+    except RulesLoadError as exc:
+        print("규칙 파일을 불러올 수 없습니다: %s" % exc, file=sys.stderr)
+        return 2
     if args.text is not None or args.stdin:
-        text = args.text if args.text is not None else sys.stdin.read()
+        try:
+            text = args.text if args.text is not None else sys.stdin.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            print("표준입력을 읽을 수 없습니다: %s" % exc, file=sys.stderr)
+            return 2
         res = grade_item(text, rules)
-        if args.json:
-            print(json.dumps(res, ensure_ascii=False, indent=1))
-        else:
-            print(format_result(res))
+        try:
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=1))
+            else:
+                print(format_result(res))
+        except BrokenPipeError:
+            return 0
         return 0
     try:
+        start_ctrl_d_hotkey_listener()
         overlay = GraderOverlay(rules)
         overlay.run()
     except Exception as exc:  # noqa: BLE001

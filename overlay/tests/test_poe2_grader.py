@@ -6722,6 +6722,94 @@ class Audit27PairedGateIndependentTests(GraderTestBase):
         self.assertIsNone(res["score"]["paired_gate_block"])
         self.assertEqual(res["grade"], "B")
         self.assertFalse(any("짝 조건 미충족" in r for r in res["reasons"]))
+class OverlayExecutionConfigErrorTests(unittest.TestCase):
+    """감사 18차: 오버레이 실행·설정 파일 오류 경로."""
+
+    SAMPLE = (
+        "아이템 종류: 셉터\n아이템 희귀도: 희귀\n신성한 셉터\n--------\n"
+        "아이템 레벨: 82\n--------\n정신력 42% 증가\n"
+    )
+
+    def _write(self, tmp, name, content, binary=False):
+        path = os.path.join(tmp, name)
+        mode = "wb" if binary else "w"
+        with open(path, mode, **({} if binary else {"encoding": "utf-8"})) as f:
+            f.write(content)
+        return path
+
+    def test_rules_load_errors_are_friendly(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = [
+                os.path.join(tmp, "missing.json"),
+                tmp,  # 폴더
+                self._write(tmp, "bad.json", "{bad"),
+                self._write(tmp, "arr.json", "[]"),
+                self._write(tmp, "empty.json", "{}"),
+                self._write(tmp, "cls.json", '{"classes": [], "class_index": {}}'),
+            ]
+            for path in cases:
+                with self.assertRaises(G.RulesLoadError, msg=path):
+                    G.Rules.load(path)
+
+    def test_rules_load_bom_and_main_exit_code(self):
+        import io, tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        data = Path(ROOT, "rules", "rules-scoring.json").read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            bom = self._write(tmp, "bom.json", b"\xef\xbb\xbf" + data, binary=True)
+            self.assertIsInstance(G.Rules.load(bom), G.Rules)
+            err = io.StringIO()
+            with redirect_stderr(err):
+                rc = G.main(["--rules", os.path.join(tmp, "nope.json"), "--text", "x"])
+            self.assertEqual(rc, 2)
+            self.assertIn("규칙 파일", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+
+    def test_malformed_scoring_config_falls_back(self):
+        import copy
+        data = json.loads(Path(ROOT, "rules", "rules-scoring.json").read_text(encoding="utf-8"))
+        for mutate in (
+            lambda d: d.__setitem__("grading", "bad"),
+            lambda d: d.__setitem__("meta", "bad"),
+            lambda d: d.setdefault("grading", {}).__setitem__("scoring", {"cuts": "bad"}),
+        ):
+            broken = copy.deepcopy(data)
+            mutate(broken)
+            res = G.grade_item(self.SAMPLE, G.Rules(broken))
+            self.assertIn(res["grade"], ("S", "A", "B", "C"))
+
+    def test_cli_flag_combinations(self):
+        import io
+        from contextlib import redirect_stderr
+        for argv in (["--json"], ["--gui", "--text", "x"], ["--gui", "--stdin"]):
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    G.main(argv)
+            self.assertEqual(cm.exception.code, 2)
+
+    def test_non_string_inputs(self):
+        self.assertFalse(G.looks_like_item_text(None))
+        self.assertFalse(G.looks_like_item_text(123))
+        rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+        self.assertEqual(G.grade_item(None, rules)["grade"], "?")
+
+    def test_poll_reschedules_even_when_show_fails(self):
+        overlay = G.GraderOverlay.__new__(G.GraderOverlay)
+        overlay.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+        overlay.last_text = None
+        overlay.show_result = lambda res: (_ for _ in ()).throw(RuntimeError("boom"))
+        scheduled = []
+
+        class FakeRoot:
+            def clipboard_get(self):
+                return OverlayExecutionConfigErrorTests.SAMPLE + "x" * 40
+            def after(self, ms, fn):
+                scheduled.append((ms, fn))
+        overlay.root = FakeRoot()
+        overlay.poll()  # 예외가 밖으로 새지 않고 다음 폴링이 예약돼야 한다
+        self.assertEqual(len(scheduled), 1)
+        self.assertEqual(scheduled[0][0], G.GraderOverlay.POLL_MS)
 
 
 if __name__ == "__main__":
