@@ -213,6 +213,57 @@
         "A": 55,
         "B": 30
       },
+      "_family_weights_note": "추정 가중치(2026-12-20): 같은 T1이라도 방어 flat·재생·기절 한계치는 가격 기여가 낮아 티어 배점에 곱해 낮춘다. 실거래 검증값 아님",
+      "family_weights": {
+        "BaseLocalDefences": 0.5,
+        "IncreasedEnergyShield": 0.5,
+        "IncreasedEvasionRating": 0.5,
+        "IncreasedPhysicalDamageReductionRating": 0.5,
+        "BaseLocalDefencesAndMana": 0.65,
+        "BaseLocalDefencesAndDefencePercent": 0.75,
+        "BaseLocalDefencesAndLife": 0.9,
+        "DefencesPercent": 0.85,
+        "EnergyShieldPercent": 0.85,
+        "EvasionRatingPercent": 0.85,
+        "IncreasedPhysicalDamageReductionRatingPercent": 0.85,
+        "DefencesPercentAndStunThreshold": 0.7,
+        "ArmourAppliesToElementalDamage": 0.5,
+        "EvasionAppliesToDeflection": 0.5,
+        "EnergyShieldRegeneration": 0.6,
+        "LifeRegeneration": 0.4,
+        "StunThreshold": 0.4,
+        "IncreasedAccuracy": 0.6,
+        "LifeLeech": 0.6,
+        "ManaLeech": 0.6,
+        "ManaRegeneration": 0.6,
+        "ProjectileSpeed": 0.6,
+        "ChanceToPierce": 0.7,
+        "ReducedAilmentDuration": 0.5,
+        "Thorns": 0.3
+      },
+      "role_demotions": {
+        "ArmourAppliesToElementalDamage": "support",
+        "EvasionAppliesToDeflection": "support",
+        "LifeRegeneration": "support",
+        "StunThreshold": "support",
+        "IncreasedAccuracy": "support"
+      },
+      "armour_foundation": {
+        "classes": [
+          "Helmets",
+          "Body Armours",
+          "Gloves",
+          "Boots",
+          "Belts",
+          "Tower Shields",
+          "Targes",
+          "Bucklers",
+          "Crest Shields"
+        ],
+        "min_resistance_total": 70,
+        "sparse_max_mods": 4,
+        "standout_min_points": 22
+      },
       "resistance_cap": 30,
       "resistance_families": [
         "FireResistance",

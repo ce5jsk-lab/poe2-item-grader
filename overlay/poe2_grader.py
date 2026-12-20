@@ -1228,6 +1228,72 @@ DEFAULT_SCORING = {
     "support_points": {"1": 15, "2": 11, "3": 8, "4": 5},
     "support_low_default": 2,
     "support_core_ratio": 0.6,
+    # 패밀리별 가치 가중치(2026-12-20 주인님 지적: "아무리 T1이라도 일률적으로
+    # 그런식으로 줘버리는건 말이 안되지 않아?"). 티어 배점에 곱하는 추정 가중치다.
+    # 같은 T1이라도 가격을 만드는 옵션(생명력·젬 레벨·추가 화살 등, 가중치 1.0)과
+    # 방어 flat·재생·기절 한계치 같은 보조 성격 옵션은 점수가 달라야 한다.
+    # 수치는 실거래 분포로 검증된 값이 아니라 1차 선별용 추정치이며, 샘플이 쌓이면 조정한다.
+    #   방어 flat(BaseLocalDefences 등) T1: 30 → 15 (생명력 없는 투구가 방어 T1만으로
+    #   S 구간에 가던 문제). 방어%는 베이스 방어력을 실제로 키우므로 0.85로 덜 깎는다.
+    #   생명력 재생 서포트 T1: 15 → 6. 기절 한계치·정확도는 코어에서 서포트로 내리고
+    #   가중치도 낮춘다(role_demotions).
+    "family_weights": {
+        "BaseLocalDefences": 0.5,
+        "IncreasedEnergyShield": 0.5,
+        "IncreasedEvasionRating": 0.5,
+        "IncreasedPhysicalDamageReductionRating": 0.5,
+        "BaseLocalDefencesAndMana": 0.65,
+        "BaseLocalDefencesAndDefencePercent": 0.75,
+        "BaseLocalDefencesAndLife": 0.9,
+        "DefencesPercent": 0.85,
+        "EnergyShieldPercent": 0.85,
+        "EvasionRatingPercent": 0.85,
+        "IncreasedPhysicalDamageReductionRatingPercent": 0.85,
+        "DefencesPercentAndStunThreshold": 0.7,
+        "ArmourAppliesToElementalDamage": 0.5,
+        "EvasionAppliesToDeflection": 0.5,
+        "EnergyShieldRegeneration": 0.6,
+        "LifeRegeneration": 0.4,
+        "StunThreshold": 0.4,
+        "IncreasedAccuracy": 0.6,
+        "LifeLeech": 0.6,
+        "ManaLeech": 0.6,
+        "ManaRegeneration": 0.6,
+        "ProjectileSpeed": 0.6,
+        "ChanceToPierce": 0.7,
+        "ReducedAilmentDuration": 0.5,
+        "Thorns": 0.3,
+    },
+    # 코어 목록에 있어도 실제로는 보조 성격이라 서포트로 내리는 패밀리.
+    # 서포트 인정점 상한(코어×0.6) 안에 들어가므로 단독으로 등급을 끌어올리지 못한다.
+    "role_demotions": {
+        "ArmourAppliesToElementalDamage": "support",
+        "EvasionAppliesToDeflection": "support",
+        "LifeRegeneration": "support",
+        "StunThreshold": "support",
+        "IncreasedAccuracy": "support",
+    },
+    # 방어 부위 기초 부족 상한(추정 기준): 투구·갑옷·장갑·신발·벨트·방패류 희귀에서
+    # 생명력도, 강한 에너지 보호막도 없고 저항 총합도 낮으며, 가격을 만드는 standout
+    # 코어(가중 후 22점 이상)도 없으면 최대 B. 옵션 칸까지 4칸 이하면 제작 여지를
+    # 살릴 기존 옵션이 약하다는 뜻이라 최대 C(버림)로 본다. 반대로 생명력/ES/저항
+    # 스택/standout 중 하나라도 있으면 빈 칸은 엑잘 제작 여지로 보고 상한을 걸지 않는다.
+    "armour_foundation": {
+        "classes": [
+            "Helmets",
+            "Body Armours",
+            "Gloves",
+            "Boots",
+            "Belts",
+            "Tower Shields",
+            "Targes",
+            "Bucklers",
+            "Crest Shields",
+        ],
+        "min_resistance_total": 70,
+        "sparse_max_mods": 4,
+        "standout_min_points": 22,
+    },
     "cuts": {"S": 70, "A": 55, "B": 30},
     # 원소 저항 합산 기여점 상한 — 원소 저항 3줄만으로 A가 되지 않게 B(30점)에 머문다.
     # 카오스 저항은 상한에서 분리한다(2026-12-19 주인님 승인): 1티어 24~27%로 수치가 낮고
@@ -1640,6 +1706,15 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     cfg = cfg or merge_scoring_config(None)
     core_set = set(core_families or []) | EXTRA_CORE_FAMILIES
     sup_set = set(support_families or [])
+    # 패밀리별 가치 가중치 + 역할 강등(코어→서포트). 가중치는 티어 배점에 곱한다.
+    family_weights = cfg.get("family_weights") or {}
+    role_demotions = cfg.get("role_demotions") or {}
+
+    def _weight(fam):
+        try:
+            return float(family_weights.get(fam, 1.0))
+        except (TypeError, ValueError):
+            return 1.0
     dead_set = set(dead_families or []) | ALWAYS_DEAD_FAMILIES
     res_set = set(cfg.get("resistance_families") or [])
     # 상한 대상은 원소 저항만. 구버전 rules 에 resistance_cap_families 가 없으면
@@ -1685,23 +1760,29 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
     for rec in records:
         fam = rec["family"]
         tier = rec["tier"]
+        rec["weight"] = _weight(fam)
+        demoted = role_demotions.get(fam) == "support" and fam in core_set
         if fam in ALWAYS_DEAD_FAMILIES:
             rec["role"] = "dead"
-        elif fam in core_set:
+        elif fam in core_set and not demoted:
             rec["role"] = "core"
             pts = _tier_points(cfg.get("core_points"), tier)
             if pts is not None and tier < low_from:
-                rec["points"] = pts
-                rec["credited"] = pts
+                rec["base_points"] = pts
+                rec["points"] = round(pts * rec["weight"], 4)
+                rec["credited"] = rec["points"]
                 core_high_recs.append(rec)
             else:
                 core_low.append(rec)
-        elif fam in sup_set:
+        elif fam in sup_set or demoted:
             rec["role"] = "support"
+            if demoted:
+                rec["demoted_from"] = "core"
             pts = _tier_points(cfg.get("support_points"), tier)
             if pts is None or tier >= low_from:
                 pts = float(cfg.get("support_low_default", 2))
-            rec["points"] = pts
+            rec["base_points"] = pts
+            rec["points"] = round(pts * rec["weight"], 4)
             sup_recs.append(rec)
         elif fam in dead_set:
             rec["role"] = "dead"
@@ -1714,8 +1795,9 @@ def compute_score(matches, core_families, support_families, dead_families=None, 
         base = _tier_points(cfg.get("core_low_points"), rec["tier"])
         if base is None:
             base = float(cfg.get("core_low_default", 3))
+        rec["base_points"] = float(base)
         w = float(decay[min(i, len(decay) - 1)])
-        weighted.append(float(base) * w)
+        weighted.append(float(base) * rec.get("weight", 1.0) * w)
     raw_low = sum(weighted)
     cap_low = float(cfg.get("core_low_cap", 8.0))
     scale_low = (cap_low / raw_low) if (raw_low > cap_low and raw_low > 0) else 1.0
@@ -2524,12 +2606,78 @@ def compute_caps(ilvl_below, ilvl, cut_t2, uncertain, missing_required):
     return caps
 
 
+def armour_foundation_caps(canonical, rarity, matches, unmatched, contributions, resistance_total, cfg=None):
+    """방어 부위 기초 부족 상한. 생명력/강한 ES/저항 스택/standout 코어 중 하나라도
+    있으면 걸지 않는다(ES 전용 빌드와 빈 칸 제작 여지를 죽이지 않기 위해서다).
+    기초가 약한데 옵션 칸까지 4칸 이하면 최대 C, 칸이 차 있으면 최대 B."""
+    cfg = cfg or merge_scoring_config(None)
+    spec = cfg.get("armour_foundation") or {}
+    if rarity != "rare" or canonical not in (spec.get("classes") or []):
+        return []
+    by_family = {}
+    for m in matches or []:
+        fam = m.get("family")
+        if fam and (fam not in by_family or int(m.get("tier", 99)) < int(by_family[fam].get("tier", 99))):
+            by_family[fam] = m
+
+    def _has(families, max_tier):
+        return any(
+            fam in by_family and int(by_family[fam].get("tier", 99)) <= max_tier for fam in families
+        )
+
+    has_life = _has(
+        ("IncreasedLife", "MaximumLifeIncreasePercent", "BaseLocalDefencesAndLife"), 6
+    )
+    has_es = _has(
+        ("IncreasedEnergyShield", "EnergyShieldPercent", "BaseLocalDefencesAndMana"), 4
+    )
+    resist_total = float(resistance_total or 0.0)
+    min_resist = float(spec.get("min_resistance_total", 70))
+    standout_min = float(spec.get("standout_min_points", 22))
+    standout = any(
+        c.get("role") == "core"
+        and max(
+            float(c.get("points") or 0.0),
+            float(c.get("credited") or 0.0),
+            float(c.get("uncapped_points") or 0.0),
+        )
+        >= standout_min
+        for c in contributions or []
+    )
+    if has_life or has_es or resist_total >= min_resist or standout:
+        return []
+    mod_count = len(matches or []) + len(unmatched or [])
+    sparse_max = int(spec.get("sparse_max_mods", 4))
+    detail = "생명력·강한 에너지 보호막 없음 · 저항 총합 %s%% < %s%% · standout 코어 없음" % (
+        _fmt_pts(resist_total),
+        _fmt_pts(min_resist),
+    )
+    if mod_count <= sparse_max and not unmatched:
+        return [
+            {
+                "code": "armour_foundation_sparse",
+                "grade": "C",
+                "max_grade": "C",
+                "label": "방어 부위 기초 부족 + 옵션 %d칸 이하(%s) → 최대 C (빈 칸 제작 여지를 살릴 기존 옵션이 약함)"
+                % (mod_count, detail),
+            }
+        ]
+    return [
+        {
+            "code": "armour_foundation_weak",
+            "grade": "B",
+            "max_grade": "B",
+            "label": "방어 부위 기초 부족(%s) → 최대 B" % detail,
+        }
+    ]
+
+
 def apply_grade_caps(grade, caps):
     """상한을 순서대로 적용해 내리기만 한다(C 는 B 가 되지 않는다)."""
     g = grade
     applied = []
     for cap in caps or []:
-        cap_grade = cap.get("grade", "B")
+        cap_grade = cap.get("grade") or cap.get("max_grade") or "B"
         if GRADE_RANK.get(g, -1) > GRADE_RANK.get(cap_grade, 0):
             g = cap_grade
             applied.append(cap)
@@ -2775,6 +2923,19 @@ def grade_item(raw_text, rules):
         valid_core_slots = sum(1 for c in (sb.get("contributions") or []) if c.get("role") == "core")
         if rarity == "rare" and len(matches) >= 5 and valid_core_slots < 4:
             score_state["caps"].append({"code": "min_core_slots_4", "max_grade": "B", "label": "풀옵션 희귀 유효 코어 %d칸 < 4칸 → 최대 B 상한" % valid_core_slots})
+        # 방어 부위 기초 부족(생명력/ES/저항/standout 없음) 상한 — 빈 칸이 제작 여지가
+        # 되려면 기존 옵션이 강해야 한다는 구분을 여기서 한다.
+        score_state["caps"].extend(
+            armour_foundation_caps(
+                canonical,
+                rarity,
+                matches,
+                unmatched,
+                sb.get("contributions") or [],
+                (out.get("resistance_stack_totals") or {}).get("total"),
+                cfg,
+            )
+        )
         # 서포트 단독 등급 경계 돌파 금지: 코어(+저항 스택 보너스) 점수가 해당 컷 미만이면 서포트 점수로 등급 경계를 넘지 못한다.
         core_pts = float(sb.get("core", 0.0))
         stack_info = sb.get("resistance_stack_bonus") or {}
@@ -2934,6 +3095,8 @@ def grade_item(raw_text, rules):
         for c in sb["contributions"]:
             if c["role"] in ("core", "support") and (c["points"] > 0 or c["credited"] > 0):
                 capnote = ""
+                if c.get("weight") not in (None, 1, 1.0):
+                    capnote += " (가치 가중치 ×%s)" % ("%g" % float(c.get("weight")))
                 if c.get("defence_decay_factor") not in (None, 1, 1.0):
                     capnote += " (방어군 감쇠 ×%s: 원래 %s)" % (
                         _fmt_pts(c.get("defence_decay_factor")),
