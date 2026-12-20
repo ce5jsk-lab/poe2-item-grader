@@ -355,6 +355,40 @@ def _valuable_unknown_lines(lines):
     return out
 
 
+def _valuable_enchant_lines(lines):
+    """채점에 안 들어가는 인챈트 줄 중 분리 불가 가치가 있는 줄만 반환한다.
+
+    감사 14차(거짓 음성): 인챈트(타락·징조 등으로 붙은 분리 불가 옵션)는
+    저항 스택 보너스와 표시 외에는 점수에 전혀 들어가지 않아, 명시 옵션이
+    약하면 `모든 스킬 젬 레벨 +1 (인챈트)`·`냉기 저항 +69% (enchant)` 같은
+    가격 결정 줄이 있어도 C(버림)가 됐다. 인챈트는 베이스 기본값인 고정
+    속성과 달리 추가된 가치이므로, 명시 옵션 총점과 무관하게 B 하한 대상이다.
+    단, 표시 전용 인챈트(최대 퀄리티·투사체 사거리 감소)와 페널티 줄,
+    총합 20% 미만인 저항 전용 인챈트는 후보 폭증을 막기 위해 제외한다.
+    """
+    lines = [str(ln) for ln in (lines or []) if str(ln).strip()]
+    if not lines:
+        return []
+    enchant_res_total = compute_total_resistances(
+        {"enchant_lines": lines}, include_runes=False
+    )["total"]
+    out = []
+    for ln in lines:
+        low = ln.lower()
+        if any(k in low for k in ("감소", "페널티", "reduced", "penalty")):
+            continue
+        if display_only_kind(ln) == "enchant":
+            continue
+        is_resistance = "저항" in ln or "resistance" in low
+        if is_resistance and enchant_res_total < 20:
+            continue
+        if re.search(r"\d", ln) or any(
+            k in ln or k in low for k in _VALUABLE_UNKNOWN_KEYWORDS
+        ):
+            out.append(ln)
+    return out
+
+
 _DPS_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-~–]\s*(\d+(?:\.\d+)?)")
 
 
@@ -3969,6 +4003,7 @@ def _public_score_state(state, resistance_totals=None, key_opts=None):
         "slot_weight_floor": state.get("slot_weight_floor"),
         "unmatched_floor": state.get("unmatched_floor"),
         "implicit_floor": state.get("implicit_floor"),
+        "enchant_floor": state.get("enchant_floor"),
         "provisional_floor": state.get("provisional_floor"),
         "contributions": best["contributions"],
         "key_options": key_opts,
@@ -6935,6 +6970,21 @@ def grade_item(raw_text, rules):
         grade = "B"
         reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림" % ", ".join(indeterminate))
         actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    # 감사 14차(거짓 음성): 인챈트는 저항 스택·표시 외 점수에 안 들어가므로
+    # 명시 옵션이 약하면 가격 결정 인챈트가 있어도 C(버림)가 됐다. 타락으로
+    # 붙은 인챈트가 대표 사례라 blocked(제작 잠김)여도 하한을 적용한다
+    # (행동 안내는 아래 blocked 분기가 판매 가치 확인으로 덮는다).
+    valuable_enchant = _valuable_enchant_lines(item.get("enchant_lines") or [])
+    out["enchant_floor"] = valuable_enchant if grade == "C" and valuable_enchant else None
+    if out["enchant_floor"]:
+        grade = "B"
+        reasons.append(
+            "인챈트 하한 적용: %s — 인챈트 가치가 점수에 없어 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % " | ".join(valuable_enchant)
+        )
+        actions = ["애매·보류 — 시세 확인 후 패스(버림/상점행) 판단"]
+    if isinstance(out.get("score"), dict):
+        out["score"]["enchant_floor"] = out["enchant_floor"]
     # 판정 사유 한 줄
     _core_txt = out.get("key_summary") or "핵심 없음"
     _why = []
@@ -6942,6 +6992,7 @@ def grade_item(raw_text, rules):
     if score_state and score_state.get("required_substitutions"):
         _why.append("필수옵 선택 조합 대체")
     if score_state and score_state.get("standalone_floor"): _why.append("단독 핵심 하한")
+    if out.get("enchant_floor"): _why.append("인챈트 하한")
     _profile = out.get("evaluation_profile") or {}
     if _profile.get("group") and _profile.get("group") != "기본":
         _why.append("평가 프로필 %s 최고점" % _profile["group"])

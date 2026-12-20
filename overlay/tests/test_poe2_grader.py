@@ -5352,5 +5352,80 @@ class Audit13UnidentifiedTests(GraderTestBase):
         self.assertEqual(res["grade"], "고유")
 
 
+class Audit14EnchantFloorTests(GraderTestBase):
+    """감사 14차: 인챈트 가치는 점수에 안 들어가므로 명시 옵션이 약해도
+    C(버림)로 내리지 않는다. 타락 인챈트가 대표 사례라 blocked여도 하한."""
+
+    AMULET = (
+        "아이템 종류: 목걸이\n희귀도: 희귀\n시험 목걸이\n태양의 목걸이\n"
+        "--------\n아이템 레벨: 82\n--------\n"
+        "모든 스킬 젬 레벨 +1 (인챈트)\n--------\n민첩 +5"
+    )
+
+    def test_skill_level_enchant_not_discarded_as_c(self):
+        res = G.grade_item(self.AMULET, self.rules)
+        self.assertEqual(res["total_score"], 0)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["enchant_floor"], ["모든 스킬 젬 레벨 +1 (인챈트)"])
+        self.assertEqual(res["score"]["enchant_floor"], res["enchant_floor"])
+        self.assertIn("인챈트 하한", res["verdict_reason"])
+        self.assertIn("인챈트 하한 적용", G.format_result(res))
+
+    def test_corrupted_enchant_floor_keeps_sale_only_action(self):
+        # 타락 인챈트: 등급 하한은 적용하되 제작 추천은 하지 않는다.
+        res = G.grade_item(self.AMULET + "\n--------\n타락함", self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(res["blocked"])
+        self.assertTrue(any("판매/경매장 가치만 확인" in a for a in res["actions"]))
+
+    def test_big_resistance_enchant_not_discarded_as_c(self):
+        text = (
+            "아이템 종류: 장화\n희귀도: 희귀\n시험 장화\n모래맹세 샌들\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "냉기 저항 +69% (enchant)\n--------\n민첩 +5"
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertEqual(res["enchant_floor"], ["냉기 저항 +69% (enchant)"])
+
+    def test_small_resistance_enchant_no_floor(self):
+        # 총합 20% 미만 저항 전용 인챈트는 후보 폭증 방지 위해 기존대로 C.
+        text = (
+            "아이템 종류: 장화\n희귀도: 희귀\n시험 장화\n모래맹세 샌들\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "냉기 저항 +10% (enchant)\n--------\n민첩 +5"
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["enchant_floor"])
+
+    def test_display_only_enchant_no_floor(self):
+        # 최대 퀄리티·투사체 사거리 감소는 표시 전용 정책 유지.
+        text = (
+            "아이템 종류: 활\n희귀도: 희귀\n시험 활\n광신도 활\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "최대 퀄리티 +20%\n투사체 사거리 50% 감소\n--------\n민첩 +5"
+        )
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["enchant_floor"])
+
+    def test_magic_and_normal_enchant_floor(self):
+        magic = (
+            "아이템 종류: 목걸이\n희귀도: 매직\n태양의 목걸이\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "모든 스킬 젬 레벨 +1 (인챈트)\n--------\n민첩 +5"
+        )
+        self.assertEqual(G.grade_item(magic, self.rules)["grade"], "B")
+        normal = (
+            "아이템 종류: 목걸이\n희귀도: 일반\n조잡한 목걸이\n"
+            "--------\n아이템 레벨: 82\n--------\n"
+            "모든 스킬 젬 레벨 +1 (인챈트)"
+        )
+        res = G.grade_item(normal, self.rules)
+        self.assertEqual(res["grade"], "B")
+        self.assertIsNotNone(res["enchant_floor"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
