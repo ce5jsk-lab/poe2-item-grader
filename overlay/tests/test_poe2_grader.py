@@ -2923,6 +2923,27 @@ class TradeSampleRegressionTests(GraderTestBase):
         fams = {m["family"] for m in res["matches"]}
         self.assertTrue({"PhysicalDamage", "FireDamage", "LightningDamage"} <= fams)
 
+    def test_belt_flask_implicits_are_display_only(self):
+        # 허리띠 베이스 고정 속성(생가죽/리넨/유틸리티·호신부 슬롯)은 거래소
+        # 표본에서 명시 옵션과 섞여 들어온다. 미해석으로 남기지 않고 고정
+        # 속성으로 분리하되, 명시 접두어(회복 속도)는 계속 채점돼야 한다.
+        text = self.sample("Belts", "솔 버클", "생가죽 허리띠", 80, "Level 1",
+                           ["호신부 슬롯 1개 보유", "플라스크로 회복하는 생명력 34% 증가",
+                            "플라스크로 얻는 마나 회복 39% 증가",
+                            "플라스크 회복량의 20%를 즉시 회복",
+                            "플라스크로 얻는 생명력 회복 속도 35% 증가",
+                            "번개 저항 +22%", "플라스크가 1초마다 충전 0.57 획득"])
+        res = G.grade_item(text, self.rules)
+        self.assertEqual(res["unmatched_mods"], [])
+        self.assertEqual(
+            res["implicit_lines"],
+            ["호신부 슬롯 1개 보유", "플라스크로 회복하는 생명력 34% 증가",
+             "플라스크로 얻는 마나 회복 39% 증가", "플라스크 회복량의 20%를 즉시 회복"],
+        )
+        fams = {m["family"] for m in res["matches"]}
+        self.assertIn("BeltFlaskRecoveryRate", fams)
+        self.assertIn("FlaskChargeGeneration", fams)
+
     def test_trade_sample_scores_after_family_weights(self):
         # 가치 가중치 반영 후 점수 고정(2026-12-20): 등급은 유지되고 점수만 소폭 조정된다.
         # 활 B35→B33(흡수 서포트 가중치), 갑옷 B66→B59(기절 한계치 서포트 강등·가중치 + 방어% 가중치).

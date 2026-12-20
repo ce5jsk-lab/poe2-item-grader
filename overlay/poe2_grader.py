@@ -210,6 +210,18 @@ def clean_mod_line(line):
 # 점수에는 넣지 않고 고정 속성/인챈트로 표시만 하며, 미해석 경고로 남기지 않는다.
 _DISPLAY_ONLY_PATTERNS = [
     ("implicit", re.compile(r"^스킬 슬롯 \d+개 추가$")),
+    # 허리띠 베이스 고정 속성(거래소 표본에서 명시 옵션과 섞여 들어옴).
+    # 명시 접두어 `플라스크로 얻는 생명력/마나 회복 속도`와 문구가 달라 구분된다:
+    # 생가죽 허리띠 `플라스크로 회복하는 생명력 N% 증가`,
+    # 리넨 허리띠 `플라스크로 얻는 마나 회복 N% 증가`(속도 없음),
+    # 유틸리티 허리띠 `플라스크 회복량의 N%를 즉시 회복`, 호신부 슬롯 보유.
+    ("implicit", re.compile(r"^플라스크로 회복하는 생명력 \d+(?:\.\d+)?% 증가$")),
+    ("implicit", re.compile(r"^플라스크로 얻는 마나 회복 \d+(?:\.\d+)?% 증가$")),
+    ("implicit", re.compile(r"^플라스크 회복량의 \d+(?:\.\d+)?%를 즉시 회복$")),
+    ("implicit", re.compile(r"^호신부 슬롯 \d+개 보유$")),
+    ("implicit", re.compile(r"^\d+(?:\.\d+)?% increased (?:Life|Mana) Recovery from Flasks$", re.I)),
+    ("implicit", re.compile(r"^\d+(?:\.\d+)?% of Flask Recovery applied Instantly$", re.I)),
+    ("implicit", re.compile(r"^Has \d+ Charm Slots?$", re.I)),
     ("enchant", re.compile(r"^최대 퀄리티 \+\d+%$")),
     ("enchant", re.compile(r"^투사체 사거리 \d+% 감소$")),
 ]
