@@ -6588,6 +6588,26 @@ def _grade_jewel(item, out, raw_text):
         reasons.append("판정 불가(%s) — C(버림) 금지, B(시세 검색 후보)로 올림"
                        % ", ".join(indeterminate))
 
+    # 감사 42차(거짓 음성): 주얼 코어 의사 T1은 30점인데 주얼 전용
+    # B컷이 35라, 매직 주얼 단일 코어 T1(주문 피해 12%·공격 속도 8%)
+    # 이나 희귀 주얼 코어 T1+잡옵션이 구조적으로 C(버림)였다. 일반
+    # 장비에서는 코어 T1 30점이 B 확정 경계인데 주얼만 예외였던 것.
+    # 코어 T1이 하나라도 있으면 B 하한으로 남긴다(제작 베이스·시세
+    # 후보). 코어 T2(22점) 단독은 일반 장비와 같이 승격하지 않아
+    # 후보 폭증을 막는다. 타락 등 제작 잠김에서도 판매 가치는 남는다.
+    jewel_core_floor = [
+        c["line"] for c in classified
+        if c["role"] == "core" and c["pseudo_tier"] == 1
+        and not c.get("slot_excluded")
+    ] if grade == "C" else []
+    out["jewel_core_floor"] = jewel_core_floor or None
+    if jewel_core_floor:
+        grade = "B"
+        reasons.append(
+            "주얼 코어 T1 하한 적용: %s — 코어 T1 30점이 주얼 B컷 35에 "
+            "못 미쳐도 C(버림) 금지, B(시세 검색 후보)로 올림"
+            % " | ".join(jewel_core_floor))
+
     key_opts = _dedicated_key_options(
         best["contributions"]
     ) if grade in ("S", "A", "B") else []
@@ -6630,13 +6650,15 @@ def _grade_jewel(item, out, raw_text):
         "key_summary": out["key_summary"],
         "provisional": kind == "time_lost",
         "jewel_kind": kind,
+        "jewel_core_floor": out["jewel_core_floor"],
     }
     out["grade"] = grade
     out["craft_badges"] = badges
     base_label = GRADE_LABELS_UI.get(grade, grade)
     out["grade_label"] = ("%s · %s" % (base_label, " / ".join(badges))) if badges else base_label
-    out["verdict_reason"] = "%s등급 · 총점 %d점 · %s%s%s" % (
+    out["verdict_reason"] = "%s등급 · 총점 %d점 · %s%s%s%s" % (
         grade, best["total"], out["key_summary"] or "핵심 없음",
+        " · 주얼 코어 T1 하한" if jewel_core_floor else "",
         " · 오래된 주얼 잠정" if kind == "time_lost" else "",
         " · 판정 불가: " + ", ".join(indeterminate) if indeterminate else "")
     if blocked:

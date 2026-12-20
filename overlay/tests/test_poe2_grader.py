@@ -4548,7 +4548,8 @@ class JewelGradingTests(GraderTestBase):
     def test_jewel_b_cut_35_and_magic(self):
         res = self.jewel("사파이어", ["주문 피해 12% 증가"], rarity="매직")
         self.assertEqual(res["total_score"], 30)
-        self.assertEqual(res["grade"], "C")  # B컷 35 미만
+        # 감사 42차: 코어 T1 30점은 B컷 35 미만이어도 하한으로 B.
+        self.assertEqual(res["grade"], "B")
         res2 = self.jewel("사파이어", ["주문 피해 12% 증가", "시전 속도 2% 증가"], rarity="매직")
         self.assertEqual(res2["grade"], "A")
 
@@ -7718,8 +7719,9 @@ class Audit29FracturedFloorTests(GraderTestBase):
         self.assertIn("판매/경매장 가치만 확인", res["actions"][0])
 
     def test_dedicated_fractured_floor_and_gate_cap(self):
+        # 코어 T2 분열: 감사 42차 코어 T1 하한과 겹치지 않게 T2로 본다.
         jewel = self._grade(
-            "주얼", "루비", ["주문 피해 12% 증가 (분열)"], rarity="매직")
+            "주얼", "루비", ["주문 피해 11% 증가 (분열)"], rarity="매직")
         self.assertEqual(jewel["grade"], "B")
         self.assertIsNotNone(jewel["fractured_floor"])
         self.assertIn("분열 하한", jewel["verdict_reason"])
@@ -8526,6 +8528,51 @@ class Audit41CraftBaseJunkSlotTests(GraderTestBase):
         ])
         self.assertEqual(res["grade"], "B")
         self.assertIsNone(res["craft_base"])
+
+
+class Audit42JewelCoreT1FloorTests(GraderTestBase):
+    """감사 42차: 주얼 코어 의사 T1(30점)이 전용 B컷 35에 못 미쳐
+    매직 단일 코어·희귀 코어+잡옵션이 구조적으로 C(버림)였다."""
+
+    def jewel(self, mods, rarity="매직", extra=""):
+        return G.grade_item(
+            "아이템 종류: 주얼\n희귀도: %s\n시험\n에메랄드\n--------\n"
+            "아이템 레벨: 82\n--------\n%s\n%s"
+            % (rarity, "\n".join(mods), extra),
+            self.rules,
+        )
+
+    def test_magic_single_core_t1_floored_b(self):
+        for mod in ("공격 속도 8% 증가", "주문 피해 12% 증가",
+                    "물리 피해 25% 증가"):
+            res = self.jewel([mod])
+            self.assertEqual(res["total_score"], 30, mod)
+            self.assertEqual(res["grade"], "B", mod)
+            self.assertEqual(res["jewel_core_floor"], [mod], mod)
+            self.assertEqual(res["score"]["jewel_core_floor"], [mod], mod)
+            self.assertIn("주얼 코어 T1 하한", res["verdict_reason"], mod)
+
+    def test_rare_core_t1_with_junk_floored_b(self):
+        # 힘 +5는 미해석이라 판정 불가 하한이 먼저 걸리지만, 어느
+        # 하한이든 코어 T1 희귀 주얼이 C로 버려지지 않는다.
+        res = self.jewel(
+            ["공격 속도 8% 증가", "힘 +5"], rarity="희귀")
+        self.assertEqual(res["grade"], "B")
+
+    def test_core_t2_single_stays_c(self):
+        # 코어 T2(22점) 단독은 일반 장비와 같이 승격하지 않는다.
+        res = self.jewel(["주문 피해 11% 증가"])
+        self.assertEqual(res["total_score"], 22)
+        self.assertEqual(res["grade"], "C")
+        self.assertIsNone(res["jewel_core_floor"])
+
+    def test_corrupted_core_t1_floored_b_sale_only(self):
+        res = self.jewel(
+            ["공격 속도 8% 증가"], rarity="희귀",
+            extra="--------\n타락됨\n")
+        self.assertEqual(res["grade"], "B")
+        self.assertTrue(any("판매/경매장 가치만 확인" in a
+                            for a in res["actions"]))
 
 
 if __name__ == "__main__":
