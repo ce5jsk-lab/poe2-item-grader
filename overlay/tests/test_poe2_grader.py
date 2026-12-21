@@ -8877,6 +8877,9 @@ class SampleLogTests(GraderTestBase):
         self.assertIsNone(drop["price"])
         self.assertEqual(drop["item_level"], 82)
         self.assertIn("raw_text", drop)
+        self.assertEqual(drop["indeterminate_reasons"],
+                         res.get("indeterminate_reasons") or [])
+        self.assertEqual(drop["unmatched_mods"], res.get("unmatched_mods") or [])
         listed_text = self.ITEM + "\n--------\n메모: ~b/o 60 divine"
         listed = G.build_sample_record(listed_text, G.grade_item(listed_text, self.rules))
         self.assertEqual(listed["source"], "listing")
@@ -8926,19 +8929,42 @@ class SampleLogTests(GraderTestBase):
             rec("C", "listing", "Boots", 25, {"amount": 5, "currency": "divine"}),
             rec("C", "listing", "Gloves", 5, {"amount": 100, "currency": "chaos"}),
             rec("B", "listing", "Boots", 40, {"amount": 1, "currency": "chaos"}),
-            rec("B", "listing", "Boots", 45, {"amount": 3, "currency": "divine"}),
-            rec("B", "drop", "Boots", 38, indeterminate=True),
+            rec("B", "listing", "Talismans", 45, {"amount": 15, "currency": "divine"},
+                indeterminate=True, verdict_reason="B등급 · 판정 불가",
+                raw_text="아이템 종류: 부적\n우두머리 부적 원문"),
+            rec("B", "listing", "Boots", 35, {"amount": 1, "currency": "mirror"}),
+            rec("B", "listing", "Boots", 33, {"amount": 0.5, "currency": "divine"}),
+            rec("B", "drop", "Boots", 38, indeterminate=True,
+                indeterminate_reasons=["미등록·미해석 옵션"],
+                unmatched_mods=["알 수 없는 옵션 +1"], raw_text="장화 원문"),
             rec("S", "drop", "Bows", 90),
         ]
         summary = G.summarize_samples(records)
-        self.assertIn("표본 7개", summary)
-        self.assertIn("C · 매물 · Boots: 2", summary)
-        self.assertIn("B · 드랍 · Boots: 1", summary)
-        # 가격 붙은 C는 화폐별로 비싼 순, B는 싼 순.
+        self.assertIn("표본 9개", summary)
+        # 슬롯명은 표시 계층에서만 한국어로 바꾼다(기존 영어 저장값 포함).
+        self.assertIn("C · 매물 · 장화: 2", summary)
+        self.assertIn("B · 드랍 · 장화: 1", summary)
+        self.assertNotIn("Boots", summary)
+        # 가격 붙은 C는 화폐별로 비싼 순.
         self.assertLess(summary.index("60 divine"), summary.index("5 divine"))
         self.assertIn("100 chaos", summary)
-        self.assertLess(summary.index("1 chaos"), summary.index("3 divine"))
-        self.assertIn("[판정 불가 1개]", summary)
+        # divine 1 이상·mirror는 싼 B가 아니라 비싼 B(거짓 음성 후보)로 분리.
+        expensive = summary.split("[가격 붙은 B 중 비싼 것")[1].split("[가격 붙은 B 중 싼 것")[0]
+        self.assertIn("15 divine", expensive)
+        self.assertIn("1 mirror", expensive)
+        self.assertIn("잠정 상한", expensive)
+        # 비싼 B 상위에는 사유와 기존 로그 raw_text 원문이 붙는다.
+        self.assertIn("우두머리 부적 원문", expensive)
+        cheap = summary.split("[가격 붙은 B 중 싼 것")[1].split("[판정 불가")[0]
+        self.assertIn("1 chaos", cheap)
+        self.assertIn("0.5 divine", cheap)
+        self.assertNotIn("15 divine", cheap)
+        self.assertNotIn("mirror", cheap)
+        # 판정 불가 상위에는 사유·미해석 줄·원문이 붙는다.
+        self.assertIn("[판정 불가 2개]", summary)
+        self.assertIn("미등록·미해석 옵션", summary)
+        self.assertIn("알 수 없는 옵션 +1", summary)
+        self.assertIn("장화 원문", summary)
         self.assertIn("[경계선 C 1개", summary)
         self.assertIn("표본 0개", G.summarize_samples([]))
 

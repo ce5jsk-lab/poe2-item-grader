@@ -9748,6 +9748,8 @@ def build_sample_record(text, res, logged_at=None):
         "craft_base": bool(craft_base),
         "craft_base_label": (craft_base or {}).get("label"),
         "indeterminate": bool(res.get("indeterminate")),
+        "indeterminate_reasons": list(res.get("indeterminate_reasons") or []),
+        "unmatched_mods": list(res.get("unmatched_mods") or []),
         "copy_mode": item.get("copy_mode"),
         "raw_text": _normalize_clipboard_text(text),
     }
@@ -9820,6 +9822,18 @@ def load_sample_records(path=None):
     return records
 
 
+# 가격 붙은 B의 '싼 것' 상한 (잠정값, 2026-12-21 셰리 승인).
+# 상한 이상은 '비싼 것 — 거짓 음성 후보'로 분리한다. 화폐 환산은 하지 않는다.
+_SAMPLE_CHEAP_B_CEILING = {"divine": 1}  # divine 1 이상이면 비싼 쪽
+_SAMPLE_ALWAYS_EXPENSIVE = {"mirror"}  # mirror는 금액과 무관하게 전부 비싼 쪽
+
+
+def _sample_slot_ko(rec):
+    """슬롯 표시명. 저장값(영어)은 그대로 두고 표시 계층에서만 한국어로 바꾼다."""
+    slot = rec.get("slot") or rec.get("item_class") or "?"
+    return class_display_name(slot)
+
+
 def _sample_brief(rec):
     price = rec.get("price") or {}
     price_txt = (
@@ -9828,7 +9842,7 @@ def _sample_brief(rec):
     return "%s등급 %s점 · %s · %s · iLvl %s · %s%s" % (
         rec.get("grade") or "?",
         rec.get("score") if rec.get("score") is not None else "?",
-        rec.get("slot") or rec.get("item_class") or "?",
+        _sample_slot_ko(rec),
         rec.get("base") or rec.get("name") or "?",
         rec.get("item_level") if rec.get("item_level") is not None else "?",
         price_txt,
@@ -9836,8 +9850,78 @@ def _sample_brief(rec):
     )
 
 
+def _sample_reason_txt(rec):
+    """한 줄 사유. 신규 레코드의 판정 불가 사유·미해석 줄이 있으면 함께 붙인다.
+    기존 로그에는 그 필드가 없으므로 verdict_reason/reasons로 대체한다."""
+    parts = []
+    verdict = rec.get("verdict_reason")
+    if verdict:
+        parts.append(str(verdict))
+    indet = [str(r) for r in (rec.get("indeterminate_reasons") or []) if r]
+    if indet and not any("판정 불가" in part for part in parts):
+        parts.append("판정 불가: " + ", ".join(indet))
+    unmatched = [str(r) for r in (rec.get("unmatched_mods") or []) if r]
+    if unmatched:
+        parts.append("미해석 옵션: " + " | ".join(unmatched))
+    if not parts:
+        reasons = [str(r) for r in (rec.get("reasons") or []) if r]
+        if reasons:
+            parts.append(reasons[0])
+    return " · ".join(parts)
+
+
+def _sample_detail_lines(rec):
+    """상위 케이스용: 한 줄 요약 + 사유 + 원문 전체(기존 로그의 raw_text 포함)."""
+    out = ["- " + _sample_brief(rec)]
+    reason = _sample_reason_txt(rec)
+    if reason:
+        out.append("  사유: " + reason)
+    raw = rec.get("raw_text")
+    if raw:
+        out.append("  원문:")
+        out.extend("  | " + ln for ln in str(raw).splitlines())
+    return out
+
+
+def _sample_is_expensive_b(rec):
+    price = rec.get("price") or {}
+    currency = str(price.get("currency") or "")
+    if currency in _SAMPLE_ALWAYS_EXPENSIVE:
+        return True
+    ceiling = _SAMPLE_CHEAP_B_CEILING.get(currency)
+    if ceiling is None:
+        return False
+    try:
+        return float(price.get("amount") or 0) >= ceiling
+    except (TypeError, ValueError):
+        return False
+
+
+def _sample_score(rec):
+    score = rec.get("score")
+    return float(score) if isinstance(score, (int, float)) else 0.0
+
+
+def _append_sample_section(lines, title, records, limit, detail_top=0):
+    lines.append("")
+    lines.append(title)
+    if not records:
+        lines.append("- 없음")
+        return
+    for idx, rec in enumerate(records[:limit]):
+        if idx < detail_top:
+            lines.extend(_sample_detail_lines(rec))
+        else:
+            reason = _sample_reason_txt(rec)
+            lines.append("- " + _sample_brief(rec) + (" · 사유: " + reason if reason else ""))
+
+
 def summarize_samples(records, limit=10):
-    """세션 요약 텍스트. 화폐 환산 없이 화폐별로 나눠 정렬한다."""
+    """세션 요약 텍스트. 화폐 환산 없이 화폐별로 나눠 정렬한다.
+
+    판정 불가·가격 붙은 비싼 B·경계선 C는 가격/점수순 상위 3개에 사유와
+    원문 전체를 붙이고, 나머지는 한 줄 표시에 사유를 붙인다(2026-12-21 승인).
+    """
     records = [r for r in (records or []) if isinstance(r, dict)]
     lines = ["표본 %d개" % len(records)]
     if not records:
@@ -9849,7 +9933,7 @@ def summarize_samples(records, limit=10):
         key = (
             str(rec.get("grade") or "?"),
             "매물" if rec.get("source") == "listing" else "드랍",
-            str(rec.get("slot") or rec.get("item_class") or "?"),
+            _sample_slot_ko(rec),
         )
         counts[key] = counts.get(key, 0) + 1
     lines.append("")
@@ -9878,40 +9962,62 @@ def summarize_samples(records, limit=10):
         for rec in top:
             lines.append("- " + _sample_brief(rec))
 
+    priced_b = [
+        rec for rec in records
+        if rec.get("grade") == "B" and rec.get("source") == "listing" and rec.get("price")
+    ]
+    expensive_b = [rec for rec in priced_b if _sample_is_expensive_b(rec)]
+    # 비싼 쪽은 divine/mirror만이라 mirror를 앞에, 그다음 divine 금액순으로 본다.
+    expensive_b.sort(key=lambda r: (
+        0 if str((r.get("price") or {}).get("currency")) == "mirror" else 1,
+        -float((r.get("price") or {}).get("amount") or 0),
+    ))
+    _append_sample_section(
+        lines,
+        "[가격 붙은 B 중 비싼 것 — 거짓 음성 후보 "
+        "(잠정 상한: divine 1 이상·mirror 전부)]",
+        expensive_b, limit, detail_top=3,
+    )
+
     lines.append("")
-    lines.append("[가격 붙은 B 중 싼 것 — 거짓 양성 후보, 화폐별]")
-    by_currency = priced("B")
-    if not by_currency:
+    lines.append("[가격 붙은 B 중 싼 것 — 거짓 양성 후보, 화폐별 "
+                 "(잠정 상한: divine 1 미만)]")
+    cheap_by_currency = {}
+    for rec in priced_b:
+        if not _sample_is_expensive_b(rec):
+            currency = str((rec.get("price") or {}).get("currency") or "?")
+            cheap_by_currency.setdefault(currency, []).append(rec)
+    if not cheap_by_currency:
         lines.append("- 없음")
-    for currency in sorted(by_currency):
+    for currency in sorted(cheap_by_currency):
         top = sorted(
-            by_currency[currency],
+            cheap_by_currency[currency],
             key=lambda r: float((r.get("price") or {}).get("amount") or 0),
         )[:limit]
         for rec in top:
             lines.append("- " + _sample_brief(rec))
 
     indeterminate = [r for r in records if r.get("indeterminate") or r.get("grade") == "?"]
-    lines.append("")
-    lines.append("[판정 불가 %d개]" % len(indeterminate))
-    for rec in indeterminate[:limit]:
-        lines.append("- " + _sample_brief(rec))
+    # 가격 붙은 판정 불가를 앞에, 그다음 점수순. 화폐 환산은 하지 않는다.
+    indeterminate.sort(key=lambda r: (0 if r.get("price") else 1, -_sample_score(r)))
+    _append_sample_section(
+        lines, "[판정 불가 %d개]" % len(indeterminate),
+        indeterminate, limit, detail_top=3,
+    )
 
     borderline = [
         r for r in records
         if r.get("grade") == "C"
-        and (
-            (isinstance(r.get("score"), (int, float)) and r["score"] >= 20)
-            or r.get("craft_base")
-        )
+        and (_sample_score(r) >= 20 and isinstance(r.get("score"), (int, float))
+             or r.get("craft_base"))
     ]
-    borderline.sort(key=lambda r: -(r["score"] if isinstance(r.get("score"), (int, float)) else 0))
-    lines.append("")
-    lines.append("[경계선 C %d개 — 점수 20 이상 또는 제작 베이스]" % len(borderline))
-    for rec in borderline[:limit]:
-        lines.append("- " + _sample_brief(rec))
+    borderline.sort(key=lambda r: -_sample_score(r))
+    _append_sample_section(
+        lines,
+        "[경계선 C %d개 — 점수 20 이상 또는 제작 베이스]" % len(borderline),
+        borderline, limit, detail_top=3,
+    )
     return "\n".join(lines)
-
 
 class GraderOverlay:
     POLL_MS = 200
