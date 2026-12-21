@@ -16,18 +16,22 @@
     python poe2_grader.py --stdin < item.txt   # 텍스트를 판정해 콘솔로 출력(테스트/디버그)
     python poe2_grader.py --text "..."         # 문자열 하나 판정 (--json 병행 가능)
     python poe2_grader.py --rules path/to/rules.json
+    python poe2_grader.py --sample-summary     # Ctrl+C 표본 로그 요약
+    python poe2_grader.py --no-sample-log      # 표본 로그 기록 끄고 GUI 실행
 
 핵심 로직(파싱·매칭·등급)은 Tkinter 없이 import 가능하도록 분리되어 있다(단위 테스트는 overlay/tests/).
 """
 import argparse
 import datetime
 import functools
+import hashlib
 import json
 import math
 import os
 import re
 import sys
 import unicodedata
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_RULES = os.path.normpath(os.path.join(HERE, "..", "rules", "rules-draft.json"))
@@ -9620,16 +9624,307 @@ def _overlay_reason_lines(res, limit=5):
     return (first + rest)[:limit]
 
 
+# ---------------------------------------------------------------------------
+# Ctrl+C 로컬 표본 로그 (주인님 확정 2026-12-21)
+# 오버레이가 로컬 채점한 PoE 아이템만 문서 폴더 고정 경로 JSONL에 쌓는다.
+# 가격 메모가 있으면 매물 표본, 없으면 드랍 표본. 비서 검토는 원문 전부가
+# 아니라 --sample-summary 요약과 경계선 케이스만으로 해 토큰을 아낀다.
+# ---------------------------------------------------------------------------
+_PRICE_NOTE_RE = re.compile(
+    r"^\s*(?:메모|Note)\s*:\s*~\s*(b/o|price|negotiate)?\s*"
+    r"([0-9][0-9,]*(?:\.[0-9]+)?)\s*([A-Za-z가-힣]+)\s*$",
+    re.I,
+)
+_CURRENCY_ALIASES = {
+    "divine": "divine", "div": "divine", "신성": "divine", "디바인": "divine",
+    "exalted": "exalted", "exalt": "exalted", "exa": "exalted", "ex": "exalted",
+    "엑잘티드": "exalted", "엑잘": "exalted",
+    "chaos": "chaos", "카오스": "chaos",
+    "mirror": "mirror", "미러": "mirror",
+    "annulment": "annulment", "annul": "annulment",
+    "regal": "regal", "vaal": "vaal", "alch": "alchemy", "alchemy": "alchemy",
+}
+
+
+def parse_price_note(text):
+    """맨 아래 가격 메모(`메모: ~b/o 60 divine`)를 파싱한다. 없으면 None."""
+    if not isinstance(text, str):
+        return None
+    for ln in reversed(_normalize_clipboard_text(text).splitlines()):
+        m = _PRICE_NOTE_RE.match(ln.strip())
+        if not m:
+            continue
+        amount_raw = m.group(2).replace(",", "")
+        amount = float(amount_raw)
+        if amount == int(amount):
+            amount = int(amount)
+        currency_raw = m.group(3).strip()
+        currency = _CURRENCY_ALIASES.get(currency_raw.lower(), currency_raw.lower())
+        return {
+            "amount": amount,
+            "currency": currency,
+            "currency_raw": currency_raw,
+            "kind": (m.group(1) or "price").lower(),
+            "raw": ln.strip(),
+        }
+    return None
+
+
+def _documents_dir():
+    """사용자 문서 폴더. Windows에서는 OneDrive로 옮겨진 문서 경로도 따른다."""
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+            ) as key:
+                personal, _ = winreg.QueryValueEx(key, "Personal")
+            expanded = os.path.expandvars(str(personal))
+            if expanded:
+                return Path(expanded)
+        except Exception:
+            pass
+    return Path.home() / "Documents"
+
+
+def default_sample_log_path():
+    """업데이트로 실행 폴더가 바뀌어도 남는 고정 로그 경로."""
+    return _documents_dir() / "poe2-item-grader" / "sample-log.jsonl"
+
+
+def sample_text_hash(text):
+    """정규화 텍스트 해시 — 같은 아이템 중복 복사 제거용."""
+    normalized = _normalize_clipboard_text(text or "")
+    lines = [ln.rstrip() for ln in normalized.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    canonical = "\n".join(ln for ln in lines if ln.strip())
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def build_sample_record(text, res, logged_at=None):
+    """채점 결과 → 표본 로그 레코드. PoE 아이템 형식이 아니면 None."""
+    if not looks_like_item_text(text):
+        return None
+    item = parse_item_text(text)
+    if not item.get("item_class") or not item.get("rarity"):
+        return None
+    res = res if isinstance(res, dict) else {}
+    if res.get("grade") == "?" and any(
+        "PoE2 아이템 텍스트가 아닙니다" in str(r) for r in (res.get("reasons") or [])
+    ):
+        return None
+    price = parse_price_note(text)
+    score = res.get("total_score")
+    if score is None and isinstance(res.get("score"), dict):
+        score = res["score"].get("total")
+    profile = res.get("evaluation_profile")
+    if isinstance(profile, dict):
+        profile = profile.get("group") or profile.get("label") or profile.get("tag")
+    if not profile:
+        profile = res.get("archetype_tag")
+    craft_base = res.get("craft_base") if isinstance(res.get("craft_base"), dict) else None
+    when = logged_at or datetime.datetime.now().astimezone()
+    if isinstance(when, datetime.datetime):
+        when = when.isoformat(timespec="seconds")
+    return {
+        "schema_version": 1,
+        "logged_at": str(when),
+        "hash": sample_text_hash(text),
+        "source": "listing" if price else "drop",
+        "price": price,
+        "grade": res.get("grade"),
+        "grade_label": res.get("grade_label"),
+        "score": score,
+        "verdict_reason": res.get("verdict_reason"),
+        "reasons": list(res.get("reasons") or []),
+        "slot": res.get("canonical_class") or item.get("item_class"),
+        "item_class": item.get("item_class"),
+        "name": item.get("name"),
+        "base": item.get("base"),
+        "rarity": item.get("rarity"),
+        "item_level": item.get("item_level"),
+        "profile": profile,
+        "craft_base": bool(craft_base),
+        "craft_base_label": (craft_base or {}).get("label"),
+        "indeterminate": bool(res.get("indeterminate")),
+        "copy_mode": item.get("copy_mode"),
+        "raw_text": _normalize_clipboard_text(text),
+    }
+
+
+class SampleLogger:
+    """로컬 표본 로그 append + 세션 간 중복 제거."""
+
+    def __init__(self, path=None, enabled=True):
+        self.path = Path(path) if path else default_sample_log_path()
+        self.enabled = bool(enabled)
+        self._seen = None
+
+    def _load_seen(self):
+        if self._seen is not None:
+            return self._seen
+        seen = set()
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(rec, dict) and rec.get("hash"):
+                        seen.add(str(rec["hash"]))
+        except OSError:
+            pass
+        self._seen = seen
+        return seen
+
+    def record(self, text, res):
+        """기록하면 레코드, 중복/비PoE/꺼짐이면 None. 실패해도 채점은 막지 않는다."""
+        if not self.enabled:
+            return None
+        record = build_sample_record(text, res)
+        if record is None:
+            return None
+        seen = self._load_seen()
+        if record["hash"] in seen:
+            return None
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        seen.add(record["hash"])
+        return record
+
+
+def load_sample_records(path=None):
+    """표본 로그 JSONL을 읽는다. 깨진 줄은 건너뛴다."""
+    log_path = Path(path) if path else default_sample_log_path()
+    records = []
+    try:
+        with open(log_path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict):
+                    records.append(rec)
+    except OSError:
+        return []
+    return records
+
+
+def _sample_brief(rec):
+    price = rec.get("price") or {}
+    price_txt = (
+        "%s %s" % (price.get("amount"), price.get("currency")) if price else "가격 없음"
+    )
+    return "%s등급 %s점 · %s · %s · iLvl %s · %s%s" % (
+        rec.get("grade") or "?",
+        rec.get("score") if rec.get("score") is not None else "?",
+        rec.get("slot") or rec.get("item_class") or "?",
+        rec.get("base") or rec.get("name") or "?",
+        rec.get("item_level") if rec.get("item_level") is not None else "?",
+        price_txt,
+        " · 제작 베이스" if rec.get("craft_base") else "",
+    )
+
+
+def summarize_samples(records, limit=10):
+    """세션 요약 텍스트. 화폐 환산 없이 화폐별로 나눠 정렬한다."""
+    records = [r for r in (records or []) if isinstance(r, dict)]
+    lines = ["표본 %d개" % len(records)]
+    if not records:
+        lines.append("아직 쌓인 표본이 없습니다. 오버레이를 켜고 게임에서 Ctrl+C로 복사해 보세요.")
+        return "\n".join(lines)
+
+    counts = {}
+    for rec in records:
+        key = (
+            str(rec.get("grade") or "?"),
+            "매물" if rec.get("source") == "listing" else "드랍",
+            str(rec.get("slot") or rec.get("item_class") or "?"),
+        )
+        counts[key] = counts.get(key, 0) + 1
+    lines.append("")
+    lines.append("[등급 × 매물/드랍 × 슬롯]")
+    for (grade, source, slot), count in sorted(counts.items()):
+        lines.append("- %s · %s · %s: %d" % (grade, source, slot, count))
+
+    def priced(grade):
+        out = {}
+        for rec in records:
+            price = rec.get("price") or {}
+            if rec.get("grade") == grade and rec.get("source") == "listing" and price:
+                out.setdefault(str(price.get("currency") or "?"), []).append(rec)
+        return out
+
+    lines.append("")
+    lines.append("[가격 붙은 C 중 비싼 것 — 거짓 음성 후보, 화폐별]")
+    by_currency = priced("C")
+    if not by_currency:
+        lines.append("- 없음")
+    for currency in sorted(by_currency):
+        top = sorted(
+            by_currency[currency],
+            key=lambda r: -float((r.get("price") or {}).get("amount") or 0),
+        )[:limit]
+        for rec in top:
+            lines.append("- " + _sample_brief(rec))
+
+    lines.append("")
+    lines.append("[가격 붙은 B 중 싼 것 — 거짓 양성 후보, 화폐별]")
+    by_currency = priced("B")
+    if not by_currency:
+        lines.append("- 없음")
+    for currency in sorted(by_currency):
+        top = sorted(
+            by_currency[currency],
+            key=lambda r: float((r.get("price") or {}).get("amount") or 0),
+        )[:limit]
+        for rec in top:
+            lines.append("- " + _sample_brief(rec))
+
+    indeterminate = [r for r in records if r.get("indeterminate") or r.get("grade") == "?"]
+    lines.append("")
+    lines.append("[판정 불가 %d개]" % len(indeterminate))
+    for rec in indeterminate[:limit]:
+        lines.append("- " + _sample_brief(rec))
+
+    borderline = [
+        r for r in records
+        if r.get("grade") == "C"
+        and (
+            (isinstance(r.get("score"), (int, float)) and r["score"] >= 20)
+            or r.get("craft_base")
+        )
+    ]
+    borderline.sort(key=lambda r: -(r["score"] if isinstance(r.get("score"), (int, float)) else 0))
+    lines.append("")
+    lines.append("[경계선 C %d개 — 점수 20 이상 또는 제작 베이스]" % len(borderline))
+    for rec in borderline[:limit]:
+        lines.append("- " + _sample_brief(rec))
+    return "\n".join(lines)
+
+
 class GraderOverlay:
     POLL_MS = 200
     SHOW_MS = 12000
     WIDTH = 540
 
-    def __init__(self, rules, root=None):
+    def __init__(self, rules, root=None, sample_logger=None):
         import tkinter as tk  # 지연 import (헤드리스 단위 테스트용)
 
         self.tk = tk
         self.rules = rules
+        self.sample_logger = sample_logger if sample_logger is not None else SampleLogger()
+        self.sample_log_status = None
         self.root = root or tk.Tk()
         self.last_text = None
         self.popup = None
@@ -9658,6 +9953,20 @@ class GraderOverlay:
                 self.last_text = text
                 try:
                     res = grade_item(text, self.rules)
+                    # 표본 로그는 로컬 기록만 한다. 실패해도 판정 표시는 막지 않는다.
+                    self.sample_log_status = None
+                    logger = getattr(self, "sample_logger", None)
+                    if logger is not None and getattr(logger, "enabled", False):
+                        try:
+                            recorded = logger.record(text, res)
+                            self.sample_log_status = (
+                                "표본 로그 기록됨 (%s)" % (
+                                    "매물" if recorded.get("source") == "listing" else "드랍"
+                                )
+                                if recorded else "표본 로그 중복이라 건너뜀"
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            self.sample_log_status = "표본 로그 기록 실패: %s" % exc
                     it = res.get("item") or {}
                     try:
                         print("[%s] %s | %s" % (res.get("grade"), it.get("base") or it.get("name") or "?", (res.get("actions") or [""])[0]), flush=True)
@@ -9753,6 +10062,11 @@ class GraderOverlay:
             tk.Label(body, text=res["craft_base"].get("label", ""), bg=bg, fg="#80cbc4", justify="left", wraplength=self.WIDTH - 36, anchor="w", font=("Malgun Gothic", 14, "bold")).pack(fill="x", pady=(0, 5))
         total_res = res.get("total_resistances") or {}
         small_bits = []
+        if getattr(self, "sample_log_status", None):
+            small_bits.append(self.sample_log_status)
+            logger = getattr(self, "sample_logger", None)
+            if logger is not None:
+                small_bits.append(str(logger.path))
         guide_info = res.get("guide_valid_options") or {}
         missing_badges = [
             b for b in (res.get("craft_badges") or []) if b not in title
@@ -10141,6 +10455,12 @@ def main(argv=None):
     ap.add_argument("--text", default=None, help="이 문자열을 아이템 텍스트로 판정해 출력")
     ap.add_argument("--json", action="store_true", help="결과를 JSON으로 출력")
     ap.add_argument("--gui", action="store_true", help="Tkinter 클립보드 감시 GUI 실행")
+    ap.add_argument("--sample-log", default=None, help="표본 로그 JSONL 경로 (기본: 문서 폴더 poe2-item-grader/sample-log.jsonl)")
+    ap.add_argument("--no-sample-log", action="store_true", help="Ctrl+C 표본 로그 기록 끄기")
+    ap.add_argument(
+        "--sample-summary", nargs="?", const="", default=None, metavar="PATH",
+        help="표본 로그 요약 출력 (경로 생략 시 기본 로그)",
+    )
     args = ap.parse_args(argv)
     # 윈도우 콘솔(cp949 등)에서 한국어·기호 출력이 인코딩 오류로 죽지 않게 한다.
     for stream in (sys.stdout, sys.stderr):
@@ -10152,10 +10472,23 @@ def main(argv=None):
         ap.error("--gui 는 --text/--stdin/--json 과 함께 쓸 수 없습니다")
     if args.text is not None and args.stdin:
         ap.error("--text 와 --stdin 은 함께 쓸 수 없습니다")
-    if args.json and args.text is None and not args.stdin:
-        ap.error("--json 은 --text 또는 --stdin 과 함께 써야 합니다")
+    if args.json and args.text is None and not args.stdin and args.sample_summary is None:
+        ap.error("--json 은 --text, --stdin 또는 --sample-summary 와 함께 써야 합니다")
     if args.rules is not None and not args.rules.strip():
         ap.error("--rules 경로가 비어 있습니다")
+    if args.sample_log is not None and not args.sample_log.strip():
+        ap.error("--sample-log 경로가 비어 있습니다")
+    if args.sample_summary is not None and (args.gui or args.text is not None or args.stdin):
+        ap.error("--sample-summary 는 --gui/--text/--stdin 과 함께 쓸 수 없습니다")
+    if args.sample_summary is not None:
+        summary_path = args.sample_summary or args.sample_log or default_sample_log_path()
+        records = load_sample_records(summary_path)
+        if args.json:
+            print(json.dumps(records, ensure_ascii=False, indent=1))
+        else:
+            print("표본 로그: %s" % summary_path)
+            print(summarize_samples(records))
+        return 0
 
     rules_path = args.rules
     if rules_path is None:
@@ -10198,8 +10531,16 @@ def main(argv=None):
     except Exception as exc:  # noqa: BLE001
         # 단축키는 보조 기능이라 실패해도 클립보드 감시 GUI는 계속 연다.
         print("[경고] Ctrl+D 리스너를 시작할 수 없습니다: %s" % exc, file=sys.stderr)
+    sample_logger = SampleLogger(
+        path=args.sample_log, enabled=not args.no_sample_log
+    )
+    if sample_logger.enabled:
+        print("[안내] 표본 로그: %s" % sample_logger.path, flush=True)
+        print("[안내] 요약 보기: python overlay/poe2_grader.py --sample-summary", flush=True)
+    else:
+        print("[안내] 표본 로그 꺼짐 (--no-sample-log)", flush=True)
     try:
-        overlay = GraderOverlay(rules)
+        overlay = GraderOverlay(rules, sample_logger=sample_logger)
         overlay.run()
     except Exception as exc:  # noqa: BLE001
         print("GUI를 열 수 없습니다: %s" % exc, file=sys.stderr)

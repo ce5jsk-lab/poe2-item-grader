@@ -7396,8 +7396,9 @@ class OverlayExecutionConfigReauditTests(unittest.TestCase):
         calls = []
 
         class FakeOverlay:
-            def __init__(self, rules):
+            def __init__(self, rules, sample_logger=None):
                 calls.append("created")
+                calls.append(sample_logger)
 
             def run(self):
                 calls.append("run")
@@ -7414,7 +7415,9 @@ class OverlayExecutionConfigReauditTests(unittest.TestCase):
         finally:
             G.start_ctrl_d_hotkey_listener = old_listener
             G.GraderOverlay = old_overlay
-        self.assertEqual(calls, ["created", "run"])
+        self.assertEqual(calls[0], "created")
+        self.assertIsInstance(calls[1], G.SampleLogger)
+        self.assertEqual(calls[2], "run")
 
     def test_show_failure_cleans_popup_and_poll_print_failure(self):
         destroyed = []
@@ -8838,6 +8841,111 @@ class Audit47SherryFTests(GraderTestBase):
             G._defence_floor_value(
                 G.defence_base_ratio_max(header3, top),
                 "Body Armours", ["Body Armours"]), 3.0)
+
+
+class SampleLogTests(GraderTestBase):
+    """Ctrl+C 로컬 표본 로그: 가격 메모 분류·중복 제거·요약."""
+
+    ITEM = "\n".join([
+        "아이템 종류: 장화", "희귀도: 희귀", "시험 장화", "강철침 신발",
+        "--------", "요구 사항: 레벨 45, 34 민첩", "--------",
+        "아이템 레벨: 82", "--------",
+        "이동 속도 30% 증가", "생명력 최대치 +110", "화염 저항 +35%",
+    ])
+
+    def test_price_note_variants(self):
+        cases = [
+            ("메모: ~b/o 60 divine", 60, "divine"),
+            ("메모: ~price 1.5 exalted", 1.5, "exalted"),
+            ("Note: ~b/o 1 chaos", 1, "chaos"),
+            ("메모: ~b/o 2 디바인", 2, "divine"),
+            ("메모: ~price 10 엑잘", 10, "exalted"),
+            ("메모: ~b/o60divine", 60, "divine"),
+        ]
+        for line, amount, currency in cases:
+            price = G.parse_price_note(self.ITEM + "\n--------\n" + line)
+            self.assertIsNotNone(price, line)
+            self.assertEqual(price["amount"], amount, line)
+            self.assertEqual(price["currency"], currency, line)
+        self.assertIsNone(G.parse_price_note(self.ITEM))
+        self.assertIsNone(G.parse_price_note(self.ITEM + "\n메모: test"))
+
+    def test_listing_vs_drop_record(self):
+        res = G.grade_item(self.ITEM, self.rules)
+        drop = G.build_sample_record(self.ITEM, res)
+        self.assertEqual(drop["source"], "drop")
+        self.assertIsNone(drop["price"])
+        self.assertEqual(drop["item_level"], 82)
+        self.assertIn("raw_text", drop)
+        listed_text = self.ITEM + "\n--------\n메모: ~b/o 60 divine"
+        listed = G.build_sample_record(listed_text, G.grade_item(listed_text, self.rules))
+        self.assertEqual(listed["source"], "listing")
+        self.assertEqual(listed["price"]["amount"], 60)
+        self.assertEqual(listed["price"]["currency"], "divine")
+
+    def test_non_poe_clipboard_ignored(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "sample-log.jsonl")
+            logger = G.SampleLogger(path=path)
+            self.assertIsNone(logger.record("비밀번호 hunter2 메모: ~b/o 60 divine", {}))
+            self.assertIsNone(logger.record("그냥 복사한 긴 문장입니다. " * 5, {}))
+            self.assertFalse(os.path.exists(path))
+
+    def test_dedupe_across_sessions(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "nested", "sample-log.jsonl")
+            res = G.grade_item(self.ITEM, self.rules)
+            first = G.SampleLogger(path=path)
+            self.assertIsNotNone(first.record(self.ITEM, res))
+            self.assertIsNone(first.record(self.ITEM, res))
+            # 새 세션(새 로거)도 기존 로그 해시를 읽어 중복을 막는다.
+            second = G.SampleLogger(path=path)
+            self.assertIsNone(second.record(self.ITEM + "\n", res))
+            records = G.load_sample_records(path)
+            self.assertEqual(len(records), 1)
+            # 꺼진 로거는 기록하지 않는다.
+            off = G.SampleLogger(path=os.path.join(td, "off.jsonl"), enabled=False)
+            self.assertIsNone(off.record(self.ITEM, res))
+            self.assertFalse(os.path.exists(os.path.join(td, "off.jsonl")))
+
+    def test_summary_counts_and_candidates(self):
+        def rec(grade, source, slot, score, price=None, **kw):
+            base = {
+                "grade": grade, "source": source, "slot": slot, "score": score,
+                "base": "시험 베이스", "item_level": 82, "price": price,
+            }
+            base.update(kw)
+            return base
+
+        records = [
+            rec("C", "listing", "Boots", 10, {"amount": 60, "currency": "divine"}),
+            rec("C", "listing", "Boots", 25, {"amount": 5, "currency": "divine"}),
+            rec("C", "listing", "Gloves", 5, {"amount": 100, "currency": "chaos"}),
+            rec("B", "listing", "Boots", 40, {"amount": 1, "currency": "chaos"}),
+            rec("B", "listing", "Boots", 45, {"amount": 3, "currency": "divine"}),
+            rec("B", "drop", "Boots", 38, indeterminate=True),
+            rec("S", "drop", "Bows", 90),
+        ]
+        summary = G.summarize_samples(records)
+        self.assertIn("표본 7개", summary)
+        self.assertIn("C · 매물 · Boots: 2", summary)
+        self.assertIn("B · 드랍 · Boots: 1", summary)
+        # 가격 붙은 C는 화폐별로 비싼 순, B는 싼 순.
+        self.assertLess(summary.index("60 divine"), summary.index("5 divine"))
+        self.assertIn("100 chaos", summary)
+        self.assertLess(summary.index("1 chaos"), summary.index("3 divine"))
+        self.assertIn("[판정 불가 1개]", summary)
+        self.assertIn("[경계선 C 1개", summary)
+        self.assertIn("표본 0개", G.summarize_samples([]))
+
+    def test_default_path_under_documents(self):
+        path = G.default_sample_log_path()
+        self.assertEqual(path.name, "sample-log.jsonl")
+        self.assertEqual(path.parent.name, "poe2-item-grader")
 
 
 if __name__ == "__main__":
