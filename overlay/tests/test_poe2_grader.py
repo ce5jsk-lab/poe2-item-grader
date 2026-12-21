@@ -8786,5 +8786,59 @@ class Audit46SupportT2CoreNearMissTests(GraderTestBase):
         self.assertFalse(res["score"]["support_near_miss_b"])
 
 
+class Audit47SherryFTests(GraderTestBase):
+    """셰리 판정 F1·F3·F4·F2 회귀."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = G.Rules.load(os.path.join(ROOT, "rules", "rules-scoring.json"))
+
+    def test_f1_armour_mana_hybrid_not_es_foundation(self):
+        cfg = G.merge_scoring_config(None)
+        for lines in (["방어도 80% 증가", "마나 최대치 +60"],
+                      ["회피 80% 증가", "마나 최대치 +60"]):
+            matches = [{"family": "BaseLocalDefencesAndMana", "tier": 1,
+                        "lines": lines}]
+            caps = G.armour_foundation_caps(
+                "Helmets", "rare", matches, [], [], 0, cfg)
+            self.assertEqual([c["code"] for c in caps],
+                             ["armour_foundation_sparse"], lines)
+        # 순수 ES+마나는 기초 인정.
+        matches = [{"family": "BaseLocalDefencesAndMana", "tier": 1,
+                    "lines": ["에너지 보호막 80% 증가", "마나 최대치 +60"]}]
+        self.assertEqual(G.armour_foundation_caps(
+            "Helmets", "rare", matches, [], [], 0, cfg), [])
+
+    def test_f3_weak_core_sum_does_not_open_exception(self):
+        # 생명력 T3+저항 T4+T5 합산 24점+서포트 T1이어도 실제 코어
+        # T2가 없으면 근접 예외가 열리지 않는다(수정 전 B).
+        txt = "\n".join([
+            "아이템 종류: 장갑", "희귀도: 희귀", "시험 장갑",
+            "--------", "요구 사항: 레벨 80, 101 힘", "--------",
+            "아이템 레벨: 82", "--------",
+            "생명력 최대치 +110\n화염 저항 +30%\n냉기 저항 +25%\n"
+            "힘 +40\n민첩 +40",
+        ])
+        res = G.grade_item(txt, self.rules)
+        self.assertEqual(res["grade"], "C")
+        self.assertFalse(res["score"]["support_near_miss_b"])
+
+    def test_f4_f2_hybrid_floor_uses_max_ratio_cap_uses_average(self):
+        top = [{"properties": ["방어도: 100", "회피: 100",
+                               "에너지 보호막: 100"]}]
+        # 2특성: 한 스탯 3배, 다른 스탯 0.5배 → 평균 1.75, 최대 3.
+        header2 = {"armour": 300, "evasion": 50}
+        self.assertEqual(G.defence_base_ratio(header2, top), 1.75)
+        self.assertEqual(G.defence_base_ratio_max(header2, top), 3.0)
+        # 3특성도 같은 기준(최대)으로 하한이 열린다.
+        header3 = {"armour": 300, "evasion": 50, "energy_shield": 50}
+        self.assertLess(G.defence_base_ratio(header3, top), 2.5)
+        self.assertEqual(G.defence_base_ratio_max(header3, top), 3.0)
+        self.assertEqual(
+            G._defence_floor_value(
+                G.defence_base_ratio_max(header3, top),
+                "Body Armours", ["Body Armours"]), 3.0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

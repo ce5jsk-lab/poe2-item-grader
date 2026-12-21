@@ -4086,14 +4086,10 @@ def _sanitized_ilvl_cut(variant):
     }
 
 
-def defence_base_ratio(header, top_bases):
-    """헤더 방어 수치 ÷ 상위 베이스 최대 방어 수치(스탯별 평균 비율). 모르면 None.
-
-    헤더 수치는 옵션·퀄리티가 반영된 값이라 비율이 1을 넘을 수 있다.
-    낮은 베이스는 방어% 옵션이 붙어도 절대 수치가 낮게 남아 여기서 걸린다.
-    """
+def _defence_base_ratios(header, top_bases):
+    """스탯별 (헤더 ÷ 상위 베이스 최대) 비율 목록. 모르면 빈 목록."""
     if not isinstance(header, dict) or not header or not isinstance(top_bases, list):
-        return None
+        return []
     refs = {}
     for base in top_bases:
         if not isinstance(base, dict):
@@ -4108,14 +4104,38 @@ def defence_base_ratio(header, top_bases):
             m = _NUMBER_RE.search(val)
             if m:
                 refs[key] = max(refs.get(key, 0.0), float(m.group(0)))
-    ratios = [
+    return [
         header[k] / refs[k]
         for k in header
         if k != "block_chance" and refs.get(k, 0) > 0 and _is_finite_number(header[k])
     ]
+
+
+def defence_base_ratio(header, top_bases):
+    """헤더 방어 수치 ÷ 상위 베이스 최대 방어 수치(스탯별 평균 비율). 모르면 None.
+
+    헤더 수치는 옵션·퀄리티가 반영된 값이라 비율이 1을 넘을 수 있다.
+    낮은 베이스는 방어% 옵션이 붙어도 절대 수치가 낮게 남아 여기서 걸린다.
+    낮은 베이스 상한(0.4/0.65)은 이 평균 기준을 유지한다(F4).
+    """
+    ratios = _defence_base_ratios(header, top_bases)
     if not ratios:
         return None
     return round(sum(ratios) / len(ratios), 4)
+
+
+def defence_base_ratio_max(header, top_bases):
+    """스탯별 비율 중 최대값. 모르면 None.
+
+    F4/F2(셰리 판정): 방어 하한은 평균이 아니라 스탯별 최대 비율로
+    본다. 하이브리드(2특성·3특성 모두)는 한 스탯이 2.5배를 넘어도
+    다른 스탯이 평균을 끌어내려 하한이 안 열리던 비대칭이 있었다.
+    한 스탯이라도 상위 베이스 2.5배면 그 구간 가치는 실재한다.
+    """
+    ratios = _defence_base_ratios(header, top_bases)
+    if not ratios:
+        return None
+    return round(max(ratios), 4)
 
 
 def compute_score(matches, core_families, support_families, dead_families=None, cfg=None, resistance_totals=None, canonical=None):
@@ -5950,8 +5970,11 @@ def armour_foundation_caps(canonical, rarity, matches, unmatched, contributions,
     has_life = _has(
         ("IncreasedLife", "MaximumLifeIncreasePercent", "BaseLocalDefencesAndLife"), 6
     )
+    # F1(셰리 판정): BaseLocalDefencesAndMana는 방어도/회피+마나 변형도
+    # 같은 패밀리라 줄 내용 확인 없이 ES 기초로 인정하면 힘/민첩 투구가
+    # 통과한다. 아래 줄 내용 확인 경로에서 순수 ES일 때만 인정한다.
     has_es = _has(
-        ("IncreasedEnergyShield", "EnergyShieldPercent", "BaseLocalDefencesAndMana"), 4
+        ("IncreasedEnergyShield", "EnergyShieldPercent"), 4
     )
     # 감사 44차(거짓 음성): 방어 부위 룰셋에는 IncreasedEnergyShield·
     # EnergyShieldPercent 패밀리가 아예 없고(목걸이 전용), 순수 ES는
@@ -5963,6 +5986,7 @@ def armour_foundation_caps(canonical, rarity, matches, unmatched, contributions,
     if not has_es:
         for m in matches or []:
             if m.get("family") not in (
+                "BaseLocalDefencesAndMana",
                 "BaseLocalDefences",
                 "DefencesPercent",
                 "BaseLocalDefencesAndDefencePercent",
@@ -8428,6 +8452,15 @@ def grade_item(raw_text, rules):
         # 코어 T2급 이상 + 인정 서포트 T1~T2 + 총점 B컷+5 이상이면
         # B 후보로 남긴다. 표본 180건 재채점 분포 불변(해당 2건은
         # 방어 기초 상한이 따로 걸려 C 유지)이라 후보 폭증이 없다.
+        # F3(셰리 판정): '코어 T2급'은 점수 합산이 아니라 실제 코어
+        # 티어 T2 이하가 있어야 한다. 약한 코어 여러 줄 합산(예: 생명력
+        # T3+저항 T4=25점)만으로 예외가 열리면 문구와 조건이 어긋난다.
+        has_core_t2 = any(
+            c.get("role") == "core"
+            and float(c.get("credited") or 0) > 0
+            and int(c.get("pseudo_tier") or c.get("tier") or 99) <= 2
+            for c in (sb.get("contributions") or [])
+        )
         strong_support = any(
             c.get("role") == "support"
             and float(c.get("credited") or 0) > 0
@@ -8438,7 +8471,7 @@ def grade_item(raw_text, rules):
             float(sb.get("total") or 0) >= b_cut + 5
             and (
                 core_side_pts >= b_cut - 5
-                or (core_side_pts >= b_cut - 8 and strong_support)
+                or (core_side_pts >= b_cut - 8 and strong_support and has_core_t2)
             )
         )
         score_state["support_near_miss_b"] = bool(
@@ -9111,8 +9144,12 @@ def grade_item(raw_text, rules):
     # 이상이면 방어 구간 가치가 옵션 점수에 없어 C(버림)로 내리지
     # 않는다(_defence_floor_value 참조). 타락 등 제작 잠김 상태에서도
     # 판매 가치는 남으므로 하한을 적용한다.
+    # F4(셰리 판정): 방어 하한이 sparse C 상한(armour_foundation_sparse)을
+    # 덮는 것은 설계다. 기초 부족이어도 헤더 방어 구간 자체가 가격
+    # 축이면 버림(C)으로 내리지 않는다. 비율은 스탯별 최대 기준이다.
     defence_floor = _defence_floor_value(
-        defence_ratio, canonical, armour_classes)
+        defence_base_ratio_max(out.get("defence_header"), variant.get("top_bases") or []),
+        canonical, armour_classes)
     out["defence_floor"] = defence_floor if grade == "C" else None
     if out["defence_floor"]:
         grade = "B"
